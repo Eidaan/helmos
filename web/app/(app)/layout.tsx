@@ -10,7 +10,7 @@ import { SessionProvider } from "@/lib/session";
 function Splash() {
   return (
     <div className="flex min-h-dvh items-center justify-center" aria-busy="true">
-      <LogoMark className="size-7 animate-pulse" />
+      <LogoMark className="size-7 text-fg-subtle" />
     </div>
   );
 }

@@ -3,14 +3,14 @@
 import clsx from "clsx";
 import { ArrowLeft, Bot, CheckCircle2, CircleDot, Flag, Pencil, ScrollText, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EvidenceView, WhyWaiting } from "@/components/evidence";
 import { SchemaForm, type Lookups } from "@/components/schema-form";
 import { INBOX_CHANGED } from "@/components/shell";
 import { useToast } from "@/components/toast";
-import { Badge, Button, EmptyState, ErrorState, InlineError, Kbd, LevelBadge, LoadingRows, Section, Spinner, Tabs } from "@/components/ui";
+import { Button, EmptyState, ErrorState, InlineError, Kbd, LEVEL_INFO, LoadingRows, Section, Spinner, Tabs } from "@/components/ui";
 import { ApiError, approveInboxItem, getInboxItem, listInbox, rejectInboxItem } from "@/lib/api";
-import { ago, dateTime, humanize, money, pct } from "@/lib/format";
+import { ago, date, dateTime, humanize, money, pct } from "@/lib/format";
 import { useApi, useHotkeys } from "@/lib/hooks";
 import { invalidateLookups, loadLookups } from "@/lib/lookups";
 import { diff, validate, type Change } from "@/lib/schema";
@@ -149,11 +149,14 @@ export default function InboxPage() {
   const counts = { open: filter === "open" ? items.length : undefined };
 
   return (
-    <div className="flex h-[calc(100dvh-3rem)] min-h-0">
+    <div className="flex h-[calc(100dvh-3.5rem)] min-h-0">
       {/* List */}
       <section className={clsx("flex w-full min-w-0 flex-col border-r border-line md:w-[380px] md:shrink-0 lg:w-[420px]", showDetail && "hidden md:flex")}>
-        <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
-          <h1 className="text-[16px] font-semibold tracking-tight">Agent Inbox</h1>
+        <div className="flex items-end justify-between gap-2 px-4 pt-6 pb-4">
+          <div>
+            <h1 className="text-[22px] leading-7 font-medium">Agent Inbox</h1>
+            <p className="mt-1 text-[13px] text-fg-subtle">{list.data ? (filter === "all" ? `${items.length} items` : items.length ? `${items.length} waiting for a person` : "Nothing waiting") : "\u00a0"}</p>
+          </div>
           <Tabs<Filter>
             value={filter}
             onChange={(f) => {
@@ -186,7 +189,7 @@ export default function InboxPage() {
             </ul>
           )}
         </div>
-        <div className="hidden items-center gap-3 border-t border-line px-4 py-2 text-[11.5px] text-fg-subtle md:flex">
+        <div className="hidden h-10 items-center gap-4 border-t border-line px-4 text-[12px] text-fg-subtle md:flex">
           <span className="flex items-center gap-1">
             <Kbd>J</Kbd>
             <Kbd>K</Kbd> move
@@ -273,38 +276,37 @@ function InboxRow({ item: i, active, onClick }: { item: InboxItem; active: boole
   const Icon = injection ? ShieldAlert : i.kind === "flag" ? Flag : CircleDot;
   const conf = i.confidence !== null ? Number(i.confidence) : null;
   return (
-    <li data-item={i.id}>
+    <li data-item={i.id} className="relative">
+      {active ? <span aria-hidden className="absolute inset-y-0 left-0 w-[5px] border-x-2 border-rule" /> : null}
       <button
         onClick={onClick}
         className={clsx(
-          "flex w-full items-start gap-3 border-b border-line px-4 py-3 text-left transition-colors",
+          "flex min-h-[68px] w-full items-start gap-3 border-b border-line py-3 pr-4 pl-5 text-left transition-colors duration-150",
           active ? "bg-bg-muted" : "hover:bg-bg-hover",
-          injection && "border-l-2 border-l-danger",
         )}
         aria-current={active}
       >
-        <Icon className={clsx("mt-0.5 size-4 shrink-0", injection ? "text-danger" : i.kind === "flag" ? "text-warn" : "text-fg-subtle")} />
+        <Icon strokeWidth={1.5} className={clsx("mt-0.5 size-4 shrink-0", injection ? "text-danger" : i.kind === "flag" ? "text-warn" : "text-fg-subtle")} />
         <div className="min-w-0 flex-1">
-          <div className={clsx("truncate text-[13.5px]", i.status === "open" ? "font-medium" : "text-fg-muted")}>{i.title}</div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-fg-subtle">
-            <span className="truncate">{i.source_type === "rule" ? `Rule · ${humanize(i.source)}` : humanize(i.source)}</span>
-            <span>·</span>
+          <div className={clsx("truncate text-[14px]", i.status === "open" ? "text-fg" : "text-fg-muted")}>{i.title}</div>
+          <div className="mt-1 flex items-center gap-1.5 text-[12px] text-fg-subtle">
+            {injection ? <span className="shrink-0 text-danger">Possible injection</span> : <span className="truncate">{i.source_type === "rule" ? `Rule, ${humanize(i.source)}` : humanize(i.source)}</span>}
+            <span aria-hidden>·</span>
             <span className="shrink-0">{ago(i.created_at)}</span>
             {i.status !== "open" ? (
               <>
-                <span>·</span>
+                <span aria-hidden>·</span>
                 <span className="shrink-0">{i.status}</span>
               </>
             ) : null}
           </div>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-1">
-          {i.amount ? <span className="text-[12.5px] font-medium tabular-nums">{money(i.amount)}</span> : null}
-          <div className="flex items-center gap-1">
-            {injection ? <Badge tone="danger">injection</Badge> : null}
-            {conf !== null && i.kind !== "flag" ? <span className="text-[11.5px] text-fg-subtle tabular-nums">{pct(conf)}</span> : null}
-            <LevelBadge level={i.autonomy} className="[&>span]:hidden" />
-          </div>
+        <div className="flex shrink-0 flex-col items-end gap-1 font-mono">
+          <span className="text-[13px] text-fg tabular-nums">{i.amount ? money(i.amount) : "\u00a0"}</span>
+          <span className="text-[12px] text-fg-subtle tabular-nums">
+            {conf !== null && i.kind !== "flag" ? `${pct(conf)} · ` : ""}
+            {i.autonomy ?? ""}
+          </span>
         </div>
       </button>
     </li>
@@ -336,6 +338,8 @@ function Detail({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [stamp, setStamp] = useState<Stamp | null>(null);
+  const { me } = useSession();
   const noteRef = useRef<HTMLTextAreaElement>(null);
 
   const isFlag = item?.kind === "flag" || !item?.command;
@@ -361,8 +365,12 @@ function Detail({
     if (!item || busy) return;
     setBusy(true);
     setFormError(null);
+    // Stamp the voucher first, so the decision is seen before the item leaves the list.
+    setStamp(kind === "reject" ? "rejected" : isFlag ? "dismissed" : payload ? "approved with changes" : "approved");
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) await new Promise((r) => window.setTimeout(r, 520));
     const err = await onDecide(kind, item, { note: note.trim() || undefined, payload });
     setBusy(false);
+    if (err) setStamp(null);
     if (err && err.status === 422) {
       setErrors(err.fieldErrors);
       setFormError(err.friendly);
@@ -420,11 +428,11 @@ function Detail({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col anim-fade">
-      <div className="flex items-center gap-2 border-b border-line px-4 py-2.5 md:px-6">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4 md:px-8">
         <button onClick={onClose} className="-ml-1 rounded p-1 text-fg-subtle hover:bg-bg-hover hover:text-fg md:hidden" aria-label="Back to list">
           <ArrowLeft className="size-4" />
         </button>
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-[12.5px] text-fg-muted">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-[13px] text-fg-muted">
           {item.source_type === "agent" ? (
             <Link href={`/agents/${item.source}`} className="inline-flex items-center gap-1 hover:text-fg">
               <Bot className="size-3.5" /> {humanize(item.source)} agent
@@ -451,12 +459,13 @@ function Detail({
         </button>
       </div>
 
-      <div className="scroll-thin flex-1 overflow-y-auto px-4 py-5 md:px-6">
+      <div className="scroll-thin flex-1 overflow-y-auto px-4 py-6 md:px-8">
+        <div className="mx-auto max-w-[760px]">
         {injection ? (
-          <div className="mb-4 flex items-start gap-3 rounded-lg border border-danger/40 bg-danger-soft px-4 py-3">
-            <ShieldAlert className="mt-0.5 size-5 shrink-0 text-danger" />
+          <div className="mb-4 flex items-start gap-3 rounded-xl border border-danger/30 bg-danger-soft px-4 py-3">
+            <ShieldAlert strokeWidth={1.5} className="mt-0.5 size-5 shrink-0 text-danger" />
             <div>
-              <div className="text-[13.5px] font-semibold text-danger">Possible prompt injection</div>
+              <div className="text-[14px] font-medium text-danger">Possible prompt injection</div>
               <div className="mt-0.5 text-[13px] text-fg-muted">
                 An incoming message tried to give the agent instructions. The agent did not follow them. Nothing was changed; dismiss once you&apos;ve had a look.
               </div>
@@ -464,27 +473,19 @@ function Detail({
           </div>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge tone={injection ? "danger" : item.kind === "flag" ? "warn" : "info"}>{item.kind}</Badge>
-          {item.status !== "open" ? <Badge tone={item.status === "approved" ? "ok" : "neutral"}>{item.status}</Badge> : null}
-          <LevelBadge level={item.autonomy} />
-          {item.command ? <code className="rounded bg-bg-muted px-1.5 py-0.5 font-mono text-[11.5px] text-fg-muted">{item.command}</code> : null}
-        </div>
-        <h2 className="mt-2.5 text-[18px] leading-snug font-semibold tracking-tight">{item.title}</h2>
-        {item.summary ? <p className="mt-1.5 text-[13.5px] text-fg-muted">{item.summary}</p> : null}
-
-        <div className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-4">
-          <Fact label="Amount" value={item.amount ? money(item.amount) : "—"} />
-          <Fact label="Confidence" value={conf !== null ? pct(conf) : "—"} tone={conf !== null && conf < 0.6 ? "warn" : undefined} />
-          <Fact label="Autonomy" value={item.autonomy ?? "—"} />
-          <Fact label="Approvals" value={`${item.approvals.length} of ${item.required_count}`} />
-        </div>
+        <Voucher
+          item={item}
+          conf={conf}
+          injection={injection}
+          checker={item.status === "open" ? (stamp ? me.user.name : null) : null}
+          stamp={stamp ?? (item.status !== "open" ? (item.status as Stamp) : null)}
+        />
 
         {item.status === "open" ? <WhyWaiting text={why} /> : null}
 
-        {item.status !== "open" ? (
+        {item.status !== "open" && item.decision_note ? (
           <Section title="Decision">
-            <div className="text-[13.5px]">
+            <div className="text-[14px]">
               {humanize(item.status)} {item.decided_at ? `on ${dateTime(item.decided_at)}` : ""}
               {item.decision_note ? <span className="text-fg-muted"> · &ldquo;{item.decision_note}&rdquo;</span> : null}
             </div>
@@ -513,7 +514,7 @@ function Detail({
             title={mode === "edit" ? "Edit what will run" : mode === "review" ? "Your changes" : "What will run"}
             aside={
               mode === "view" && canEdit ? (
-                <button onClick={startEdit} className="inline-flex items-center gap-1 text-[12.5px] text-fg-muted hover:text-fg">
+                <button onClick={startEdit} className="inline-flex items-center gap-1 text-[13px] text-fg-muted hover:text-fg">
                   <Pencil className="size-3" /> Edit
                 </button>
               ) : null
@@ -535,11 +536,12 @@ function Detail({
             ) : null}
           </Section>
         ) : null}
+        </div>
       </div>
 
       {/* Decision bar */}
       {item.status === "open" ? (
-        <div className="border-t border-line bg-bg px-4 py-3 md:px-6">
+        <div className="border-t border-line bg-bg px-4 py-3 md:px-8">
           {formError ? (
             <div className="mb-2.5">
               <InlineError>{formError}</InlineError>
@@ -582,7 +584,7 @@ function Detail({
             </div>
           ) : mode === "edit" ? (
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <span className="mr-auto text-[12.5px] text-fg-subtle">{changes.length ? `${changes.length} change${changes.length > 1 ? "s" : ""}` : "No changes yet"}</span>
+              <span className="mr-auto text-[13px] text-fg-subtle">{changes.length ? `${changes.length} change${changes.length > 1 ? "s" : ""}` : "No changes yet"}</span>
               <Button variant="ghost" onClick={() => setMode("view")} kbd="Esc">
                 Cancel
               </Button>
@@ -629,12 +631,88 @@ function Detail({
   );
 }
 
-function Fact({ label, value, tone }: { label: string; value: string; tone?: "warn" }) {
+type Stamp = "approved" | "approved with changes" | "rejected" | "dismissed" | string;
+
+const STAMP_TONE: Record<string, string> = {
+  approved: "text-ok",
+  "approved with changes": "text-ok",
+  rejected: "text-rule",
+  dismissed: "text-ink",
+};
+
+/** The proposal, set like a voucher slip: who prepared it, what it commits, who checks it. */
+function Voucher({
+  item,
+  conf,
+  injection,
+  checker,
+  stamp,
+}: {
+  item: InboxItemDetail;
+  conf: number | null;
+  injection: boolean;
+  checker: string | null;
+  stamp: Stamp | null;
+}) {
+  const preparer = item.source_type === "agent" ? `${humanize(item.source)} agent` : `Rule ${humanize(item.source)}`;
+  const level = item.autonomy ? LEVEL_INFO[item.autonomy as keyof typeof LEVEL_INFO] : undefined;
+  const lines: [string, ReactNode, string?][] = [
+    ["Confidence", conf !== null ? pct(conf) : "Not scored", conf !== null && conf < 0.6 ? "text-warn" : undefined],
+    ["Autonomy", item.autonomy ? `${item.autonomy}${level ? `, ${level.name.toLowerCase()}` : ""}` : "None"],
+    ["Approvals", `${item.approvals.length} of ${item.required_count}`],
+  ];
+  if (item.command) lines.push(["Will run", item.command]);
   return (
-    <div className="bg-bg px-3 py-2.5">
-      <div className="text-[11.5px] text-fg-subtle">{label}</div>
-      <div className={clsx("mt-0.5 text-[13.5px] font-medium tabular-nums", tone === "warn" && "text-warn")}>{value}</div>
-    </div>
+    <article className="voucher relative overflow-hidden rounded-xl border border-line anim-rise" aria-label="Proposal">
+      <span aria-hidden className="absolute inset-y-0 left-7 w-[5px] border-x border-rule/70" />
+      <div className="py-5 pr-5 pl-12 md:pr-6">
+        <div className="flex items-center justify-between gap-3 font-mono text-[12px] text-fg-subtle">
+          <span>
+            {injection ? "Security flag" : item.kind === "flag" ? "Flag" : "Proposal"} No. {item.id.slice(0, 8)}
+          </span>
+          <span title={dateTime(item.created_at)}>{dateTime(item.created_at)}</span>
+        </div>
+        <h2 className="mt-3 text-[20px] leading-7 font-medium text-pretty">{item.title}</h2>
+        {item.summary ? <p className="mt-2 max-w-[60ch] text-[14px] text-fg-muted">{item.summary}</p> : null}
+        {item.amount ? (
+          <div className="mt-5">
+            <div className="text-[12px] text-fg-subtle">Amount</div>
+            <div className="mt-1 font-mono text-[32px] leading-none tabular-nums">{money(item.amount)}</div>
+          </div>
+        ) : null}
+        <dl className="mt-5 border-t border-paper-line">
+          {lines.map(([k, v, tone]) => (
+            <div key={k} className="flex h-9 items-center justify-between gap-4 border-b border-paper-line text-[13px]">
+              <dt className="text-fg-subtle">{k}</dt>
+              <dd className={clsx("truncate font-mono tabular-nums", tone ?? "text-fg")}>{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="mt-6 grid grid-cols-2 gap-6 text-[12px]">
+          <div>
+            <div className="truncate border-b border-fg-subtle/40 pb-1 text-[14px]">{preparer}</div>
+            <div className="mt-1 text-fg-subtle">Prepared by</div>
+          </div>
+          <div>
+            <div className="h-[25px] truncate border-b border-fg-subtle/40 pb-1 text-[14px]">{checker ?? (item.status === "open" ? "" : item.approvals.map((a) => a.label).join(", "))}</div>
+            <div className="mt-1 text-fg-subtle">Checked by</div>
+          </div>
+        </div>
+      </div>
+      {stamp ? (
+        <div
+          key={stamp}
+          aria-label={`Stamped ${stamp}`}
+          className={clsx(
+            "pointer-events-none absolute top-14 right-5 rounded-md border-2 border-current px-3 py-1.5 text-center font-mono opacity-85 mix-blend-multiply anim-stamp dark:mix-blend-screen md:right-8",
+            STAMP_TONE[stamp] ?? "text-fg-muted",
+          )}
+        >
+          <div className="text-[16px] leading-5 font-medium">{stamp.charAt(0).toUpperCase() + stamp.slice(1)}</div>
+          <div className="mt-0.5 text-[11px] leading-4">{item.decided_at ? date(item.decided_at) : date(new Date().toISOString())}</div>
+        </div>
+      ) : null}
+    </article>
   );
 }
 
@@ -660,8 +738,8 @@ function DiffView({ changes, lookups }: { changes: Change[]; lookups: Lookups })
             <div className="mb-1.5 font-mono text-[12px] text-fg-subtle">{c.path.replace(/_/g, " ")}</div>
             {long ? (
               <div className="grid gap-2 md:grid-cols-2">
-                <pre className="rounded-md bg-danger-soft px-3 py-2 text-[12.5px] whitespace-pre-wrap text-fg">{show(c.before, lookups)}</pre>
-                <pre className="rounded-md bg-ok-soft px-3 py-2 text-[12.5px] whitespace-pre-wrap text-fg">{show(c.after, lookups)}</pre>
+                <pre className="rounded-md bg-danger-soft px-3 py-2 text-[13px] whitespace-pre-wrap text-fg">{show(c.before, lookups)}</pre>
+                <pre className="rounded-md bg-ok-soft px-3 py-2 text-[13px] whitespace-pre-wrap text-fg">{show(c.after, lookups)}</pre>
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-2 text-[13px]">

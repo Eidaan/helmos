@@ -197,7 +197,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   return (
     <div className="fixed inset-0 z-[55] flex items-start justify-center px-3 pt-[12vh]" role="dialog" aria-modal="true" aria-label="Command palette">
       <div className="absolute inset-0 bg-overlay anim-fade" onClick={onClose} />
-      <div className="relative w-full max-w-[620px] overflow-hidden rounded-xl border border-line bg-bg-elevated shadow-2xl shadow-black/20 anim-pop" onKeyDown={onKey}>
+      <div className="relative w-full max-w-[620px] overflow-hidden rounded-xl border border-line bg-bg-elevated shadow-[0_8px_24px_rgba(0,0,0,0.08)] shadow-black/20 anim-pop" onKeyDown={onKey}>
         <div className="flex items-center gap-2.5 border-b border-line px-4">
           <Search className="size-4 text-fg-subtle" />
           <input
@@ -223,7 +223,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
             lastGroup = e.group;
             return (
               <div key={e.id}>
-                {header ? <div className="px-2.5 pt-2 pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{header}</div> : null}
+                {header ? <div className="px-2.5 pt-2 pb-1 text-[11px] font-medium text-fg-muted">{header}</div> : null}
                 <button
                   data-index={i}
                   role="option"
@@ -231,7 +231,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                   onMouseMove={() => setActive(i)}
                   onClick={() => choose(e)}
                   className={clsx(
-                    "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13.5px]",
+                    "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[14px]",
                     i === active ? "bg-bg-hover" : "",
                     e.ask && "text-accent",
                   )}
@@ -245,7 +245,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
             );
           })}
         </div>
-        <div className="flex items-center gap-3 border-t border-line px-4 py-2 text-[11.5px] text-fg-subtle">
+        <div className="flex items-center gap-3 border-t border-line px-4 py-2 text-[12px] text-fg-subtle">
           <span className="flex items-center gap-1">
             <Kbd>↑</Kbd>
             <Kbd>↓</Kbd> move
@@ -268,7 +268,7 @@ function AskPanel({ state, onNavigate }: { state: AskState; onNavigate: (href: s
   if (state.status === "idle") return null;
   return (
     <div className="border-b border-line bg-bg-subtle px-4 py-3 anim-fade">
-      <div className="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-medium tracking-wide text-fg-subtle uppercase">
+      <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-medium text-fg-muted">
         <Sparkles className="size-3.5 text-accent" /> Ask agent
         {state.status === "done" ? <span className="font-normal normal-case">· {state.answer.intent}</span> : null}
       </div>
@@ -280,7 +280,7 @@ function AskPanel({ state, onNavigate }: { state: AskState; onNavigate: (href: s
         <div className="text-[13px] text-danger">{state.message}</div>
       ) : (
         <div className="space-y-2">
-          <p className="text-[13.5px] leading-relaxed">{state.answer.text}</p>
+          <p className="text-[14px] leading-relaxed">{state.answer.text}</p>
           <AnswerData answer={state.answer} onNavigate={onNavigate} />
         </div>
       )}
@@ -294,13 +294,13 @@ function AnswerData({ answer, onNavigate }: { answer: AskAnswer; onNavigate: (hr
     return (
       <div className="space-y-1">
         {(d.open_invoices ?? []).slice(0, 4).map((inv) => (
-          <button key={inv.id} onClick={() => onNavigate(`/sales/invoices/${inv.id}`)} className="flex w-full items-center gap-3 rounded px-1.5 py-1 text-left text-[12.5px] hover:bg-bg-hover">
+          <button key={inv.id} onClick={() => onNavigate(`/sales/invoices/${inv.id}`)} className="flex w-full items-center gap-3 rounded px-1.5 py-1 text-left text-[13px] hover:bg-bg-hover">
             <span className="font-medium">{inv.number}</span>
             <span className="text-fg-subtle">due {date(inv.due_date)}</span>
             <span className="num ml-auto">{money(inv.outstanding)}</span>
           </button>
         ))}
-        <button onClick={() => onNavigate(`/sales/customers/${d.id}`)} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-accent hover:underline">
+        <button onClick={() => onNavigate(`/sales/customers/${d.id}`)} className="inline-flex items-center gap-1 text-[13px] font-medium text-accent hover:underline">
           Open {(d as Customer).name} <ArrowRight className="size-3" />
         </button>
       </div>
@@ -311,14 +311,14 @@ function AnswerData({ answer, onNavigate }: { answer: AskAnswer; onNavigate: (hr
     return (
       <div className="space-y-1">
         {top.map((t) => (
-          <button key={t.id} onClick={() => onNavigate(`/sales/invoices/${t.id}`)} className="flex w-full items-center gap-3 rounded px-1.5 py-1 text-left text-[12.5px] hover:bg-bg-hover">
+          <button key={t.id} onClick={() => onNavigate(`/sales/invoices/${t.id}`)} className="flex w-full items-center gap-3 rounded px-1.5 py-1 text-left text-[13px] hover:bg-bg-hover">
             <span className="font-medium">{t.number}</span>
             <span className="truncate text-fg-subtle">{t.customer_name}</span>
             <span className="text-danger">{t.overdue_days}d</span>
             <span className="num ml-auto">{money(t.outstanding)}</span>
           </button>
         ))}
-        <button onClick={() => onNavigate("/today")} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-accent hover:underline">
+        <button onClick={() => onNavigate("/today")} className="inline-flex items-center gap-1 text-[13px] font-medium text-accent hover:underline">
           See ageing <ArrowRight className="size-3" />
         </button>
       </div>
@@ -326,7 +326,7 @@ function AnswerData({ answer, onNavigate }: { answer: AskAnswer; onNavigate: (hr
   }
   if (answer.intent === "sales") {
     return (
-      <button onClick={() => onNavigate("/today")} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-accent hover:underline">
+      <button onClick={() => onNavigate("/today")} className="inline-flex items-center gap-1 text-[13px] font-medium text-accent hover:underline">
         Open Today <ArrowRight className="size-3" />
       </button>
     );

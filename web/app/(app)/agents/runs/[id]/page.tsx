@@ -46,7 +46,7 @@ export default function RunDetailPage() {
         <div className="min-w-0 space-y-6">
           {risk && risk !== "none" ? (
             <div className="rounded-lg border border-danger/40 bg-danger-soft px-4 py-3 text-[13px]">
-              <span className="font-semibold text-danger">Injection risk: {risk}.</span> <span className="text-fg-muted">The screen step found text that tries to instruct the agent. See the screen step below.</span>
+              <span className="font-medium text-danger">Injection risk: {risk}.</span> <span className="text-fg-muted">The screen step found text that tries to instruct the agent. See the screen step below.</span>
             </div>
           ) : null}
 
@@ -147,11 +147,11 @@ function StepRow({ step, total }: { step: RunStep; total: number }) {
       <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-bg-hover" aria-expanded={open}>
         <span className="w-5 text-[12px] text-fg-subtle tabular-nums">{step.seq}</span>
         <span className="w-20 text-[13px] font-medium">{step.name}</span>
-        <span className="hidden flex-1 truncate text-[12.5px] text-fg-subtle md:block">{STEP_INFO[step.name] ?? ""}</span>
+        <span className="hidden flex-1 truncate text-[13px] text-fg-subtle md:block">{STEP_INFO[step.name] ?? ""}</span>
         <span className="relative hidden h-1.5 w-40 overflow-hidden rounded-full bg-bg-muted sm:block">
           <span className={clsx("absolute inset-y-0 left-0 rounded-full", risky ? "bg-danger" : "bg-accent")} style={{ width: `${width}%` }} />
         </span>
-        <span className="ml-auto w-16 text-right text-[12.5px] tabular-nums">{ms(step.latency_ms)}</span>
+        <span className="ml-auto w-16 text-right text-[13px] tabular-nums">{ms(step.latency_ms)}</span>
       </button>
       {open ? (
         <div className="px-4 pb-3 pl-12 anim-fade">
@@ -161,13 +161,13 @@ function StepRow({ step, total }: { step: RunStep; total: number }) {
                 Risk: <RiskBadge risk={String(d.risk ?? "none")} />
               </div>
               {findings.map((f, i) => (
-                <div key={i} className="rounded-md border border-danger/30 bg-danger-soft px-3 py-1.5 text-[12.5px]">
+                <div key={i} className="rounded-md border border-danger/30 bg-danger-soft px-3 py-1.5 text-[13px]">
                   <span className="font-medium text-danger">{f.kind.replace(/_/g, " ")}</span> ({f.risk}): <span className="font-mono">&ldquo;{f.detail}&rdquo;</span>
                 </div>
               ))}
             </div>
           ) : (
-            <pre className="scroll-thin max-h-72 overflow-auto rounded-md border border-line bg-bg-subtle p-3 font-mono text-[11.5px] leading-relaxed">{JSON.stringify(d, null, 2)}</pre>
+            <pre className="scroll-thin max-h-72 overflow-auto rounded-md border border-line bg-bg-subtle p-3 font-mono text-[12px] leading-relaxed">{JSON.stringify(d, null, 2)}</pre>
           )}
         </div>
       ) : null}

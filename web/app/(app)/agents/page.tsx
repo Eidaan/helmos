@@ -42,8 +42,8 @@ export default function AgentsPage() {
                       <Bot className="size-4" />
                     </span>
                     <div>
-                      <div className="text-[14px] font-semibold">{humanize(a.name)}</div>
-                      <div className="font-mono text-[11.5px] text-fg-subtle">{a.name}</div>
+                      <div className="text-[14px] font-medium">{humanize(a.name)}</div>
+                      <div className="font-mono text-[12px] text-fg-subtle">{a.name}</div>
                     </div>
                   </div>
                   {a.enabled ? <Badge tone="ok">on</Badge> : <Badge>paused</Badge>}
@@ -52,10 +52,10 @@ export default function AgentsPage() {
 
                 <div className="mt-4 space-y-1.5">
                   {Object.entries(a.actions).length === 0 ? (
-                    <div className="text-[12.5px] text-fg-subtle">Read-only: takes no actions.</div>
+                    <div className="text-[13px] text-fg-subtle">Read-only: takes no actions.</div>
                   ) : (
                     Object.entries(a.actions).map(([cmd, cfg]) => (
-                      <div key={cmd} className="flex items-center justify-between gap-2 text-[12.5px]">
+                      <div key={cmd} className="flex items-center justify-between gap-2 text-[13px]">
                         <span className="truncate">{humanize(cmd)}</span>
                         <LevelBadge level={cfg.autonomy} />
                       </div>
@@ -94,7 +94,7 @@ export default function AgentsPage() {
           <div className="grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-5">
             {LEVELS.map((l) => (
               <div key={l} className="bg-bg px-3.5 py-3">
-                <div className="text-[12.5px] font-semibold">
+                <div className="text-[13px] font-medium">
                   {l} <span className="font-normal text-fg-muted">{LEVEL_INFO[l].name}</span>
                 </div>
                 <p className="mt-1 text-[12px] text-fg-muted">{LEVEL_INFO[l].long}</p>

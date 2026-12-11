@@ -58,3 +58,12 @@ On Sales: `N` starts a new sales order.
 - Dismissing a flag uses the approve endpoint, which the backend treats as "dismissed"
   (acknowledged) rather than "rejected", so it does not count against the agent.
 - No service worker; the manifest and SVG icons make it installable as a light PWA.
+
+## Design
+
+The look comes from the counting house: bound ledgers, carbon-copy vouchers and the checker's stamp.
+
+- Type: IBM Plex Sans for the interface, IBM Plex Mono for amounts, ids and meta (self-hosted via Fontsource).
+- Colour: graphite neutrals, one ember accent for the primary action and the selection.
+- The one rich moment is the Agent Inbox proposal, set as a voucher slip with a ledger's double margin rule. Approving, rejecting or dismissing stamps it before it leaves the list.
+- Motion: one easing curve, `cubic-bezier(0.22, 1, 0.36, 1)`, and nothing loops except loading states. All of it is off under `prefers-reduced-motion`.

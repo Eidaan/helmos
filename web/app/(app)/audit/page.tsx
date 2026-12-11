@@ -99,7 +99,7 @@ export default function AuditPage() {
           >
             {verify.ok ? <ShieldCheck className="mt-0.5 size-5 text-ok" /> : <ShieldX className="mt-0.5 size-5 text-danger" />}
             <div className="min-w-0 text-[13px]">
-              <div className={clsx("font-semibold", verify.ok ? "text-ok" : "text-danger")}>
+              <div className={clsx("font-medium", verify.ok ? "text-ok" : "text-danger")}>
                 {verify.ok ? "Chain intact" : `Chain broken${verify.broken_at !== undefined ? ` at event #${String(verify.broken_at)}` : ""}`}
               </div>
               <div className="mt-0.5 text-fg-muted">
@@ -107,7 +107,7 @@ export default function AuditPage() {
                   ? `All ${verify.events} events hash-link correctly. Nothing has been edited or removed.`
                   : `Checked ${verify.events} events. An event was changed or removed after it was written.`}
               </div>
-              {verify.head ? <div className="mt-1 truncate font-mono text-[11.5px] text-fg-subtle">head {verify.head}</div> : null}
+              {verify.head ? <div className="mt-1 truncate font-mono text-[12px] text-fg-subtle">head {verify.head}</div> : null}
             </div>
           </div>
         ) : verifyError ? (
@@ -130,7 +130,7 @@ export default function AuditPage() {
           <div className="space-y-6">
             {byDay.map((g) => (
               <section key={g.day}>
-                <h3 className="mb-2 text-[12px] font-medium tracking-wide text-fg-subtle uppercase">{date(g.day)}</h3>
+                <h3 className="mb-2 text-[12px] font-medium text-fg-muted">{date(g.day)}</h3>
                 <Card>
                   <ol className="divide-y divide-line">
                     {g.events.map((e) => (

@@ -2,55 +2,71 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Design tokens. Neutral greys, one accent (deep saffron) used sparingly. */
+/*
+  Direction
+  Product: an approval desk where a small Indian business checks, edits or rejects what its ERP agents propose, with the evidence beside it.
+  Character: exact, accountable, unhurried.
+  World: the counting house. Bound ledgers, carbon-copy vouchers, ruled paper with a red margin, the checker's rubber stamp.
+  Moment: the proposal in the Agent Inbox is set as a voucher slip; approving it stamps it.
+  Signature: the double margin rule of a ledger page, used on the voucher and the selected inbox row only.
+*/
 :root {
   --bg: #ffffff;
-  --bg-subtle: #fafaf9;
-  --bg-muted: #f4f4f3;
-  --bg-hover: #f0f0ee;
+  --bg-subtle: #fafafa;
+  --bg-muted: #f1f1f2;
+  --bg-hover: #f6f6f7;
   --bg-elevated: #ffffff;
-  --fg: #18181b;
-  --fg-muted: #52525b;
-  --fg-subtle: #8a8a93;
-  --line: #e7e7e4;
-  --line-strong: #d6d6d2;
+  --fg: #171717;
+  --fg-muted: #525252;
+  --fg-subtle: #737373;
+  --line: #ececec;
+  --line-strong: #dcdcdc;
   --accent: #c2410c;
   --accent-hover: #9a3412;
-  --accent-soft: #fff4ed;
+  --accent-soft: #fff3ec;
   --accent-fg: #ffffff;
+  --paper: #fdfbf7;
+  --paper-line: #ece6da;
+  --rule: #d4533a;
+  --ink: #1f3a8a;
   --ok: #15803d;
-  --ok-soft: #effaf2;
+  --ok-soft: #eff8f1;
   --warn: #b45309;
-  --warn-soft: #fef8ec;
-  --danger: #b91c1c;
-  --danger-soft: #fef2f2;
+  --warn-soft: #fdf6e9;
+  --danger: #c8282d;
+  --danger-soft: #fdf1f1;
   --info: #1d4ed8;
-  --info-soft: #eff4ff;
+  --info-soft: #eff3fe;
   --ring: rgba(194, 65, 12, 0.35);
-  --overlay: rgba(24, 24, 27, 0.32);
+  --overlay: rgba(23, 23, 23, 0.32);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: light;
 }
 
 .dark {
-  --bg: #0f0f10;
-  --bg-subtle: #141415;
-  --bg-muted: #1b1b1d;
-  --bg-hover: #222225;
-  --bg-elevated: #18181a;
-  --fg: #ededee;
-  --fg-muted: #a1a1aa;
-  --fg-subtle: #6f6f78;
-  --line: #26262a;
-  --line-strong: #34343a;
+  --bg: #141415;
+  --bg-subtle: #0f0f10;
+  --bg-muted: #232325;
+  --bg-hover: #1c1c1e;
+  --bg-elevated: #19191b;
+  --fg: #ededed;
+  --fg-muted: #a1a1a6;
+  --fg-subtle: #85858b;
+  --line: #242426;
+  --line-strong: #313134;
   --accent: #f07a3c;
   --accent-hover: #f59561;
   --accent-soft: #2a1a10;
   --accent-fg: #1a0d05;
-  --ok: #4ade80;
+  --paper: #1c1a18;
+  --paper-line: #2c2925;
+  --rule: #c2523c;
+  --ink: #9db4ff;
+  --ok: #4cc38a;
   --ok-soft: #10231a;
-  --warn: #fbbf24;
+  --warn: #f2b84b;
   --warn-soft: #2a2110;
-  --danger: #f87171;
+  --danger: #e5484d;
   --danger-soft: #2c1313;
   --info: #7aa2ff;
   --info-soft: #141c33;
@@ -83,8 +99,12 @@
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
   --color-overlay: var(--overlay);
-  --font-sans: Inter, "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --color-paper: var(--paper);
+  --color-paper-line: var(--paper-line);
+  --color-rule: var(--rule);
+  --color-ink: var(--ink);
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 html,
@@ -95,11 +115,10 @@ body {
 
 body {
   font-family: var(--font-sans);
-  font-size: 13.5px;
-  line-height: 1.5;
+  font-size: 14px;
+  line-height: 20px;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  font-feature-settings: "cv11", "ss01";
 }
 
 :focus-visible {
@@ -114,6 +133,8 @@ body {
 }
 
 .num {
+  font-family: var(--font-mono);
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
@@ -122,19 +143,19 @@ body {
 /* Inputs share one look. */
 .input {
   width: 100%;
-  height: 2rem;
-  padding: 0 0.625rem;
+  height: 2.25rem;
+  padding: 0 0.75rem;
   border: 1px solid var(--line-strong);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--bg);
   color: var(--fg);
-  font-size: 13px;
-  transition: border-color 120ms, box-shadow 120ms;
+  font-size: 14px;
+  transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
 }
 textarea.input {
   height: auto;
   min-height: 5rem;
-  padding: 0.5rem 0.625rem;
+  padding: 0.5rem 0.75rem;
   line-height: 1.5;
   resize: vertical;
 }
@@ -172,7 +193,7 @@ textarea.input {
   white-space: nowrap;
 }
 .table td {
-  padding: 0.55rem 0.75rem;
+  padding: 0.625rem 0.75rem;
   border-bottom: 1px solid var(--line);
   vertical-align: middle;
 }
@@ -194,60 +215,68 @@ textarea.input {
   from {
     opacity: 0;
   }
-  to {
-    opacity: 1;
-  }
 }
-@keyframes slide-in {
+@keyframes rise-in {
   from {
-    transform: translateX(16px);
+    transform: translateY(8px);
     opacity: 0;
-  }
-  to {
-    transform: none;
-    opacity: 1;
   }
 }
 @keyframes pop-in {
   from {
-    transform: translateY(-6px) scale(0.98);
+    transform: translateY(-4px);
     opacity: 0;
   }
-  to {
-    transform: none;
-    opacity: 1;
-  }
 }
-@keyframes shimmer {
+@keyframes stamp-in {
   0% {
-    opacity: 0.55;
+    transform: rotate(-9deg) scale(1.6);
+    opacity: 0;
   }
-  50% {
+  70% {
+    transform: rotate(-9deg) scale(0.96);
     opacity: 1;
   }
   100% {
-    opacity: 0.55;
+    transform: rotate(-9deg) scale(1);
+    opacity: 1;
+  }
+}
+@keyframes loading {
+  50% {
+    opacity: 0.5;
   }
 }
 .anim-fade {
-  animation: fade-in 140ms ease-out;
+  animation: fade-in 200ms var(--ease) both;
 }
-.anim-slide {
-  animation: slide-in 180ms ease-out;
+.anim-slide,
+.anim-rise {
+  animation: rise-in 360ms var(--ease) both;
 }
 .anim-pop {
-  animation: pop-in 140ms ease-out;
+  animation: pop-in 180ms var(--ease) both;
+}
+.anim-stamp {
+  animation: stamp-in 320ms var(--ease) both;
 }
 .skeleton {
   background: var(--bg-muted);
   border-radius: 4px;
-  animation: shimmer 1.4s ease-in-out infinite;
+  animation: loading 1.6s ease-in-out infinite;
 }
 
+/* The voucher: the proposal on paper, like a ledger slip. */
+.voucher {
+  position: relative;
+  background-color: var(--paper);
+}
 @media (prefers-reduced-motion: reduce) {
   .anim-fade,
   .anim-slide,
+  .anim-rise,
   .anim-pop,
+  .anim-stamp,
   .skeleton {
     animation: none;
   }

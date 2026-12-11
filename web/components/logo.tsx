@@ -1,17 +1,12 @@
 import clsx from "clsx";
 
+/** A ship's helm reduced to its ring and four handles, drawn in one ink. */
 export function LogoMark({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 64 64" className={clsx("size-6", className)} aria-hidden>
-      <rect width="64" height="64" rx="14" className="fill-fg" />
-      <circle cx="32" cy="32" r="15" fill="none" stroke="var(--accent)" strokeWidth="4" />
-      <path
-        d="M32 11v10M32 43v10M11 32h10M43 32h10M17.2 17.2l7 7M39.8 39.8l7 7M17.2 46.8l7-7M39.8 24.2l7-7"
-        className="stroke-bg"
-        strokeWidth="3.5"
-        strokeLinecap="round"
-      />
-      <circle cx="32" cy="32" r="4.5" fill="var(--accent)" />
+    <svg viewBox="0 0 24 24" className={clsx("size-5", className)} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
+      <circle cx="12" cy="12" r="6.25" />
+      <circle cx="12" cy="12" r="1.75" className="fill-accent stroke-accent" />
+      <path d="M12 2.5v3.25M12 18.25v3.25M2.5 12h3.25M18.25 12h3.25" />
     </svg>
   );
 }
@@ -20,7 +15,7 @@ export function Logo({ className }: { className?: string }) {
   return (
     <div className={clsx("flex items-center gap-2", className)}>
       <LogoMark />
-      <span className="text-[15px] font-semibold tracking-tight">Helmos</span>
+      <span className="text-[17px] font-medium">Helmos</span>
     </div>
   );
 }

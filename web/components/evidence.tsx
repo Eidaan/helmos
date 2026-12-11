@@ -61,18 +61,18 @@ export function EvidenceView({ evidence }: { evidence: Evidence }) {
               </div>
             </div>
           ))}
-          {e.subject && !e.email ? <div className="text-[12.5px] text-fg-subtle">In the email titled &ldquo;{String(e.subject)}&rdquo;</div> : null}
+          {e.subject && !e.email ? <div className="text-[13px] text-fg-subtle">In the email titled &ldquo;{String(e.subject)}&rdquo;</div> : null}
         </div>
       ) : null}
 
       {e.email ? (
         <div className="overflow-hidden rounded-md border border-line">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-line bg-bg-subtle px-3 py-2 text-[12.5px]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-line bg-bg-subtle px-3 py-2 text-[13px]">
             <Mail className="size-3.5 text-fg-subtle" />
             <span className="font-medium">{e.email.subject || "(no subject)"}</span>
             <span className="text-fg-subtle">from {e.email.from}</span>
           </div>
-          <div className="px-3 py-2.5 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap">{highlight(e.email.excerpt, phrases)}</div>
+          <div className="px-3 py-2.5 font-mono text-[13px] leading-relaxed whitespace-pre-wrap">{highlight(e.email.excerpt, phrases)}</div>
         </div>
       ) : null}
 
@@ -186,7 +186,7 @@ export function WhyWaiting({ text }: { text: string | undefined }) {
   if (!text) return null;
   return (
     <Section title="Why it's waiting">
-      <div className="text-[13.5px]">{text.charAt(0).toUpperCase() + text.slice(1)}.</div>
+      <div className="text-[14px]">{text.charAt(0).toUpperCase() + text.slice(1)}.</div>
     </Section>
   );
 }

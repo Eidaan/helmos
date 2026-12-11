@@ -58,7 +58,7 @@ export default function AgentTrustPage() {
         <div className="flex flex-wrap gap-1.5 text-[12px]">
           <span className="text-fg-subtle">Permissions:</span>
           {a.permissions.map((p) => (
-            <code key={p} className="rounded bg-bg-muted px-1.5 py-0.5 font-mono text-[11.5px] text-fg-muted">
+            <code key={p} className="rounded bg-bg-muted px-1.5 py-0.5 font-mono text-[12px] text-fg-muted">
               {p}
             </code>
           ))}
@@ -99,7 +99,7 @@ function ActionTrust({ agent, command, action, spec, onChanged }: { agent: Agent
     <Card>
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-3">
         <div className="min-w-0">
-          <div className="text-[14px] font-semibold">{humanize(command)}</div>
+          <div className="text-[14px] font-medium">{humanize(command)}</div>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] text-fg-subtle">
             <code className="font-mono">{command}</code>
             {spec ? (
@@ -111,7 +111,7 @@ function ActionTrust({ agent, command, action, spec, onChanged }: { agent: Agent
               </>
             ) : null}
           </div>
-          {spec?.description ? <p className="mt-1 text-[12.5px] text-fg-muted">{spec.description}</p> : null}
+          {spec?.description ? <p className="mt-1 text-[13px] text-fg-muted">{spec.description}</p> : null}
         </div>
         <LevelBadge level={current} />
       </div>
@@ -124,7 +124,7 @@ function ActionTrust({ agent, command, action, spec, onChanged }: { agent: Agent
           return (
             <div key={l} className={clsx("bg-bg px-3.5 py-3", isCur && "bg-accent-soft")}>
               <div className="flex items-center justify-between">
-                <span className={clsx("text-[12.5px] font-semibold", isCur && "text-accent")}>
+                <span className={clsx("text-[13px] font-medium", isCur && "text-accent")}>
                   {l} <span className="font-normal text-fg-muted">{LEVEL_INFO[l].name}</span>
                 </span>
                 {isCur ? <span className="text-[11px] font-medium text-accent">now</span> : null}
@@ -137,7 +137,7 @@ function ActionTrust({ agent, command, action, spec, onChanged }: { agent: Agent
 
       <div className="grid gap-6 p-4 lg:grid-cols-3">
         <div>
-          <h4 className="mb-2 text-[12px] font-medium tracking-wide text-fg-subtle uppercase">Limits</h4>
+          <h4 className="mb-2 text-[12px] font-medium text-fg-muted">Limits</h4>
           <dl className="space-y-1 text-[13px]">
             <Row k="Max amount" v={action.max_amount ? money(action.max_amount) : "No limit"} />
             <Row k="Min confidence" v={pct(action.min_confidence)} />
@@ -146,7 +146,7 @@ function ActionTrust({ agent, command, action, spec, onChanged }: { agent: Agent
           <p className="mt-2 text-[12px] text-fg-subtle">Anything outside these limits goes to the inbox, whatever the level.</p>
         </div>
         <div>
-          <h4 className="mb-2 text-[12px] font-medium tracking-wide text-fg-subtle uppercase">Track record</h4>
+          <h4 className="mb-2 text-[12px] font-medium text-fg-muted">Track record</h4>
           <dl className="space-y-1 text-[13px]">
             <Row k="Real cases" v={action.stats.real_cases} />
             <Row k="Reviewed" v={action.stats.reviewed} />
@@ -156,7 +156,7 @@ function ActionTrust({ agent, command, action, spec, onChanged }: { agent: Agent
           </dl>
         </div>
         <div>
-          <h4 className="mb-2 text-[12px] font-medium tracking-wide text-fg-subtle uppercase">{next ? `Ready for ${next.target}?` : "Promotion"}</h4>
+          <h4 className="mb-2 text-[12px] font-medium text-fg-muted">{next ? `Ready for ${next.target}?` : "Promotion"}</h4>
           {next ? <PromotionBars check={next} bar={bar} /> : <div className="text-[13px] text-fg-muted">Already at the top level.</div>}
         </div>
       </div>
@@ -208,7 +208,7 @@ function PromotionBars({ check, bar }: { check: PromotionCheck; bar?: PromotionB
           </span>
         </div>
       ))}
-      <div className={clsx("pt-1 text-[12.5px] font-medium", check.allowed ? "text-ok" : "text-fg-muted")}>
+      <div className={clsx("pt-1 text-[13px] font-medium", check.allowed ? "text-ok" : "text-fg-muted")}>
         {check.allowed ? `Clears the bar for ${check.target}.` : check.reasons.length ? `Not yet: ${check.reasons.join("; ")}.` : "Not yet."}
       </div>
     </div>
@@ -279,7 +279,7 @@ function ChangeLevel({ agent, command, current, onChanged }: { agent: AgentDetai
           Set {level}
         </Button>
       </div>
-      <div className="mt-2 min-h-[18px] text-[12.5px]">
+      <div className="mt-2 min-h-[18px] text-[13px]">
         {!allowed ? (
           <span className="text-fg-subtle">You don&apos;t have permission to change autonomy (agents.set_autonomy). An admin can.</span>
         ) : checking ? (

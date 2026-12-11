@@ -20,8 +20,8 @@ export const Button = forwardRef<
       ref={ref}
       disabled={disabled || loading}
       className={clsx(
-        "inline-flex shrink-0 select-none items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-        size === "sm" ? "h-7 px-2.5 text-[12.5px]" : "h-8 px-3 text-[13px]",
+        "inline-flex shrink-0 select-none items-center justify-center gap-1.5 rounded-lg font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100",
+        size === "sm" ? "h-7 px-2.5 text-[13px]" : "h-9 px-3.5 text-[14px]",
         variant === "primary" && "bg-accent text-accent-fg hover:bg-accent-hover",
         variant === "secondary" && "border border-line-strong bg-bg text-fg hover:bg-bg-hover",
         variant === "ghost" && "text-fg-muted hover:bg-bg-hover hover:text-fg",
@@ -42,7 +42,7 @@ export function Kbd({ children, className }: { children: ReactNode; className?: 
   return (
     <kbd
       className={clsx(
-        "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-line-strong bg-bg-subtle px-1 font-sans text-[10.5px] font-medium text-fg-subtle",
+        "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-line-strong bg-bg-subtle px-1 font-mono text-[11px] text-fg-subtle",
         className,
       )}
     >
@@ -60,7 +60,7 @@ export function Badge({ tone = "neutral", children, className, title }: { tone?:
     <span
       title={title}
       className={clsx(
-        "inline-flex h-5 items-center gap-1 rounded px-1.5 text-[11.5px] font-medium whitespace-nowrap",
+        "inline-flex h-5 items-center gap-1 rounded px-1.5 text-[12px] font-medium whitespace-nowrap",
         tone === "neutral" && "bg-bg-muted text-fg-muted",
         tone === "accent" && "bg-accent-soft text-accent",
         tone === "ok" && "bg-ok-soft text-ok",
@@ -138,7 +138,7 @@ export function LevelBadge({ level, className }: { level: Level | string | null 
     <span
       title={info ? `${level}: ${info.name}. ${info.long}` : String(level)}
       className={clsx(
-        "inline-flex h-5 items-center gap-1 rounded border px-1.5 text-[11px] font-semibold tabular-nums",
+        "inline-flex h-5 items-center gap-1 rounded border px-1.5 text-[11px] font-medium tabular-nums",
         n >= 3 ? "border-accent/30 text-accent" : "border-line-strong text-fg-muted",
         className,
       )}
@@ -165,16 +165,16 @@ export function PageHeader({
   back?: { href: string; label: string };
 }) {
   return (
-    <div className="border-b border-line px-5 pt-5 pb-4 md:px-8">
+    <div className="border-b border-line px-5 pt-6 pb-5 md:px-8">
       {back ? (
-        <Link href={back.href} className="mb-2 inline-flex items-center gap-1 text-[12.5px] text-fg-muted hover:text-fg">
+        <Link href={back.href} className="mb-2 inline-flex items-center gap-1 text-[13px] text-fg-muted hover:text-fg">
           <ArrowLeft className="size-3.5" /> {back.label}
         </Link>
       ) : null}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="truncate text-[17px] font-semibold tracking-tight">{title}</h1>
-          {subtitle ? <p className="mt-0.5 text-[13px] text-fg-muted">{subtitle}</p> : null}
+          <h1 className="truncate text-[22px] leading-7 font-medium">{title}</h1>
+          {subtitle ? <p className="mt-1 text-[14px] text-fg-muted">{subtitle}</p> : null}
         </div>
         {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
       </div>
@@ -185,10 +185,10 @@ export function PageHeader({
 
 export function Card({ children, className, title, actions }: { children: ReactNode; className?: string; title?: ReactNode; actions?: ReactNode }) {
   return (
-    <section className={clsx("rounded-lg border border-line bg-bg-elevated", className)}>
+    <section className={clsx("rounded-xl border border-line bg-bg-elevated", className)}>
       {title ? (
-        <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-          <h2 className="text-[13px] font-medium">{title}</h2>
+        <header className="flex h-12 items-center justify-between gap-2 border-b border-line px-4">
+          <h2 className="text-[14px] font-medium">{title}</h2>
           {actions}
         </header>
       ) : null}
@@ -199,9 +199,9 @@ export function Card({ children, className, title, actions }: { children: ReactN
 
 export function Section({ title, children, aside, className }: { title: ReactNode; children: ReactNode; aside?: ReactNode; className?: string }) {
   return (
-    <section className={clsx("mt-6", className)}>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="text-[12px] font-medium tracking-wide text-fg-subtle uppercase">{title}</h3>
+    <section className={clsx("mt-8", className)}>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h3 className="text-[13px] font-medium text-fg-muted">{title}</h3>
         {aside}
       </div>
       {children}
@@ -211,11 +211,11 @@ export function Section({ title, children, aside, className }: { title: ReactNod
 
 export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: Tone }) {
   return (
-    <div className="rounded-lg border border-line bg-bg-elevated px-4 py-3.5">
-      <div className="text-[12px] text-fg-subtle">{label}</div>
+    <div className="rounded-xl border border-line bg-bg-elevated px-5 py-4">
+      <div className="text-[13px] text-fg-muted">{label}</div>
       <div
         className={clsx(
-          "mt-1 text-[22px] font-semibold tracking-tight tabular-nums",
+          "mt-2 font-mono text-[26px] leading-8 tabular-nums",
           tone === "danger" && "text-danger",
           tone === "accent" && "text-accent",
           tone === "ok" && "text-ok",
@@ -223,7 +223,7 @@ export function Stat({ label, value, hint, tone }: { label: string; value: React
       >
         {value}
       </div>
-      {hint ? <div className="mt-0.5 text-[12px] text-fg-muted">{hint}</div> : null}
+      {hint ? <div className="mt-1 text-[13px] text-fg-subtle">{hint}</div> : null}
     </div>
   );
 }
@@ -265,7 +265,7 @@ export function EmptyState({ title, hint, icon, action }: { title: string; hint?
   return (
     <div className="flex flex-col items-center justify-center px-6 py-14 text-center anim-fade">
       <div className="mb-3 flex size-9 items-center justify-center rounded-full bg-bg-muted text-fg-subtle">{icon ?? <InboxIcon className="size-4" />}</div>
-      <div className="text-[13.5px] font-medium">{title}</div>
+      <div className="text-[14px] font-medium">{title}</div>
       {hint ? <div className="mt-1 max-w-sm text-[13px] text-fg-muted">{hint}</div> : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
@@ -282,7 +282,7 @@ export function ErrorState({ error, onRetry, compact }: { error: ApiError | Erro
       <div className="mb-3 flex size-9 items-center justify-center rounded-full bg-danger-soft text-danger">
         <AlertTriangle className="size-4" />
       </div>
-      <div className="text-[13.5px] font-medium">{title}</div>
+      <div className="text-[14px] font-medium">{title}</div>
       <div className="mt-1 max-w-md text-[13px] text-fg-muted">{msg}</div>
       {onRetry && status !== 403 ? (
         <Button className="mt-4" size="sm" onClick={onRetry}>
@@ -295,7 +295,7 @@ export function ErrorState({ error, onRetry, compact }: { error: ApiError | Erro
 
 export function InlineError({ children }: { children: ReactNode }) {
   if (!children) return null;
-  return <div className="rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-[12.5px] text-danger">{children}</div>;
+  return <div className="rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger">{children}</div>;
 }
 
 /* ------------------------------------------------------------------ tabs */
@@ -320,12 +320,12 @@ export function Tabs<T extends string>({
           aria-selected={value === t.value}
           onClick={() => onChange(t.value)}
           className={clsx(
-            "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[13px] whitespace-nowrap transition-colors",
-            value === t.value ? "bg-bg-muted font-medium text-fg" : "text-fg-muted hover:bg-bg-hover hover:text-fg",
+            "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] whitespace-nowrap transition-colors",
+            value === t.value ? "bg-bg-muted text-fg" : "text-fg-muted hover:bg-bg-hover hover:text-fg",
           )}
         >
           {t.label}
-          {t.count !== undefined ? <span className="text-[11.5px] text-fg-subtle tabular-nums">{t.count}</span> : null}
+          {t.count !== undefined ? <span className="font-mono text-[12px] text-fg-subtle tabular-nums">{t.count}</span> : null}
         </button>
       ))}
     </div>
@@ -377,7 +377,7 @@ export function Sheet({
       <div className="absolute inset-0 bg-overlay anim-fade" onClick={onClose} />
       <div ref={panel} className={clsx("relative flex h-full w-full flex-col border-l border-line bg-bg anim-slide", width)}>
         <header className="flex items-center justify-between border-b border-line px-5 py-3">
-          <h2 className="text-[14px] font-semibold">{title}</h2>
+          <h2 className="text-[14px] font-medium">{title}</h2>
           <button onClick={onClose} className="rounded p-1 text-fg-subtle hover:bg-bg-hover hover:text-fg" aria-label="Close">
             <X className="size-4" />
           </button>
@@ -392,7 +392,7 @@ export function Sheet({
 export function Field({ label, error, hint, children, required }: { label: ReactNode; error?: string; hint?: ReactNode; children: ReactNode; required?: boolean }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[12.5px] font-medium text-fg-muted">
+      <span className="mb-1 block text-[13px] font-medium text-fg-muted">
         {label}
         {required ? <span className="text-accent"> *</span> : null}
       </span>

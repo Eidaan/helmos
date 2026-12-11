@@ -52,7 +52,7 @@ export function SchemaForm({ schema, value, editing = false, onChange, lookups =
         const wide = s.kind === "objects" || s.kind === "longtext";
         return (
           <div key={key} className={clsx(wide ? "" : "grid gap-1 sm:grid-cols-[150px_1fr] sm:gap-4")}>
-            <div className="pt-1.5 text-[12.5px] text-fg-subtle">
+            <div className="pt-1.5 text-[13px] text-fg-subtle">
               {labelFor(key, s)}
               {editing && isRequired ? <span className="text-accent"> *</span> : null}
             </div>
@@ -69,7 +69,7 @@ export function SchemaForm({ schema, value, editing = false, onChange, lookups =
       })}
       {extra.map((key) => (
         <div key={key} className="grid gap-1 sm:grid-cols-[150px_1fr] sm:gap-4">
-          <div className="pt-1.5 text-[12.5px] text-fg-subtle">{key.replace(/_/g, " ")}</div>
+          <div className="pt-1.5 text-[13px] text-fg-subtle">{key.replace(/_/g, " ")}</div>
           <div className="pt-1.5 text-[13px] break-words">{plain(value[key])}</div>
         </div>
       ))}
@@ -129,7 +129,7 @@ function ReadField({ fieldKey, s, value, lookups, root }: { fieldKey: string; s:
       return (
         <div className="flex flex-wrap gap-1.5 pt-1">
           {(value as unknown[]).map((v, i) => (
-            <span key={i} className="rounded bg-bg-muted px-1.5 py-0.5 text-[12.5px]">
+            <span key={i} className="rounded bg-bg-muted px-1.5 py-0.5 text-[13px]">
               {s.items?.format === "uuid" ? <UuidValue fieldKey={fieldKey.replace(/s$/, "")} id={String(v)} lookups={lookups} /> : plain(v)}
             </span>
           ))}
@@ -237,7 +237,7 @@ interface EditProps {
 function EditField({ fieldKey, s, value, required, lookups, errors, path, onSet, root, compact }: EditProps): ReactNode {
   const invalid = !!errors[pathKey(path)];
   const clearOrSet = (v: string, transform: (x: string) => unknown = (x) => x) => onSet(path, v === "" && !required ? undefined : transform(v));
-  const cls = clsx("input", compact && "h-7 text-[12.5px]");
+  const cls = clsx("input", compact && "h-7 text-[13px]");
 
   if (fieldKey === "customer_id" && lookups.customers?.length) {
     return (
@@ -415,7 +415,7 @@ function ObjectsEditor({
                   return (
                     <td key={c} className={clsx("py-1.5", isNumeric(s) ? "w-28" : "min-w-[180px]")}>
                       <EditField fieldKey={c} s={s} value={r[c]} required={required.includes(c)} lookups={lookups} errors={errors} path={p} onSet={onSet} root={root} compact />
-                      {errors[pathKey(p)] ? <div className="mt-0.5 text-[11.5px] text-danger">{errors[pathKey(p)]}</div> : null}
+                      {errors[pathKey(p)] ? <div className="mt-0.5 text-[12px] text-danger">{errors[pathKey(p)]}</div> : null}
                     </td>
                   );
                 })}
@@ -435,7 +435,7 @@ function ObjectsEditor({
           </tbody>
         </table>
       </div>
-      <button type="button" onClick={() => onSet(path, [...rows, {}])} className="inline-flex items-center gap-1 text-[12.5px] font-medium text-fg-muted hover:text-fg">
+      <button type="button" onClick={() => onSet(path, [...rows, {}])} className="inline-flex items-center gap-1 text-[13px] font-medium text-fg-muted hover:text-fg">
         <Plus className="size-3.5" /> Add line
       </button>
     </div>

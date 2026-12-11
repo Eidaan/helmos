@@ -256,7 +256,7 @@ function PaymentsList() {
                 <td className="pl-5 font-medium md:pl-8">{p.number}</td>
                 <td className="whitespace-nowrap text-fg-muted">{date(p.date)}</td>
                 <td className="max-w-[260px] truncate">{p.customer_name}</td>
-                <td className="uppercase text-fg-muted">{p.mode}</td>
+                <td className="text-fg-muted">{/^(upi|neft|rtgs|imps)$/i.test(p.mode) ? p.mode.toUpperCase() : p.mode.charAt(0).toUpperCase() + p.mode.slice(1)}</td>
                 <td className="font-mono text-[12px] text-fg-muted">{p.reference || "—"}</td>
                 <td className="num">{toNumber(p.unallocated) > 0 ? <span className="text-warn">{money(p.unallocated)}</span> : "—"}</td>
                 <td className="num pr-5 md:pr-8">{money(p.amount)}</td>

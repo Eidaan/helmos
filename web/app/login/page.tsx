@@ -79,8 +79,8 @@ export default function LoginPage() {
           {!pending ? (
             <form onSubmit={submit} className="space-y-4" noValidate>
               <div>
-                <h1 className="text-[18px] font-semibold tracking-tight">Sign in</h1>
-                <p className="mt-1 text-[13px] text-fg-muted">Your agents have been busy. Let&apos;s see what needs you.</p>
+                <h1 className="text-[18px] font-medium">Sign in</h1>
+                <p className="mt-1 text-[13px] text-fg-muted">Check what your agents propose, with the evidence beside it.</p>
               </div>
               <Field label="Email">
                 <input
@@ -111,7 +111,7 @@ export default function LoginPage() {
           ) : (
             <div className="space-y-4">
               <div>
-                <h1 className="text-[18px] font-semibold tracking-tight">Choose a company</h1>
+                <h1 className="text-[18px] font-medium">Choose a company</h1>
                 <p className="mt-1 text-[13px] text-fg-muted">You belong to more than one company.</p>
               </div>
               <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
@@ -124,7 +124,7 @@ export default function LoginPage() {
                     >
                       <Building2 className="size-4 text-fg-subtle" />
                       <span className="flex-1">
-                        <span className="block text-[13.5px] font-medium">{c.name}</span>
+                        <span className="block text-[14px] font-medium">{c.name}</span>
                         <span className="block text-[12px] text-fg-subtle">{(c.roles ?? []).join(", ") || c.slug}</span>
                       </span>
                       {c.slug === pending.company.slug ? <Check className="size-4 text-fg-subtle" /> : null}
@@ -140,10 +140,10 @@ export default function LoginPage() {
           )}
         </div>
 
-        <aside className="rounded-xl border border-dashed border-line-strong p-5 text-[12.5px]">
+        <aside className="rounded-xl border border-dashed border-line-strong p-5 text-[13px]">
           <div className="font-medium">Demo company</div>
           <p className="mt-1 text-fg-muted">
-            Saffron Lane Traders, synthetic data. Password for every login is <code className="rounded bg-bg-muted px-1 py-0.5 font-mono text-[11.5px]">{DEMO_PASSWORD}</code>.
+            Saffron Lane Traders, synthetic data. Password for every login is <code className="rounded bg-bg-muted px-1 py-0.5 font-mono text-[12px]">{DEMO_PASSWORD}</code>.
           </p>
           <ul className="mt-3 space-y-0.5">
             {DEMO.map((d) => (

@@ -58,7 +58,7 @@ export function ActivityTimeline({ events, compact }: { events: AuditEvent[]; co
               <div className="text-[13px]">
                 <span className="font-medium">{e.actor_label}</span> <span className="text-fg-muted">{describe(e).toLowerCase()}</span>
               </div>
-              <div className={clsx("mt-0.5 flex flex-wrap gap-x-2 text-[12px] text-fg-subtle", compact && "text-[11.5px]")}>
+              <div className={clsx("mt-0.5 flex flex-wrap gap-x-2 text-[12px] text-fg-subtle", compact && "text-[12px]")}>
                 <span>{dateTime(e.at)}</span>
                 {e.on_behalf_of ? <span>on behalf of {e.on_behalf_of}</span> : null}
                 {approvals.length ? <span>approved by {approvals.map((a) => a.label).join(", ")}</span> : null}

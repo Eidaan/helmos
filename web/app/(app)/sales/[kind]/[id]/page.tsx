@@ -275,7 +275,7 @@ function TotalRow({ label, value, strong, muted }: { label: string; value: strin
   return (
     <div className="flex items-center justify-between gap-4">
       <span className={clsx(strong ? "font-medium" : "text-fg-muted")}>{label}</span>
-      <span className={clsx("tabular-nums", strong && "text-[15px] font-semibold", muted && "text-fg-muted")}>{value}</span>
+      <span className={clsx("tabular-nums", strong && "text-[15px] font-medium", muted && "text-fg-muted")}>{value}</span>
     </div>
   );
 }
@@ -409,7 +409,7 @@ function CustomerView({ id }: { id: string }) {
             <div className="p-4">
               <KV
                 rows={[
-                  ["GSTIN", <span key="g" className="font-mono text-[12.5px]">{x.gstin || "—"}</span>],
+                  ["GSTIN", <span key="g" className="font-mono text-[13px]">{x.gstin || "—"}</span>],
                   ["State", stateName(x.state_code)],
                   ["Email", x.email || "—"],
                   ["Phone", x.phone || "—"],

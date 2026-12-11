@@ -97,14 +97,14 @@ export function Shell({ children }: { children: ReactNode }) {
         {/* Sidebar */}
         <aside
           className={clsx(
-            "fixed inset-y-0 left-0 z-40 flex w-[228px] flex-col border-r border-line bg-bg-subtle transition-transform md:sticky md:top-0 md:h-dvh md:translate-x-0",
+            "fixed inset-y-0 left-0 z-40 flex w-[240px] flex-col border-r border-line bg-bg-subtle transition-transform md:sticky md:top-0 md:h-dvh md:translate-x-0",
             navOpen ? "translate-x-0" : "-translate-x-full",
           )}
         >
-          <div className="flex h-12 items-center justify-between px-4">
+          <div className="flex h-14 items-center justify-between px-4">
             <Link href="/" className="flex items-center gap-2">
               <LogoMark className="size-5" />
-              <span className="text-[14px] font-semibold tracking-tight">Helmos</span>
+              <span className="text-[16px] font-medium">Helmos</span>
             </Link>
             <button className="rounded p-1 text-fg-subtle hover:bg-bg-hover md:hidden" onClick={() => setNavOpen(false)} aria-label="Close menu">
               <X className="size-4" />
@@ -113,14 +113,14 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="px-3 pb-2">
             <button
               onClick={openPalette}
-              className="flex h-8 w-full items-center gap-2 rounded-md border border-line bg-bg px-2.5 text-[13px] text-fg-subtle hover:border-line-strong"
+              className="flex h-8 w-full items-center gap-2 rounded-lg border border-line bg-bg px-2 text-[13px] text-fg-subtle transition-colors hover:border-line-strong"
             >
-              <Search className="size-3.5" />
+              <Search className="size-4" strokeWidth={1.5} />
               <span className="flex-1 text-left">Search or ask</span>
               <Kbd>⌘K</Kbd>
             </button>
           </div>
-          <nav className="flex-1 space-y-0.5 px-3 py-2">
+          <nav className="flex-1 space-y-0.5 px-3 pt-2 pb-4">
             {NAV.map((n) => {
               const active = isActive(pathname, n.href);
               return (
@@ -128,30 +128,30 @@ export function Shell({ children }: { children: ReactNode }) {
                   key={n.href}
                   href={n.href}
                   className={clsx(
-                    "group flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] transition-colors",
-                    active ? "bg-bg-muted font-medium text-fg" : "text-fg-muted hover:bg-bg-hover hover:text-fg",
+                    "group relative flex h-8 items-center gap-2 rounded-lg px-2 text-[14px] transition-colors",
+                    active ? "bg-bg-muted text-fg" : "text-fg-muted hover:bg-bg-hover hover:text-fg",
                   )}
                   title={`g then ${n.key}`}
                 >
-                  <n.icon className={clsx("size-4", active ? "text-fg" : "text-fg-subtle group-hover:text-fg-muted")} />
+                  <n.icon strokeWidth={1.5} className={clsx("size-4", active ? "text-fg" : "text-fg-subtle group-hover:text-fg-muted")} />
                   <span className="flex-1">{n.label}</span>
                   {n.href === "/" && inboxCount ? (
-                    <span className="rounded bg-accent-soft px-1.5 text-[11.5px] font-semibold text-accent tabular-nums">{inboxCount}</span>
+                    <span className="font-mono text-[12px] text-accent tabular-nums">{inboxCount}</span>
                   ) : null}
                 </Link>
               );
             })}
           </nav>
-          <div className="border-t border-line px-4 py-3 text-[11.5px] text-fg-subtle">
+          <div className="border-t border-line px-4 py-4 text-[12px] text-fg-subtle">
             <div className="truncate">{me.company.name}</div>
-            <div className="mt-0.5">Open source, Apache-2.0</div>
+            <div className="mt-1 font-mono">Apache-2.0</div>
           </div>
         </aside>
         {navOpen ? <div className="fixed inset-0 z-30 bg-overlay md:hidden" onClick={() => setNavOpen(false)} /> : null}
 
         {/* Main */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-20 flex h-12 items-center gap-2 border-b border-line bg-bg/85 px-3 backdrop-blur md:px-5">
+          <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line bg-bg px-3 md:px-6">
             <button className="rounded p-1.5 text-fg-muted hover:bg-bg-hover md:hidden" onClick={() => setNavOpen(true)} aria-label="Open menu">
               <Menu className="size-4" />
             </button>
@@ -203,15 +203,15 @@ function UserMenu() {
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        <span className="flex size-6 items-center justify-center rounded-full bg-fg text-[10.5px] font-semibold text-bg">{initials(me.user.name)}</span>
+        <span className="flex size-6 items-center justify-center rounded-full bg-fg text-[11px] font-medium text-bg">{initials(me.user.name)}</span>
         <span className="hidden text-left sm:block">
-          <span className="block max-w-[200px] truncate text-[12.5px] leading-tight font-medium">{me.company.name}</span>
-          <span className="block text-[11.5px] leading-tight text-fg-subtle">{me.roles.map((r) => r.replace(/_/g, " ")).join(", ")}</span>
+          <span className="block max-w-[200px] truncate text-[13px] leading-tight font-medium">{me.company.name}</span>
+          <span className="block text-[12px] leading-tight text-fg-subtle">{me.roles.map((r) => r.replace(/_/g, " ")).join(", ")}</span>
         </span>
         <ChevronsUpDown className="size-3.5 text-fg-subtle" />
       </button>
       {open ? (
-        <div role="menu" className="absolute right-0 mt-1.5 w-64 overflow-hidden rounded-lg border border-line bg-bg-elevated shadow-xl shadow-black/10 anim-pop">
+        <div role="menu" className="absolute right-0 mt-1.5 w-64 overflow-hidden rounded-lg border border-line bg-bg-elevated shadow-[0_8px_24px_rgba(0,0,0,0.08)] anim-pop">
           <div className="border-b border-line px-3.5 py-3">
             <div className="text-[13px] font-medium">{me.user.name}</div>
             <div className="text-[12px] text-fg-subtle">{me.company.name}</div>
@@ -222,10 +222,10 @@ function UserMenu() {
                 </span>
               ))}
             </div>
-            {companies.length > 1 ? <div className="mt-2 text-[11.5px] text-fg-subtle">Sign out to switch between your {companies.length} companies.</div> : null}
+            {companies.length > 1 ? <div className="mt-2 text-[12px] text-fg-subtle">Sign out to switch between your {companies.length} companies.</div> : null}
           </div>
           <div className="border-b border-line px-3.5 py-2.5">
-            <div className="mb-1.5 text-[11.5px] text-fg-subtle">Theme</div>
+            <div className="mb-1.5 text-[12px] text-fg-subtle">Theme</div>
             <div className="grid grid-cols-3 gap-1 rounded-md bg-bg-muted p-0.5">
               {themes.map((t) => (
                 <button

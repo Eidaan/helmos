@@ -63,9 +63,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             )}
             <div className="min-w-0 flex-1">
               <div className={clsx("text-[13px] font-medium", t.tone === "error" && "text-danger")}>{t.title}</div>
-              {t.body ? <div className="mt-0.5 text-[12.5px] text-fg-muted">{t.body}</div> : null}
+              {t.body ? <div className="mt-0.5 text-[13px] text-fg-muted">{t.body}</div> : null}
               {t.href ? (
-                <Link href={t.href} className="mt-1 inline-block text-[12.5px] font-medium text-accent hover:underline">
+                <Link href={t.href} className="mt-1 inline-block text-[13px] font-medium text-accent hover:underline">
                   {t.hrefLabel ?? "Open"}
                 </Link>
               ) : null}

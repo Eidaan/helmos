@@ -227,7 +227,7 @@ export function NewSalesOrderSheet({ open, onClose, onCreated, customerId }: { o
 
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-[12.5px] font-medium text-fg-muted">
+              <span className="text-[13px] font-medium text-fg-muted">
                 Lines<span className="text-accent"> *</span>
               </span>
               {errors.lines ? <span className="text-[12px] text-danger">{errors.lines}</span> : null}
@@ -251,7 +251,7 @@ export function NewSalesOrderSheet({ open, onClose, onCreated, customerId }: { o
                     return (
                       <tr key={i}>
                         <td className="min-w-[200px] py-1.5">
-                          <select className="input h-7 text-[12.5px]" value={l.item_id} onChange={(e) => setLine(i, { item_id: e.target.value, rate: "" })}>
+                          <select className="input h-7 text-[13px]" value={l.item_id} onChange={(e) => setLine(i, { item_id: e.target.value, rate: "" })}>
                             <option value="">Choose an item</option>
                             {(items.data ?? []).map((x) => (
                               <option key={x.id} value={x.id}>
@@ -259,15 +259,15 @@ export function NewSalesOrderSheet({ open, onClose, onCreated, customerId }: { o
                               </option>
                             ))}
                           </select>
-                          {it ? <div className="mt-0.5 text-[11.5px] text-fg-subtle">HSN {it.hsn} · GST {toNumber(it.gst_rate)}%</div> : null}
+                          {it ? <div className="mt-0.5 text-[12px] text-fg-subtle">HSN {it.hsn} · GST {toNumber(it.gst_rate)}%</div> : null}
                         </td>
                         <td className="py-1.5">
-                          <input className="input h-7 text-right text-[12.5px] tabular-nums" inputMode="decimal" value={l.qty} aria-invalid={!!errors[`lines.${i}.qty`]} onChange={(e) => setLine(i, { qty: e.target.value.replace(/[^0-9.]/g, "") })} />
+                          <input className="input h-7 text-right text-[13px] tabular-nums" inputMode="decimal" value={l.qty} aria-invalid={!!errors[`lines.${i}.qty`]} onChange={(e) => setLine(i, { qty: e.target.value.replace(/[^0-9.]/g, "") })} />
                           {errors[`lines.${i}.qty`] ? <div className="mt-0.5 text-[11px] text-danger">{errors[`lines.${i}.qty`]}</div> : null}
                         </td>
                         <td className="py-1.5">
                           <input
-                            className="input h-7 text-right text-[12.5px] tabular-nums"
+                            className="input h-7 text-right text-[13px] tabular-nums"
                             inputMode="decimal"
                             placeholder={it ? toNumber(it.rate).toFixed(2) : ""}
                             value={l.rate}
@@ -277,7 +277,7 @@ export function NewSalesOrderSheet({ open, onClose, onCreated, customerId }: { o
                         </td>
                         <td className="py-1.5">
                           <input
-                            className="input h-7 text-right text-[12.5px] tabular-nums"
+                            className="input h-7 text-right text-[13px] tabular-nums"
                             inputMode="decimal"
                             value={l.discount_pct}
                             aria-invalid={!!errors[`lines.${i}.discount_pct`]}
@@ -301,7 +301,7 @@ export function NewSalesOrderSheet({ open, onClose, onCreated, customerId }: { o
                 </tbody>
               </table>
             </div>
-            <button type="button" onClick={() => setLines((ls) => [...ls, emptyLine()])} className="mt-2 inline-flex items-center gap-1 text-[12.5px] font-medium text-fg-muted hover:text-fg">
+            <button type="button" onClick={() => setLines((ls) => [...ls, emptyLine()])} className="mt-2 inline-flex items-center gap-1 text-[13px] font-medium text-fg-muted hover:text-fg">
               <Plus className="size-3.5" /> Add line
             </button>
           </div>
@@ -321,7 +321,7 @@ export function NewSalesOrderSheet({ open, onClose, onCreated, customerId }: { o
             <div className="border-t border-line pt-1">
               <Row label="Total" value={money(totals.total)} strong />
             </div>
-            <p className="text-[11.5px] text-fg-subtle">Final tax and rounding are computed by Helmos when the order is created.</p>
+            <p className="text-[12px] text-fg-subtle">Final tax and rounding are computed by Helmos when the order is created.</p>
           </div>
 
           {cust?.credit_hold ? (
@@ -352,14 +352,14 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
   return (
     <div className="flex items-center justify-between gap-4">
       <span className={strong ? "font-medium" : "text-fg-muted"}>{label}</span>
-      <span className={strong ? "font-semibold tabular-nums" : "tabular-nums"}>{value}</span>
+      <span className={strong ? "font-medium tabular-nums" : "tabular-nums"}>{value}</span>
     </div>
   );
 }
 
 function Warn({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex items-start gap-2 rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-[12.5px]">
+    <div className="flex items-start gap-2 rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-[13px]">
       <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warn" />
       <span>{children}</span>
     </div>
@@ -411,7 +411,7 @@ function Outcome({ icon, title, body, children }: { icon: React.ReactNode; title
   return (
     <div className="flex flex-col items-center px-4 py-12 text-center anim-fade">
       <div className="mb-3 flex size-10 items-center justify-center rounded-full bg-bg-muted">{icon}</div>
-      <div className="text-[15px] font-semibold">{title}</div>
+      <div className="text-[15px] font-medium">{title}</div>
       <p className="mt-1 max-w-sm text-[13px] text-fg-muted">{body}</p>
       <div className="mt-4 text-[13px]">{children}</div>
     </div>

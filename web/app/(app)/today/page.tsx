@@ -38,15 +38,15 @@ export default function TodayPage() {
         ) : (
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {!t ? (
-              Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-[92px] rounded-lg" />)
+              Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-[108px] rounded-xl" />)
             ) : (
               <>
-                <Link href="/" className="block rounded-lg hover:ring-1 hover:ring-line-strong">
+                <Link href="/" className="block rounded-xl transition-shadow duration-150 hover:ring-1 hover:ring-line-strong">
                   <Stat label="Waiting in the inbox" value={t.inbox_open} hint={agentsLine(t.agents_today)} tone={t.inbox_open ? "accent" : undefined} />
                 </Link>
                 <Stat label="Overdue receivables" value={moneyShort(t.overdue.amount)} hint={`${t.overdue.invoices} invoice${t.overdue.invoices === 1 ? "" : "s"} past due`} tone={toNumber(t.overdue.amount) > 0 ? "danger" : undefined} />
                 <Stat label="Sales this month" value={moneyShort(s?.gross)} hint={s ? `${s.invoices} invoice${s.invoices === 1 ? "" : "s"} · ${money(s.gst)} GST` : undefined} />
-                <Stat label="Collected this month" value={moneyShort(s?.collected)} hint={s ? `${date(s.start)} to ${date(s.end)}` : undefined} tone={toNumber(s?.collected) > 0 ? "ok" : undefined} />
+                <Stat label="Collected this month" value={moneyShort(s?.collected)} hint={s ? `${date(s.start)} to ${date(s.end)}` : undefined} />
               </>
             )}
           </div>
@@ -86,8 +86,8 @@ export default function TodayPage() {
                         <div className="truncate text-[13px] font-medium">{o.customer_name}</div>
                         <div className="text-[12px] text-fg-subtle">{o.number}</div>
                       </div>
-                      <span className={clsx("text-[12px] tabular-nums", o.overdue_days > 60 ? "text-danger" : "text-warn")}>{o.overdue_days}d late</span>
-                      <span className="w-28 text-right text-[13px] tabular-nums">{money(o.outstanding)}</span>
+                      <span className={clsx("font-mono text-[12px] tabular-nums", o.overdue_days > 60 ? "text-danger" : "text-warn")}>{o.overdue_days}d late</span>
+                      <span className="w-28 text-right font-mono text-[13px] tabular-nums">{money(o.outstanding)}</span>
                     </Link>
                   </li>
                 ))}
@@ -97,14 +97,14 @@ export default function TodayPage() {
         </div>
 
         {t ? (
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line px-4 py-3 text-[13px]">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-line px-4 py-3 text-[13px]">
             <span className="text-fg-subtle">Orders today</span>
             <span className="tabular-nums">
               {t.orders_today.count} · {money(t.orders_today.value)}
             </span>
             <span className="text-fg-subtle">Agents today</span>
             <span>{agentsLine(t.agents_today) || "No agent activity yet"}</span>
-            <Link href="/agents" className="ml-auto inline-flex items-center gap-1 text-[12.5px] text-fg-muted hover:text-fg">
+            <Link href="/agents" className="ml-auto inline-flex items-center gap-1 text-[13px] text-fg-muted hover:text-fg">
               Agents <ArrowRight className="size-3" />
             </Link>
           </div>
@@ -130,7 +130,7 @@ function AgeingView({ report, onOpen }: { report: AgeingReport; onOpen: (custome
   return (
     <div>
       <div className="px-4 pt-4">
-        <div className="flex h-2.5 overflow-hidden rounded-full bg-bg-muted">
+        <div className="flex h-3 gap-0.5 overflow-hidden rounded-full">
           {report.buckets.map((b) => (
             <div key={b} className={BUCKET_TONE[b]} style={{ width: `${(toNumber(report.totals[b]) / total) * 100}%` }} title={`${b}: ${money(report.totals[b])}`} />
           ))}
