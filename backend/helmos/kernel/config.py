@@ -58,10 +58,30 @@ class CompanyInfo(_Strict):
     email: str | None = None
 
 
+class EInvoiceConfig(_Strict):
+    """E-invoicing through the Invoice Registration Portal (IRP).
+
+    ``sandbox`` builds the real schema JSON and gives each invoice a simulated IRN, so the flow
+    can be tried end to end. ``live`` needs a GSP or IRP connection, which is not built yet.
+    """
+
+    enabled: bool = False
+    mode: Literal["sandbox", "live"] = "sandbox"
+    report_within_days: int | None = Field(default=30, ge=1)  # None: no reporting window
+    cancel_within_hours: int = Field(default=24, ge=1)
+
+
 class GstConfig(_Strict):
     rates: list[Decimal] = Field(default_factory=lambda: [Decimal(x) for x in ("0", "5", "18", "40")])
     round_grand_total: bool = True
     default_rate: Decimal = Decimal("18")
+    einvoice: EInvoiceConfig = EInvoiceConfig()
+    # Inter-state sales to unregistered buyers above this invoice value are reported one by one (B2CL).
+    b2cl_threshold: Decimal = Decimal("100000")
+    # GSTR-2B lines within this many rupees of the register (taxable and each tax head) count as matched.
+    recon_tolerance: Decimal = Decimal("1")
+    gstr1_due_day: int = Field(default=11, ge=1, le=28)
+    gstr3b_due_day: int = Field(default=20, ge=1, le=28)
 
 
 class RoleDef(_Strict):

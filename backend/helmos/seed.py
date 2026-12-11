@@ -54,6 +54,7 @@ def _gstin(state: str, pan: str) -> str:
 CUSTOMERS: list[dict[str, Any]] = [
     {
         "name": "Konkan Retail LLP",
+        "address": "Shop 6, Maruti Arcade, Station Road, Ratnagiri 415612",
         "state": "27",
         "pan": "AAKFK1234L",
         "email": "purchase@konkanretail.example",
@@ -64,6 +65,7 @@ CUSTOMERS: list[dict[str, Any]] = [
     },
     {
         "name": "Deccan Stores Pvt Ltd",
+        "address": "44 Residency Road, Bengaluru 560025",
         "state": "29",
         "pan": "AADCD4321K",
         "email": "ap@deccanstores.example",
@@ -74,6 +76,7 @@ CUSTOMERS: list[dict[str, Any]] = [
     },
     {
         "name": "Malabar Fresh Mart",
+        "address": "Market Road, Ernakulam, Kochi 682011",
         "state": "32",
         "pan": "AAFFM5678M",
         "email": "orders@malabarfresh.example",
@@ -84,6 +87,7 @@ CUSTOMERS: list[dict[str, Any]] = [
     },
     {
         "name": "Sahyadri Provisions",
+        "address": "12 Laxmi Road, Pune 411030",
         "state": "27",
         "pan": "AAHFS2468P",
         "email": "sahyadri.prov@example.net",
@@ -94,6 +98,7 @@ CUSTOMERS: list[dict[str, Any]] = [
     },
     {
         "name": "Narmada Hotels and Resorts",
+        "address": "Narmada House, Alkapuri, Vadodara 390007",
         "state": "24",
         "pan": "AABCN1357H",
         "email": "stores@narmadahotels.example",
@@ -104,6 +109,7 @@ CUSTOMERS: list[dict[str, Any]] = [
     },
     {
         "name": "Ganga Kitchen Studio",
+        "address": "B-14 Sector 18, Noida 201301",
         "state": "09",
         "pan": "AAGFG9753G",
         "email": "buy@gangakitchen.example",
@@ -114,6 +120,7 @@ CUSTOMERS: list[dict[str, Any]] = [
     },
     {
         "name": "Coromandel Cafes",
+        "address": "21 Cathedral Road, Chennai 600086",
         "state": "33",
         "pan": "AACCC8642C",
         "email": "procure@coromandelcafes.example",
@@ -197,6 +204,15 @@ STOCK: dict[str, dict[str, Any]] = {
     "INF-01": {"cost": "64", "supplier": "Kettle Works Manufacturing", "opening": 260},
     "GIFT-BOX": {"cost": "540", "supplier": "Brahmaputra Leaf Co", "opening": 30},
 }
+# Who supplies the goods: (state, PAN, invoice prefix). Kettle Works is in Maharashtra, so its bills carry
+# CGST and SGST; the rest bill IGST.
+SUPPLIERS: dict[str, tuple[str, str, str]] = {
+    "Brahmaputra Leaf Co": ("18", "AABCB7788Q", "BLC"),
+    "Kurseong Estates": ("19", "AAFCK2233E", "KE"),
+    "Chikmagalur Roasters": ("29", "AACCC5544R", "CR"),
+    "Kettle Works Manufacturing": ("27", "AAKCK4455R", "KWM"),
+}
+TDS_CUSTOMERS = {"Narmada Hotels and Resorts", "Coromandel Cafes"}  # deduct TDS under section 194Q
 RESTOCK_DAYS = (95, 65, 35)  # regular purchase receipts, days before today
 RESTOCK_QTY = 120
 
@@ -423,6 +439,151 @@ def _books(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None
     _do(finance, "gl.lock_period", {"through": ends[-2].isoformat(), "reason": "Monthly close after GST payment"})
 
 
+def _at(ctx: Ctx, on: date, hour: int = 6) -> Ctx:
+    """The same person, acting on ``on`` (UTC morning, mid-day in Pune)."""
+    return Ctx(ctx.session, ctx.tenant_id, ctx.actor, ctx.config, datetime.combine(on, time(hour), tzinfo=UTC))
+
+
+def _gst(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None:
+    """The purchase register, last month's GSTR-2B with a few real-life differences, and returns filed."""
+    acct = _ctx(s, tenant_id, uid["farah"])
+    receipts = s.execute(
+        select(StockEntry)
+        .where(StockEntry.kind == "receipt", StockEntry.purpose == "purchase", StockEntry.status == "submitted")
+        .order_by(StockEntry.date, StockEntry.created_at)
+    ).scalars()
+    seq: dict[str, int] = {}
+    register: list[dict[str, Any]] = []
+    for e in receipts:
+        state, pan, prefix = SUPPLIERS[e.supplier]
+        rows = s.execute(
+            select(StockEntryLine.value, Item.gst_rate)
+            .join(Item, Item.id == StockEntryLine.item_id)
+            .where(StockEntryLine.entry_id == e.id)
+        ).all()
+        taxable = sum((v for v, _ in rows), Decimal(0))
+        tax = sum(((v * r / 100).quantize(Decimal("0.01")) for v, r in rows), Decimal(0))
+        seq[prefix] = seq.get(prefix, 0) + 1
+        fy = f"{e.date.year % 100:02d}-{e.date.year % 100 + 1:02d}" if e.date.month >= 4 else ""
+        fy = fy or f"{e.date.year % 100 - 1:02d}-{e.date.year % 100:02d}"
+        half = (tax / 2).quantize(Decimal("0.01"))
+        split = (
+            {"cgst": str(half), "sgst": str(tax - half), "igst": "0"}
+            if state == "27"
+            else {"igst": str(tax), "cgst": "0", "sgst": "0"}
+        )
+        rec = _do(
+            _at(acct, e.date),
+            "gst.record_inward_invoice",
+            {
+                "supplier_gstin": _gstin(state, pan),
+                "supplier_name": e.supplier,
+                "number": f"{prefix}/{fy}/{seq[prefix]:04d}",
+                "date": e.date.isoformat(),
+                "taxable": str(taxable),
+                **split,
+                "reference": e.reference,
+            },
+        )
+        register.append(
+            rec
+            | {
+                "date": e.date.isoformat(),
+                "supplier_gstin": _gstin(state, pan),
+                "_split": split,
+                "_taxable": taxable,
+                "_state": state,
+            }
+        )
+
+    # GSTR-2B for a month comes out on the 14th of the next; load the latest one that is out.
+    month = today.replace(day=1) - timedelta(days=1)
+    while date(month.year + month.month // 12, month.month % 12 + 1, 14) > today:
+        month = month.replace(day=1) - timedelta(days=1)
+    period = f"{month:%Y-%m}"
+    mine = [r for r in register if r["date"].startswith(period)]
+    by_gstin: dict[str, list[dict[str, Any]]] = {}
+    # The last bill is missing from 2B; the one before it carries a retyped number; the one before
+    # that, a higher value. The rest match.
+    role = dict(zip(range(len(mine) - 1, -1, -1), ("missing", "probable", "mismatch"), strict=False))
+    for n, r in enumerate(mine):
+        if role.get(n) == "missing":
+            continue  # the supplier has not reported it yet: credit at risk
+        taxable, split, number = r["_taxable"], dict(r["_split"]), r["number"]
+        if role.get(n) == "mismatch":  # the supplier reported a higher value than the bill in hand
+            taxable += Decimal("1000")
+            key = "igst" if r["_state"] != "27" else "cgst"
+            split[key] = str(Decimal(split[key]) + Decimal("50"))
+            if key == "cgst":
+                split["sgst"] = str(Decimal(split["sgst"]) + Decimal("50"))
+        if role.get(n) == "probable":  # same bill, number typed differently on the portal
+            number = number.replace("/", "-") + "A"
+        tax = sum((Decimal(v) for v in split.values()), Decimal(0))
+        by_gstin.setdefault(r["supplier_gstin"], []).append(
+            {
+                "inum": number,
+                "dt": date.fromisoformat(r["date"]).strftime("%d-%m-%Y"),
+                "val": float(taxable + tax),
+                "pos": "27",
+                "rev": "N",
+                "itcavl": "Y",
+                "items": [{"txval": float(taxable), **{k: float(v) for k, v in split.items()}, "cess": 0}],
+            }
+        )
+    # A sample consignment billed by a roaster we have no bill from.
+    roaster = _gstin(*SUPPLIERS["Chikmagalur Roasters"][:2])
+    by_gstin.setdefault(roaster, []).append(
+        {
+            "inum": "CR/26-27/0391",
+            "dt": month.replace(day=24).strftime("%d-%m-%Y"),
+            "val": 6720.0,
+            "pos": "27",
+            "rev": "N",
+            "itcavl": "Y",
+            "items": [{"txval": 6400.0, "igst": 320.0, "cgst": 0, "sgst": 0, "cess": 0}],
+        }
+    )
+    names = {_gstin(st, pan): name for name, (st, pan, _) in SUPPLIERS.items()}
+    issued = date(month.year + month.month // 12, month.month % 12 + 1, 14)
+    _do(
+        _at(acct, issued),
+        "gst.import_gstr2b",
+        {
+            "file_name": f"GSTR2B_{period.replace('-', '')}.json",
+            "data": {
+                "data": {
+                    "gstin": acct.config.company.gstin,
+                    "rtnprd": f"{month:%m%Y}",
+                    "gendt": issued.strftime("%d-%m-%Y"),
+                    "docdata": {
+                        "b2b": [
+                            {"ctin": g, "trdnm": names.get(g, ""), "supfildt": f"11-{issued:%m-%Y}", "inv": inv}
+                            for g, inv in by_gstin.items()
+                        ]
+                    },
+                }
+            },
+        },
+    )
+
+    # Returns filed on the portal for every finished month but the last.
+    for end in _month_ends(today, 4)[:-1]:
+        for kind, day, code in (("gstr1", 10, "1"), ("gstr3b", 19, "3")):
+            on = (end + timedelta(days=1)).replace(day=day)
+            if on >= today:
+                continue
+            _do(
+                _at(acct, on, 11),
+                "gst.mark_return_filed",
+                {
+                    "kind": kind,
+                    "period": f"{end:%Y-%m}",
+                    "filed_on": on.isoformat(),
+                    "arn": f"AA27{end:%m%y}{code}0042",
+                },
+            )
+
+
 def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
     """Create the demo company and its history in ``s``. The caller commits."""
     rnd = random.Random(seed)
@@ -461,6 +622,7 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
             {
                 "name": c["name"],
                 "gstin": _gstin(c["state"], c["pan"]),
+                "billing_address": c["address"],
                 "email": c["email"],
                 "credit_limit": c["limit"],
                 "payment_terms_days": c["terms"],
@@ -537,22 +699,28 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
             acct, "o2c.create_invoice", {"sales_order_id": so["id"], "date": (on + timedelta(days=1)).isoformat()}
         )
         posted = _do(acct, "o2c.submit_invoice", {"invoice_id": inv["id"]})
+        billed = on + timedelta(days=1)
+        age = (today - billed).days
+        if age > 5 and not 24 <= age <= 26:  # the recent ones are left for the GST watch to send
+            _do(_at(acct, billed), "gst.generate_irn", {"invoice_id": inv["id"]})
         total = Decimal(posted["grand_total"])
         fate = rnd.random()
         pay_on = on + timedelta(days=rnd.randint(10, 50))
         if who == "Sahyadri Provisions" or pay_on > today:
             continue  # this customer is slow; their invoices age
         if fate < 0.6:
+            tds = (total * Decimal("0.001")).quantize(Decimal("1")) if who in TDS_CUSTOMERS else Decimal(0)
             _do(
                 acct,
                 "o2c.record_payment",
                 {
                     "customer_id": cust[who],
-                    "amount": str(total),
+                    "amount": str(total - tds),
                     "date": pay_on.isoformat(),
                     "mode": rnd.choice(["neft", "rtgs", "upi"]),
                     "reference": f"UTR{rnd.randint(10**9, 10**10)}",
-                },
+                }
+                | ({"tds_amount": str(tds), "tds_section": "194Q"} if tds else {}),
             )
         elif fate < 0.8:
             part = (total * Decimal("0.5")).quantize(Decimal("1"))
@@ -610,7 +778,25 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
             {"sku": sku, "reorder_level": str(level), "reorder_qty": str(order), "lead_time_days": 14},
         )
 
+    # Coromandel moved its billing to a new outlet last week; the address went in without a PIN code.
+    _do(
+        admin,
+        "o2c.update_customer",
+        {"customer_id": cust["Coromandel Cafes"], "billing_address": "New outlet, Khader Nawaz Khan Road, Chennai"},
+    )
+    rush = _do(
+        acct,
+        "o2c.create_invoice",
+        {
+            "customer_id": cust["Coromandel Cafes"],
+            "date": last.isoformat(),
+            "lines": [{"sku": "TEA-250", "qty": "24"}],
+        },
+    )
+    commands.execute(acct, "o2c.submit_invoice", {"invoice_id": rush["id"]})
+
     _books(s, p.tenant_id, uid, today)
+    _gst(s, p.tenant_id, uid, today)
 
     # Let the agents do a morning's work so the inbox has something real in it.
     ops = _ctx(s, p.tenant_id, uid["neha"])
@@ -621,6 +807,7 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
     run_agent(ops, "books_watch", Trigger("schedule"))
     run_agent(ops, "reorder_planner", Trigger("schedule"))
     run_agent(ops, "expiry_watcher", Trigger("schedule"))
+    run_agent(ops, "gst_watch", Trigger("schedule"))
     ev.store(admin, ev.run_suites())
     s.flush()
     return Demo(str(p.tenant_id), emails, DEMO_PASSWORD)

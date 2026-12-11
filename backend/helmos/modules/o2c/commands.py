@@ -775,6 +775,10 @@ def cancel_invoice(ctx: Ctx, inp: S.CancelInvoice) -> dict[str, Any]:
     if inv.status == "unpaid" and inv.outstanding != inv.grand_total:
         raise InvalidState(f"invoice {inv.number} has receipts allocated")
     rev = None
+    if inv.status == "unpaid":
+        from ..gst import service as gst_service  # a reported IRN has to be cancelled on the portal first
+
+        gst_service.before_invoice_cancel(ctx, inv, inp.reason)
     if inv.journal_entry_id:
         rev = gl.reverse(ctx, inv.journal_entry_id, on=ctx.today, memo=f"Cancel {inv.number}: {inp.reason}")
         if ctx.config.inventory.enabled and not inv.sales_order_id:
@@ -818,10 +822,11 @@ def record_payment(ctx: Ctx, inp: S.RecordPayment) -> dict[str, Any]:
     )
     by_id = {i.id: i for i in open_invs}
     plan: list[tuple[SalesInvoice, Decimal]] = []
+    settled = inp.amount + inp.tds_amount  # money received plus tax the customer deducted
     if inp.allocations:
         total = sum((a.amount for a in inp.allocations), ZERO)
-        if total > inp.amount:
-            raise InvalidInput("allocations add up to more than the amount received")
+        if total > settled:
+            raise InvalidInput("allocations add up to more than the amount received plus TDS")
         for a in inp.allocations:
             inv = by_id.get(a.invoice_id)
             if inv is None:
@@ -830,7 +835,7 @@ def record_payment(ctx: Ctx, inp: S.RecordPayment) -> dict[str, Any]:
                 raise InvalidInput(f"allocation of {a.amount} exceeds {inv.number} outstanding {inv.outstanding}")
             plan.append((inv, a.amount))
     else:
-        left = inp.amount
+        left = settled
         for inv in open_invs:
             if left <= 0:
                 break
@@ -845,7 +850,9 @@ def record_payment(ctx: Ctx, inp: S.RecordPayment) -> dict[str, Any]:
         date=on,
         customer_id=cust.id,
         amount=inp.amount,
-        unallocated=inp.amount - allocated,
+        unallocated=settled - allocated,
+        tds_amount=inp.tds_amount,
+        tds_section=inp.tds_section if inp.tds_amount > 0 else None,
         mode=inp.mode,
         reference=inp.reference,
         created_by=ctx.actor.key,
@@ -855,14 +862,18 @@ def record_payment(ctx: Ctx, inp: S.RecordPayment) -> dict[str, Any]:
         inv.outstanding -= amt
         inv.status = "paid" if inv.outstanding == 0 else "partly_paid"
     m = ctx.config.coa.mapping
+    lines = [gl.Line(m["cash"] if inp.mode == "cash" else m["bank"], debit=inp.amount)]
+    if inp.tds_amount > 0:
+        if "tds_receivable" not in m:
+            raise InvalidState("the chart of accounts has no TDS receivable account")
+        lines.append(gl.Line(m["tds_receivable"], debit=inp.tds_amount))
+    lines.append(gl.Line(m["receivable"], credit=settled, party_type="customer", party_id=cust.id))
     je = gl.post(
         ctx,
         on=on,
-        memo=f"Receipt {pay.number} from {cust.name}",
-        lines=[
-            gl.Line(m["cash"] if inp.mode == "cash" else m["bank"], debit=inp.amount),
-            gl.Line(m["receivable"], credit=inp.amount, party_type="customer", party_id=cust.id),
-        ],
+        memo=f"Receipt {pay.number} from {cust.name}"
+        + (f" (TDS {inp.tds_section} Rs {inp.tds_amount:,.2f})" if inp.tds_amount > 0 else ""),
+        lines=lines,
         source_type="payment",
         source_id=str(pay.id),
     )
@@ -875,6 +886,7 @@ def record_payment(ctx: Ctx, inp: S.RecordPayment) -> dict[str, Any]:
         "status": "posted",
         "allocated": str(allocated),
         "unallocated": str(pay.unallocated),
+        "tds_amount": str(pay.tds_amount),
         "journal_entry": je.number,
     }
 

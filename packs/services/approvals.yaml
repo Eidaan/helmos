@@ -39,3 +39,13 @@ approvals:
     when: reopens
     require_roles: [admin]
     message: Reopening closed books needs an administrator.
+  - id: cancel_irn
+    command: gst.cancel_einvoice
+    when: "true"
+    require_roles: [finance_head]
+    message: Cancelling a reported e-invoice needs a finance head.
+  - id: accept_2b_difference
+    command: gst.resolve_2b_line
+    when: action == 'accept_difference' and difference > 1000
+    require_roles: [finance_head]
+    message: Claiming credit despite a GSTR-2B difference above Rs 1,000 needs a finance head.

@@ -121,3 +121,54 @@ def test_inventory_reads(api, stock):
         api.get("/api/gl/close", headers=api.login("accountant")).json()["checks"]["inventory"]["difference"] == "0.00"
     )
     assert api.get("/api/inventory/stock").status_code == 401
+
+
+def test_gst_reads(api, company, stock):
+    from helmos.kernel.settings import update_overrides
+
+    from .test_gst import CO_GSTIN, ctx
+
+    update_overrides(
+        ctx(company),
+        {
+            "company": {
+                "gstin": CO_GSTIN,
+                "legal_name": "Test Traders Pvt Ltd",
+                "address": "Plot 14, Hadapsar Industrial Estate, Pune 411013",
+            }
+        },
+        "test",
+    )
+    company.session.commit()
+    h = api.login("accountant")
+    api.post(
+        "/api/commands/o2c.update_customer",
+        headers=api.login("admin"),
+        json={"customer_id": stock["c2"], "billing_address": "12 Residency Road, Bengaluru 560025"},
+    )
+    inv = api.post(
+        "/api/commands/o2c.create_invoice",
+        headers=h,
+        json={"customer_id": stock["c2"], "lines": [{"sku": "KETTLE-2L", "qty": "2"}]},
+    ).json()["result"]
+    inv = api.post("/api/commands/o2c.submit_invoice", headers=h, json={"invoice_id": inv["id"]}).json()["result"]
+    ready = api.post("/api/commands/gst.prepare_einvoice", headers=h, json={"invoice_id": inv["id"]}).json()
+    assert ready["result"]["status"] == "ready"
+
+    e = api.get("/api/gst/einvoices", headers=h).json()
+    assert e["enabled"] and e["counts"] == {"ready": 1}
+    assert api.get(f"/api/gst/einvoices/{inv['id']}", headers=h).json()["payload"]["DocDtls"]["No"] == inv["number"]
+    period = e["invoices"][0]["date"][:7]
+    g = api.get("/api/gst/gstr1", headers=h, params={"period": period}).json()
+    assert "json" not in g and g["einvoice_missing"] == [inv["number"]]
+    f = api.get(f"/api/gst/gstr1/{period}.json", headers=h)
+    assert f.status_code == 200 and "attachment" in f.headers["content-disposition"]
+    assert f.json()["gstin"] == CO_GSTIN and f.json()["b2b"][0]["ctin"]
+    assert api.get("/api/gst/gstr1", headers=h, params={"period": "2026-13"}).status_code == 422
+    assert api.get("/api/gst/inward", headers=h).json()["invoices"] == []
+    assert api.get("/api/gst/gstr2b", headers=h).json() == []
+    assert api.get(f"/api/gst/gstr2b/{period}", headers=h).json()["imported"] is False
+    assert len(api.get("/api/gst/returns", headers=h, params={"months": 3}).json()) == 6
+    assert "by_quarter" in api.get("/api/gst/tds", headers=h).json()
+    assert api.get("/api/gst/overview", headers=h).json()["einvoice"]["counts"] == {"ready": 1}
+    assert api.get("/api/gst/overview", headers=api.login("sales_exec")).status_code == 403

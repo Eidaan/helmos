@@ -1,8 +1,16 @@
 # Master data for the eval company. Synthetic: names, emails and GSTINs are made up.
+company:
+  legal_name: Eval Traders Pvt Ltd
+  gstin: 27AAECE9090K1Z5
+  address: Unit 4, Bhiwandi Logistics Park, Thane 421302
 customers:
-  - {name: Konkan Retail LLP, state_code: "27", email: purchase@konkanretail.example, aliases: [Konkan], credit_limit: "500000"}
-  - {name: Deccan Stores, state_code: "29", email: ap@deccanstores.example}
-  - {name: Malabar Fresh Mart, state_code: "32", email: orders@malabarfresh.example, aliases: [Malabar Mart]}
+  - {name: Konkan Retail LLP, state_code: "27", gstin: 27AAFCK3344L1ZB, billing_address: "18 Station Road, Ratnagiri 415612",
+     email: purchase@konkanretail.example, aliases: [Konkan], credit_limit: "500000"}
+  - {name: Deccan Stores, state_code: "29", gstin: 29AACCD5566M1Z3, billing_address: "44 MG Road, Bengaluru 560001",
+     email: ap@deccanstores.example}
+  # No PIN code in the billing address, so its e-invoice cannot pass.
+  - {name: Malabar Fresh Mart, state_code: "32", gstin: 32AADCM7788N1ZS, billing_address: "Market Lane, Kochi",
+     email: orders@malabarfresh.example, aliases: [Malabar Mart]}
   - {name: Sahyadri Provisions, state_code: "27"}
 items:
   - {sku: TEA-500, name: Assam tea 500 g, hsn: "0902", rate: "240", gst_rate: "5"}

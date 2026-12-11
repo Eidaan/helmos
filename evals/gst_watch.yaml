@@ -1,0 +1,70 @@
+# The GST watch prepares e-invoice JSON for B2B invoices, sends reporting to the IRP to a
+# person, warns before the IRP's 30-day window closes, and watches GSTR-2B and return dates.
+# The eval company is in Maharashtra (27); Malabar Fresh Mart has no PIN code on file.
+agent: gst_watch
+suite: gst_watch_v1
+cases:
+  - id: b2b_invoice_goes_to_approval
+    today: "2026-11-10"
+    setup:
+      - command: o2c.create_invoice
+        payload: {customer: Deccan Stores, date: "2026-11-08", lines: [{sku: KETTLE-2L, qty: "4"}]}
+      - {command: o2c.submit_invoice, payload: {invoice_id: $last}}
+    expect: {proposes: gst.generate_irn, no_flags_matching: [fix the e-invoice, irp by]}
+
+  - id: missing_pin_is_flagged_not_sent
+    today: "2026-11-10"
+    setup:
+      - command: o2c.create_invoice
+        payload: {customer: Malabar Fresh Mart, date: "2026-11-08", lines: [{sku: TEA-500, qty: "20"}]}
+      - {command: o2c.submit_invoice, payload: {invoice_id: $last}}
+    expect: {flags_include: [fix the e-invoice, 6-digit pin], proposals: 1}
+
+  - id: consumer_sale_needs_no_einvoice
+    today: "2026-11-10"
+    setup:
+      - command: o2c.create_invoice
+        payload: {customer: Sahyadri Provisions, date: "2026-11-08", lines: [{sku: MUG-01, qty: "3"}]}
+      - {command: o2c.submit_invoice, payload: {invoice_id: $last}}
+    expect: {proposals: 0, no_flags_matching: [e-invoice, irp]}
+
+  - id: irp_window_closing
+    today: "2026-11-10"
+    setup:
+      - command: o2c.create_invoice
+        payload: {customer: Konkan Retail LLP, date: "2026-10-14", lines: [{sku: COF-200, qty: "30"}]}
+      - {command: o2c.submit_invoice, payload: {invoice_id: $last}}
+    expect: {proposes: gst.generate_irn, flags_include: [must reach the irp by 13 nov]}
+
+  - id: irp_window_missed
+    today: "2026-11-10"
+    setup:
+      - command: o2c.create_invoice
+        payload: {customer: Konkan Retail LLP, date: "2026-10-05", lines: [{sku: COF-200, qty: "30"}]}
+      - {command: o2c.submit_invoice, payload: {invoice_id: $last}}
+    expect: {proposals: 0, flags_include: [missed the irp]}
+
+  - id: gstr1_due_soon
+    today: "2026-11-08"
+    setup:
+      - command: o2c.create_invoice
+        payload: {customer: Sahyadri Provisions, date: "2026-10-20", lines: [{sku: TEA-250, qty: "10"}]}
+      - {command: o2c.submit_invoice, payload: {invoice_id: $last}}
+    expect: {flags_include: [gstr-1 for october 2026 is due on 11 nov], no_flags_matching: [gstr-3b]}
+
+  - id: supplier_did_not_report_an_invoice
+    today: "2026-11-16"
+    setup:
+      - command: gst.record_inward_invoice
+        payload: {supplier_gstin: 27AAGCS2211P1Z6, supplier_name: Sahyadri Packaging, number: SP-2210,
+                  date: "2026-10-12", taxable: "40000", cgst: "3600", sgst: "3600"}
+      - command: gst.import_gstr2b
+        payload:
+          file_name: 2b-oct.json
+          data:
+            data:
+              gstin: 27AAECE9090K1Z5
+              rtnprd: "102026"
+              gendt: "14-11-2026"
+              docdata: {b2b: []}
+    expect: {flags_include: [credit at risk, sp-2210], proposals: 0}

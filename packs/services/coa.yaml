@@ -14,6 +14,7 @@ coa:
     - {code: "1500", name: Input CGST, type: asset, parent: "1000"}
     - {code: "1510", name: Input SGST, type: asset, parent: "1000"}
     - {code: "1520", name: Input IGST, type: asset, parent: "1000"}
+    - {code: "1600", name: TDS receivable, type: asset, parent: "1000"}
     - {code: "1800", name: Property plant and equipment, type: asset}
     - {code: "1900", name: Suspense, type: asset}
     - {code: "2300", name: Expenses payable, type: liability, parent: "2000"}
@@ -39,6 +40,7 @@ coa:
     cgst_in: "1500"
     sgst_in: "1510"
     igst_in: "1520"
+    tds_receivable: "1600"
     suspense: "1900"
     capital: "3000"
     retained_earnings: "3100"

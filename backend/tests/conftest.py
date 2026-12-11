@@ -23,7 +23,7 @@ from helmos.kernel import commands as bus  # noqa: E402
 from helmos.kernel.context import Ctx, agent_actor  # noqa: E402
 from helmos.kernel.identity import load_user_actor  # noqa: E402
 from helmos.kernel.settings import load_config  # noqa: E402
-from helmos.modules import gl, inv, o2c  # noqa: E402, F401
+from helmos.modules import gl, gst, inv, o2c  # noqa: E402, F401
 
 HERE = os.path.dirname(__file__)
 PASSWORD = "correct-horse-battery"

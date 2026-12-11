@@ -201,6 +201,9 @@ class Payment(TenantMixin, Base):
     )
     amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     unallocated: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    # Tax the customer deducted at source and paid to the government on our behalf.
+    tds_amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    tds_section: Mapped[str | None] = mapped_column(String(10))
     mode: Mapped[str] = mapped_column(String(20), nullable=False)
     reference: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))

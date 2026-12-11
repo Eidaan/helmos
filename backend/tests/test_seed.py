@@ -10,6 +10,7 @@ from helmos.kernel.context import SYSTEM, Ctx
 from helmos.kernel.models import AgentRun, InboxItem
 from helmos.kernel.settings import load_config
 from helmos.modules.gl import queries as GQ
+from helmos.modules.gst import queries as GSTQ
 from helmos.modules.inv import queries as IQ
 from helmos.modules.ledger import service as gl
 from helmos.modules.o2c import queries
@@ -49,6 +50,14 @@ def test_demo_seed_builds_a_believable_company() -> None:
         drafts = IQ.list_entries(ctx, status="draft")
         assert {d["kind"] for d in drafts} == {"transfer", "adjustment"}
         assert not any(i.kind == "approval" and i.command == "gl.post_journal" for i in pending)
+        # GST: e-invoices reported, recent ones waiting for a person, 2B differences and a return due.
+        assert GSTQ.einvoices(ctx)["counts"].get("generated", 0) >= 5
+        assert any(i.command == "gst.generate_irn" for i in pending)
+        assert any(i.title.startswith("Fix the e-invoice") and "PIN" in i.summary for i in flagged)
+        assert any(i.title.startswith("Credit at risk") for i in flagged)
+        assert any(i.command == "gst.resolve_2b_line" for i in pending)
+        assert GSTQ.gstr1(ctx, "2026-11")["check"]["difference"] == 0
+        assert GSTQ.tds(ctx, "2026-27")["total"] > 0
     finally:
         s.rollback()
         s.close()

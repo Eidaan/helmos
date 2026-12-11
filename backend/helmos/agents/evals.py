@@ -41,7 +41,7 @@ from ..db import get_engine, session_factory
 from ..kernel import commands
 from ..kernel.context import SYSTEM, Ctx, agent_actor
 from ..kernel.models import AgentEvalResult
-from ..kernel.settings import load_config
+from ..kernel.settings import load_config, update_overrides
 from .base import AGENTS, AgentCtx, Trigger
 from .runtime import run_agent
 
@@ -205,6 +205,9 @@ def run_suites(agent: str | None = None, root: Path | None = None) -> list[Suite
             admin_password=uuid.uuid4().hex,
         )
         ctx = Ctx(s, p.tenant_id, SYSTEM, load_config(s, p.tenant_id))
+        company = (yaml.safe_load((root / "fixtures.yaml").read_text()) or {}).get("company")
+        if company:
+            ctx = Ctx(s, p.tenant_id, SYSTEM, update_overrides(ctx, {"company": company}, "eval fixtures"))
         customers = _fixtures(ctx, root)
         for suite in suites:
             res = SuiteResult(suite["agent"], suite.get("suite", suite["_file"]), len(suite["cases"]), 0)

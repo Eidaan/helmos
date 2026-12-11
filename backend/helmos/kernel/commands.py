@@ -138,9 +138,12 @@ def parse(name: str, payload: dict[str, Any]) -> BaseModel:
     try:
         return s.input.model_validate(payload)
     except ValidationError as exc:
-        raise InvalidInput(
-            f"invalid input for {name}", details={"errors": exc.errors(include_url=False, include_context=False)}
-        ) from exc
+        errors = exc.errors(include_url=False, include_context=False)
+        first = errors[0] if errors else {}
+        where = ".".join(str(p) for p in first.get("loc", ()))
+        msg = str(first.get("msg", "")).removeprefix("Value error, ")
+        hint = f": {where + ' ' if where else ''}{msg}".rstrip(": ") if msg else ""
+        raise InvalidInput(f"invalid input for {name}{hint}", details={"errors": errors}) from exc
 
 
 def unmet_rules(ctx: Ctx, s: CommandSpec, inp: BaseModel, approvals: list[Approval]) -> list[dict[str, Any]]:

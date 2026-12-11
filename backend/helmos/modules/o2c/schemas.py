@@ -207,6 +207,18 @@ class RecordPayment(_In):
     mode: Literal["bank", "neft", "rtgs", "imps", "upi", "cheque", "cash"] = "bank"
     reference: str = Field(default="", max_length=80)
     allocations: list[AllocationIn] | None = None
+    # Tax the customer deducted at source (for example 194Q on goods, 194J on fees). The
+    # invoice is settled by the money received plus this amount.
+    tds_amount: Decimal = Field(default=Decimal("0"), ge=0, max_digits=16, decimal_places=2)
+    tds_section: str | None = Field(default=None, pattern=r"^[0-9]{3}[A-Z]{0,3}$")
+
+    @model_validator(mode="after")
+    def _tds_section(self) -> RecordPayment:
+        if self.tds_amount > 0 and not self.tds_section:
+            raise ValueError("give the TDS section (such as 194Q) with the TDS amount")
+        if self.tds_amount >= self.amount * 10:
+            raise ValueError("the TDS amount looks too large for this receipt")
+        return self
 
 
 class SendReminder(_In):

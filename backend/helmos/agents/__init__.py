@@ -5,6 +5,7 @@ from . import (  # noqa: F401  (registers)
     books_watch,
     collections,
     credit_guard,
+    gst_watch,
     memory,
     order_intake,
     promotion,

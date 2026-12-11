@@ -36,3 +36,14 @@ agents:
       round_amount_threshold: 50000
       backdate_days: 7
       close_after_day: 7
+  gst_watch:
+    description: Prepares e-invoice JSON for B2B invoices and sends each to a person before it goes to the IRP; watches GSTR-2B for credit at risk and flags returns that are due.
+    permissions: [gst.prepare_einvoice, gst.generate_irn, gst.resolve_2b_line, "read:*"]
+    actions:
+      gst.prepare_einvoice: {autonomy: L2, daily_cap: 200, min_confidence: 0.8}
+      gst.generate_irn: {autonomy: L2, daily_cap: 200, min_confidence: 0.8}
+      gst.resolve_2b_line: {autonomy: L2, daily_cap: 100, min_confidence: 0.8}
+    settings:
+      lookback_days: 45
+      irp_warn_days: 5
+      return_warn_days: 5

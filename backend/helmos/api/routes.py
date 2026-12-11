@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import date, datetime, time, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
@@ -22,6 +25,7 @@ from ..kernel.models import AgentAction, AgentRun, AgentStep, AuditEvent, InboxI
 from ..kernel.security import issue_token, verify_password
 from ..kernel.settings import update_overrides
 from ..modules.gl import queries as GQ
+from ..modules.gst import queries as GSTQ
 from ..modules.inv import queries as IQ
 from ..modules.inv import service as stock
 from ..modules.ledger import service as gl
@@ -687,3 +691,90 @@ def patch_config(body: ConfigPatch, r: Req = Depends(current)) -> dict[str, Any]
 
 
 _ = timedelta  # reserved for date-range helpers
+
+
+# ------------------------------------------------------------------ GST
+
+
+def _gst(r: Req, area: str) -> None:
+    r.require(f"read:gst.{area}")
+
+
+_PERIOD = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$", description="return period as YYYY-MM")
+
+
+@router.get("/gst/overview", tags=["gst"])
+def gst_overview(r: Req = Depends(current)) -> dict[str, Any]:
+    _gst(r, "returns")
+    return GSTQ.overview(r.ctx)
+
+
+@router.get("/gst/einvoices", tags=["gst"])
+def gst_einvoices(
+    r: Req = Depends(current),
+    status: Literal["not_prepared", "ready", "invalid", "generated", "cancelled"] | None = None,
+    days: int = Query(60, ge=1, le=400),
+) -> dict[str, Any]:
+    _gst(r, "einvoices")
+    return GSTQ.einvoices(r.ctx, status=status, days=days)
+
+
+@router.get("/gst/einvoices/{invoice_id}", tags=["gst"])
+def gst_einvoice(invoice_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _gst(r, "einvoices")
+    return GSTQ.einvoice_detail(r.ctx, _uuid(invoice_id))
+
+
+@router.get("/gst/gstr1", tags=["gst"])
+def gst_gstr1(r: Req = Depends(current), period: str = _PERIOD) -> dict[str, Any]:
+    _gst(r, "returns")
+    out = GSTQ.gstr1(r.ctx, period)
+    out.pop("json")
+    return out
+
+
+@router.get("/gst/gstr1/{period}.json", tags=["gst"])
+def gst_gstr1_file(period: str, r: Req = Depends(current)) -> JSONResponse:
+    """The GSTR-1 JSON in the portal's offline-tool shape, to upload on the GST portal."""
+    _gst(r, "returns")
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period):
+        raise InvalidInput("period must be YYYY-MM")
+    out = GSTQ.gstr1(r.ctx, period)
+    name = f"GSTR1_{r.ctx.config.company.gstin or 'company'}_{period.replace('-', '')}.json"
+    return JSONResponse(
+        jsonable_encoder(out["json"]), headers={"Content-Disposition": f'attachment; filename="{name}"'}
+    )
+
+
+@router.get("/gst/inward", tags=["gst"])
+def gst_inward(
+    r: Req = Depends(current),
+    period: str | None = Query(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+    q: str | None = Query(None, max_length=80),
+) -> dict[str, Any]:
+    _gst(r, "purchases")
+    return GSTQ.inward(r.ctx, period=period, q=q)
+
+
+@router.get("/gst/gstr2b", tags=["gst"])
+def gst_2b_periods(r: Req = Depends(current)) -> list[dict[str, Any]]:
+    _gst(r, "purchases")
+    return GSTQ.gstr2b_periods(r.ctx)
+
+
+@router.get("/gst/gstr2b/{period}", tags=["gst"])
+def gst_2b(period: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _gst(r, "purchases")
+    return GSTQ.gstr2b(r.ctx, period)
+
+
+@router.get("/gst/returns", tags=["gst"])
+def gst_returns(r: Req = Depends(current), months: int = Query(12, ge=1, le=36)) -> list[dict[str, Any]]:
+    _gst(r, "returns")
+    return GSTQ.returns(r.ctx, months=months)
+
+
+@router.get("/gst/tds", tags=["gst"])
+def gst_tds(r: Req = Depends(current), fy: str | None = Query(None, pattern=r"^\d{4}-\d{2}$")) -> dict[str, Any]:
+    _gst(r, "returns")
+    return GSTQ.tds(r.ctx, fy)
