@@ -1,0 +1,28 @@
+agents:
+  order_intake:
+    enabled: false
+    description: Not used by service businesses by default.
+    permissions: [o2c.create_sales_order, read:o2c.*]
+    actions:
+      o2c.create_sales_order: {autonomy: L0}
+  quote_drafter:
+    description: Drafts proposals from client enquiries.
+    permissions: [o2c.create_quote, o2c.send_quote, read:o2c.*]
+    actions:
+      o2c.create_quote: {autonomy: L2}
+      o2c.send_quote: {autonomy: L1}
+  collections:
+    description: Drafts reminders for unpaid invoices.
+    permissions: [o2c.send_reminder, read:o2c.*]
+    actions:
+      o2c.send_reminder: {autonomy: L2, daily_cap: 30}
+    settings: {overdue_after_days: 15, min_outstanding: 5000, cooldown_days: 10}
+  credit_guard:
+    description: Watches client exposure.
+    permissions: [o2c.set_credit_hold, read:o2c.*]
+    actions:
+      o2c.set_credit_hold: {autonomy: L1}
+    settings: {exposure_ratio_alert: 0.8, overdue_days_alert: 45}
+  ask:
+    description: Answers questions about billing and receivables. Read-only.
+    permissions: ["read:*"]

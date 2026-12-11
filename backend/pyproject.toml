@@ -1,0 +1,78 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "helmos"
+version = "0.1.0"
+description = "Helmos: an open, governance-first, agent-native ERP. Every business action is a typed command that people, the API and AI agents use the same way."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+authors = [{ name = "Eidan Ansari" }]
+classifiers = [
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3.12",
+  "Framework :: FastAPI",
+  "Topic :: Office/Business :: Financial :: Accounting",
+]
+dependencies = [
+  "fastapi>=0.115,<1",
+  "uvicorn[standard]>=0.30",
+  "sqlalchemy>=2.0.30,<3",
+  "psycopg[binary]>=3.2",
+  "alembic>=1.13",
+  "pydantic>=2.8,<3",
+  "pydantic-settings>=2.4",
+  "pyyaml>=6.0",
+  "jsonschema>=4.23",
+  "pyjwt>=2.9",
+  "argon2-cffi>=23.1",
+  "httpx>=0.27",
+  "langgraph>=0.2.40",
+  "toolairlock==0.3.0",
+  "indimask==1.0.0",
+  "pgvector>=0.3",
+  "typer>=0.12",
+  "email-validator>=2.2",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3",
+  "pytest-cov>=5.0",
+  "hypothesis>=6.112",
+  "ruff>=0.6",
+  "mypy>=1.11",
+  "types-PyYAML",
+]
+
+[project.scripts]
+helmos = "helmos.cli.main:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["helmos"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["S101", "B008", "RUF012", "S311", "E501", "RUF001", "RUF002", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106", "S108"]
+"helmos/cli/*" = ["S105", "S106"]
+"helmos/seed.py" = ["S105", "S106"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+warn_unused_ignores = false
+check_untyped_defs = true

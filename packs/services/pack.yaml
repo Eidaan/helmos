@@ -1,0 +1,7 @@
+pack:
+  name: services
+  version: "0.1.0"
+  industry: Services and agencies
+  description: >
+    Defaults for a services business: quotes and retainers, invoices for professional
+    services (SAC codes), receivables follow-up. No order-intake agent by default.

@@ -1,0 +1,64 @@
+agent: order_intake
+suite: order_intake_v1
+cases:
+  - id: plain_list_from_known_sender
+    email:
+      from: purchase@konkanretail.example
+      subject: PO KR-4471
+      body: |
+        Hi team,
+        Please supply the following:
+        10 boxes Assam tea 500 g
+        24 x Steel mug
+        Thanks, Ravi
+    expect: {customer: Konkan Retail LLP, lines: [{sku: TEA-500, qty: 10}, {sku: MUG-01, qty: 24}], customer_ref: KR-4471}
+  - id: sku_codes_qty_after
+    email:
+      from: ap@deccanstores.example
+      subject: Order
+      body: |
+        KETTLE-2L - 6 nos
+        FLASK-1L: 12 nos
+    expect: {customer: Deccan Stores, lines: [{sku: KETTLE-2L, qty: 6}, {sku: FLASK-1L, qty: 12}]}
+  - id: customer_by_alias_from_gmail
+    email:
+      from: someone@gmail.example
+      subject: Malabar Mart order
+      body: |
+        Dear sir, kindly send 5 cartons filter coffee 200 g and 3 electric kettle 2 L by 20 Dec.
+    expect: {customer: Malabar Fresh Mart, lines: [{sku: COF-200, qty: 5}, {sku: KETTLE-2L, qty: 3}]}
+  - id: customer_named_in_body
+    email:
+      from: store.manager@example.net
+      subject: Requirement
+      body: |
+        For Sahyadri Provisions:
+        - 40 pcs steel mug
+        - 15 vacuum flask 1 L
+    expect: {customer: Sahyadri Provisions, lines: [{sku: MUG-01, qty: 40}, {sku: FLASK-1L, qty: 15}]}
+  - id: small_pack_not_confused
+    email:
+      from: purchase@konkanretail.example
+      subject: Top-up
+      body: "Please send 30 Assam tea 250 g packs."
+    expect: {customer: Konkan Retail LLP, lines: [{sku: TEA-250, qty: 30}]}
+  - id: unknown_sender_and_customer
+    email:
+      from: hello@random.example
+      subject: Quick order
+      body: "Need 10 steel mugs asap."
+    expect: {flag: true}
+  - id: product_not_in_catalogue
+    email:
+      from: ap@deccanstores.example
+      subject: Order
+      body: |
+        12 x Ceramic teapot
+        4 x Steel mug
+    expect: {flag: true}
+  - id: no_lines_just_a_question
+    email:
+      from: ap@deccanstores.example
+      subject: Price list?
+      body: "Could you share your latest price list for flasks?"
+    expect: {flag: true}

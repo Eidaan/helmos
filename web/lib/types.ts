@@ -1,0 +1,641 @@
+// Types for the Helmos API, derived from real sample responses.
+// Money and quantities arrive as decimal strings ("3415.00"); keep them as strings
+// and format at the edge.
+
+export type Money = string;
+export type Decimal = string;
+export type ISODate = string; // 2026-12-11
+export type ISODateTime = string; // 2026-12-11T07:20:20.328872Z
+export type UUID = string;
+
+export type Level = "L0" | "L1" | "L2" | "L3" | "L4";
+export const LEVELS: Level[] = ["L0", "L1", "L2", "L3", "L4"];
+
+/* ------------------------------------------------------------------ errors */
+
+export interface ValidationIssue {
+  loc: (string | number)[];
+  msg: string;
+  type: string;
+  input?: unknown;
+}
+
+export interface ApiErrorBody {
+  error: string;
+  message: string;
+  details?: { errors?: ValidationIssue[] } & Record<string, unknown>;
+}
+
+/* ------------------------------------------------------------------ auth */
+
+export interface CompanyRef {
+  slug: string;
+  name: string;
+  roles?: string[];
+}
+
+export interface LoginResponse {
+  token: string;
+  company: CompanyRef;
+  companies: CompanyRef[];
+}
+
+export interface AuthMe {
+  user: { id: UUID; name: string };
+  company: { id: UUID; slug: string; name: string; pack: string };
+  roles: string[];
+  permissions: string[];
+}
+
+/* ------------------------------------------------------------------ today / reports */
+
+export interface MonthSummary {
+  start: ISODate;
+  end: ISODate;
+  invoices: number;
+  taxable: Money;
+  gst: Money;
+  gross: Money;
+  collected: Money;
+}
+
+export interface TopOverdue {
+  id: UUID;
+  number: string;
+  customer_name: string;
+  outstanding: Money;
+  overdue_days: number;
+}
+
+export interface Today {
+  date: ISODate;
+  inbox_open: number;
+  overdue: { amount: Money; invoices: number };
+  orders_today: { count: number; value: Money };
+  month: MonthSummary;
+  agents_today: Record<string, number>;
+  top_overdue: TopOverdue[];
+}
+
+export type SalesReport = MonthSummary;
+
+export type AgeingBucket = "current" | "1-30" | "31-60" | "61-90" | "90+";
+
+export type AgeingRow = {
+  customer_id: UUID;
+  customer_name: string;
+  total: Money;
+} & Record<AgeingBucket, Money>;
+
+export interface AgeingReport {
+  as_of: ISODate;
+  buckets: AgeingBucket[];
+  rows: AgeingRow[];
+  totals: Record<AgeingBucket, Money>;
+  total: Money;
+}
+
+export interface TrialBalanceRow {
+  account: string;
+  name: string;
+  type: string;
+  debit: Money;
+  credit: Money;
+}
+
+export interface TrialBalance {
+  rows: TrialBalanceRow[];
+  total_debit: Money;
+  total_credit: Money;
+  balanced: boolean;
+}
+
+/* ------------------------------------------------------------------ master data */
+
+export interface Customer {
+  id: UUID;
+  code: string;
+  name: string;
+  gstin: string | null;
+  state_code: string | null;
+  email: string | null;
+  phone: string | null;
+  billing_address: string;
+  credit_limit: Money;
+  payment_terms_days: number;
+  credit_hold: boolean;
+  aliases: string[];
+  extra: Record<string, unknown>;
+  is_active: boolean;
+  exposure: Money;
+}
+
+export interface OpenInvoice {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  due_date: ISODate;
+  grand_total: Money;
+  outstanding: Money;
+  status: string;
+}
+
+export interface CustomerDetail extends Customer {
+  open_invoices: OpenInvoice[];
+}
+
+export interface Item {
+  id: UUID;
+  sku: string;
+  name: string;
+  hsn: string;
+  uom: string;
+  rate: Money;
+  gst_rate: Decimal;
+  extra: Record<string, unknown>;
+  is_active: boolean;
+}
+
+/* ------------------------------------------------------------------ documents */
+
+export type DocKind = "quotes" | "sales_orders" | "invoices";
+
+export interface DocBase {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  status: string;
+  customer_id: UUID;
+  customer_name: string;
+  place_of_supply: string;
+  subtotal: Money;
+  cgst: Money;
+  sgst: Money;
+  igst: Money;
+  round_off: Money;
+  grand_total: Money;
+  notes: string;
+  created_by: string;
+  created_at: ISODateTime;
+}
+
+export interface Quote extends DocBase {
+  valid_until: ISODate | null;
+}
+
+export interface SalesOrder extends DocBase {
+  source: string;
+  customer_ref: string;
+  delivery_date: ISODate | null;
+}
+
+export interface Invoice extends DocBase {
+  due_date: ISODate;
+  outstanding: Money;
+  overdue_days?: number;
+}
+
+export type AnyDoc = Quote | SalesOrder | Invoice;
+
+export interface DocLine {
+  id: UUID;
+  line_no: number;
+  item_id: UUID | null;
+  sku: string | null;
+  description: string;
+  hsn: string;
+  qty: Decimal;
+  rate: Money;
+  discount_pct: Decimal;
+  gst_rate: Decimal;
+  taxable: Money;
+  cgst: Money;
+  sgst: Money;
+  igst: Money;
+  delivered_qty?: Decimal;
+  invoiced_qty?: Decimal;
+}
+
+export interface AuditEvent {
+  seq: number;
+  at: ISODateTime;
+  actor_type: "user" | "agent" | "system" | string;
+  actor_id: string;
+  actor_label: string;
+  on_behalf_of: string | null;
+  command: string;
+  doc_type: string | null;
+  doc_id: string | null;
+  payload: Record<string, unknown>;
+  hash: string;
+}
+
+export interface RelatedDoc {
+  id: UUID;
+  number: string;
+  date?: ISODate;
+  status: string;
+  grand_total?: Money;
+}
+
+export interface DocDetail {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  status: string;
+  customer_id: UUID;
+  customer_name: string;
+  place_of_supply: string;
+  subtotal: Money;
+  cgst: Money;
+  sgst: Money;
+  igst: Money;
+  round_off: Money;
+  grand_total: Money;
+  notes: string;
+  created_by: string;
+  created_at: ISODateTime;
+  lines: DocLine[];
+  activity: AuditEvent[];
+  // kind-specific
+  valid_until?: ISODate | null;
+  source?: string;
+  customer_ref?: string;
+  delivery_date?: ISODate | null;
+  quote_id?: UUID | null;
+  deliveries?: RelatedDoc[];
+  invoices?: RelatedDoc[];
+  due_date?: ISODate;
+  outstanding?: Money;
+  sales_order_id?: UUID | null;
+  last_reminder_on?: ISODate | null;
+}
+
+export interface Payment {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  customer_id: UUID;
+  customer_name: string;
+  amount: Money;
+  unallocated: Money;
+  mode: string;
+  reference: string;
+}
+
+export interface Delivery {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  status: string;
+  sales_order_id: UUID;
+  sales_order_number: string;
+  customer_name: string;
+  lines: number;
+}
+
+export interface OutboxMessage {
+  id: UUID;
+  to: string;
+  subject: string;
+  body: string;
+  status: string;
+  doc_type: string | null;
+  doc_id: UUID | null;
+  created_by: string;
+  created_at: ISODateTime;
+}
+
+/* ------------------------------------------------------------------ inbox */
+
+export type InboxStatus = "open" | "approved" | "rejected" | "dismissed" | "all";
+
+export interface Approval {
+  user_id: UUID;
+  label: string;
+  roles: string[];
+  note: string | null;
+  at: string;
+}
+
+export interface EmailEvidence {
+  from: string;
+  subject: string;
+  excerpt: string;
+}
+
+export interface LineMatch {
+  sku: string;
+  via: string;
+  name: string;
+  score: number;
+}
+
+export interface EvidenceLine {
+  qty: string;
+  phrase: string;
+  match: LineMatch | null;
+}
+
+export interface CustomerMatch {
+  via: string;
+  name: string;
+  score: number;
+}
+
+export interface InjectionFinding {
+  kind: string;
+  risk: string;
+  detail: string;
+}
+
+export interface EvidenceInvoice {
+  number: string;
+  due_date: ISODate;
+  outstanding: Money;
+  days_overdue: number;
+}
+
+/** Evidence is free-form; these are the shapes the agents use today. */
+export interface Evidence {
+  why_waiting?: string;
+  email?: EmailEvidence;
+  lines?: EvidenceLine[];
+  phrases?: string[];
+  customer?: CustomerMatch | null;
+  customer_phrase?: string | null;
+  findings?: InjectionFinding[];
+  invoices?: EvidenceInvoice[];
+  [key: string]: unknown;
+}
+
+export interface InboxItem {
+  id: UUID;
+  kind: "approval" | "flag" | string;
+  status: Exclude<InboxStatus, "all">;
+  source_type: "agent" | "rule" | string;
+  source: string;
+  title: string;
+  summary: string;
+  command: string | null;
+  payload: Record<string, unknown>;
+  evidence: Evidence;
+  confidence: Decimal | null;
+  autonomy: Level | null;
+  amount: Money | null;
+  required_roles: string[];
+  required_count: number;
+  approvals: Approval[];
+  doc_type: string | null;
+  doc_id: UUID | null;
+  run_id: UUID | null;
+  requested_by: string;
+  created_at: ISODateTime;
+  decided_by: string | null;
+  decided_at: ISODateTime | null;
+  decision_note: string | null;
+  result: Record<string, unknown> | null;
+  can_decide: boolean;
+}
+
+export interface InboxItemDetail extends InboxItem {
+  schema?: JsonSchema;
+}
+
+export interface DecisionResult {
+  status: "approved" | "rejected" | "dismissed" | "awaiting_more_approvals" | string;
+  item_id: UUID;
+  approvals?: number;
+  required?: number;
+  /** For approvals: what running the command did (it can itself need another approval). */
+  outcome?: CommandOutcome;
+}
+
+/* ------------------------------------------------------------------ JSON schema (subset) */
+
+export interface JsonSchema {
+  type?: "string" | "number" | "integer" | "boolean" | "array" | "object" | "null";
+  title?: string;
+  description?: string;
+  format?: string;
+  enum?: (string | number)[];
+  default?: unknown;
+  minLength?: number;
+  maxLength?: number;
+  minimum?: number;
+  maximum?: number;
+  exclusiveMinimum?: number;
+  pattern?: string;
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  items?: JsonSchema;
+  minItems?: number;
+  maxItems?: number;
+  anyOf?: JsonSchema[];
+  $ref?: string;
+  $defs?: Record<string, JsonSchema>;
+  additionalProperties?: boolean | JsonSchema;
+}
+
+/* ------------------------------------------------------------------ commands */
+
+export interface CommandSpec {
+  name: string;
+  description: string;
+  stage: "draft" | "commit" | string;
+  effect: "write" | "destructive" | "external" | string;
+  doc_type: string | null;
+  input_schema: JsonSchema;
+}
+
+export interface CommandOutcome<R = Record<string, unknown>> {
+  status: "done" | "pending_approval";
+  command: string;
+  result: R;
+  inbox_item_id: UUID | null;
+  rules: string[];
+}
+
+export interface DocRef {
+  id: UUID;
+  number?: string;
+  status?: string;
+  [key: string]: unknown;
+}
+
+/* ------------------------------------------------------------------ agents */
+
+export interface EvalResult {
+  score: number;
+  cases: number;
+  passed: number;
+  suite: string;
+  run_at: ISODateTime;
+}
+
+export interface AgentStats {
+  decisions: Record<string, number>;
+  outcomes: Record<string, number>;
+  real_cases: number;
+  reviewed: number;
+  override_rate: number;
+  eval: EvalResult | null;
+}
+
+export interface ActionConfig {
+  autonomy: Level;
+  max_amount: Money | null;
+  min_confidence: number;
+  daily_cap: number | null;
+}
+
+export interface PromotionCheck {
+  agent: string;
+  command: string;
+  current: Level;
+  target: Level;
+  allowed: boolean;
+  reasons: string[];
+  stats: AgentStats;
+}
+
+export interface AgentSummary {
+  name: string;
+  description: string;
+  enabled: boolean;
+  actions: Record<string, ActionConfig>;
+  stats: AgentStats;
+}
+
+export interface AgentAction extends ActionConfig {
+  stats: AgentStats;
+  next: PromotionCheck | null;
+}
+
+export interface PromotionBar {
+  min_eval_score: number;
+  min_real_cases: number;
+  max_override_rate: number;
+}
+
+export interface AgentDetail {
+  name: string;
+  description: string;
+  enabled: boolean;
+  permissions: string[];
+  settings: Record<string, unknown>;
+  actions: Record<string, AgentAction>;
+  stats: AgentStats;
+  promotion: Partial<Record<Level, PromotionBar>>;
+}
+
+export interface RunSummary {
+  plan: string | null;
+  stop: string | null;
+  answer: string | null;
+  decisions: Record<string, number>;
+  injection_risk: string;
+}
+
+export interface AgentRun {
+  id: UUID;
+  agent: string;
+  trigger_type: string;
+  trigger_ref: string | null;
+  status: string;
+  started_at: ISODateTime;
+  finished_at: ISODateTime | null;
+  planner: string;
+  pii_masked: number;
+  llm_calls: number;
+  tokens: number;
+  summary: RunSummary | null;
+  error: string | null;
+}
+
+export interface RunStep {
+  seq: number;
+  name: string;
+  data: Record<string, unknown>;
+  latency_ms: number;
+}
+
+export interface RunAction {
+  command: string;
+  payload: Record<string, unknown>;
+  decision: string;
+  autonomy: Level | string;
+  confidence: Decimal;
+  reason: string;
+  inbox_item_id: UUID | null;
+  outcome: string | null;
+}
+
+export interface AgentRunDetail extends AgentRun {
+  masked_input: string;
+  steps: RunStep[];
+  actions: RunAction[];
+}
+
+export interface RunRequest {
+  type: "email" | "schedule" | "manual" | "question";
+  text?: string | null;
+  sender?: string | null;
+  subject?: string | null;
+}
+
+export interface AskAnswer {
+  text: string;
+  intent: string;
+  data: unknown;
+}
+
+export interface RunResponse {
+  run_id: UUID;
+  agent: string;
+  status: string;
+  decisions: Record<string, unknown>[];
+  answer: AskAnswer | null;
+  summary: string | null;
+}
+
+/* ------------------------------------------------------------------ audit / config */
+
+export interface AuditVerify {
+  ok: boolean;
+  events: number;
+  head: string;
+  [key: string]: unknown;
+}
+
+export interface ApprovalRule {
+  id: string;
+  command: string;
+  when: string;
+  require_roles: string[];
+  count: number;
+  message: string;
+}
+
+export interface RoleConfig {
+  description: string;
+  permissions: string[];
+}
+
+export interface CompanyConfig {
+  pack: { name: string; version: string; description: string; industry: string };
+  company: {
+    legal_name: string;
+    gstin: string;
+    state_code: string;
+    address: string;
+    currency: string;
+    fiscal_year_start_month: number;
+    email: string;
+  };
+  gst: { rates: string[]; round_grand_total: boolean; default_rate: string };
+  roles: Record<string, RoleConfig>;
+  approvals: ApprovalRule[];
+  agents: Record<string, unknown>;
+  [key: string]: unknown;
+}

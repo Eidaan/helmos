@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PGPASSWORD: postgres
+      HELMOS_TEST_DATABASE_URL: postgresql+psycopg://helmos:helmos@localhost:5432/helmos_test
+      HELMOS_DATABASE_URL: postgresql+psycopg://helmos:helmos@localhost:5432/helmos_test
+      HELMOS_SECRET_KEY: ci-only-secret-key-0123456789abcdef-xyz
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Database (app role is not a superuser, so row-level security is really tested)
+        run: |
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE helmos LOGIN PASSWORD 'helmos' NOSUPERUSER NOBYPASSRLS;
+          CREATE DATABASE helmos_test OWNER helmos;
+          \c helmos_test
+          CREATE EXTENSION IF NOT EXISTS vector;
+          ALTER SCHEMA public OWNER TO helmos;
+          SQL
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Lint
+        run: |
+          ruff check helmos tests migrations
+          ruff format --check helmos tests migrations
+      - name: Tests
+        run: python -m pytest -q
+      - name: Agent eval gate (fails below 80% on any suite)
+        run: helmos eval --gate 0.8
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"

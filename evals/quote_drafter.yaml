@@ -1,0 +1,22 @@
+agent: quote_drafter
+suite: quote_drafter_v1
+cases:
+  - id: enquiry_with_quantities
+    email:
+      from: orders@malabarfresh.example
+      subject: Quotation needed
+      body: |
+        Please quote for 100 steel mug and 20 vacuum flask 1 L.
+    expect: {customer: Malabar Fresh Mart, lines: [{sku: MUG-01, qty: 100}, {sku: FLASK-1L, qty: 20}]}
+  - id: enquiry_by_sku
+    email:
+      from: ap@deccanstores.example
+      subject: RFQ
+      body: "Rates for TEA-500 x 200 and COF-200 x 50 please."
+    expect: {customer: Deccan Stores, lines: [{sku: TEA-500, qty: 200}, {sku: COF-200, qty: 50}]}
+  - id: enquiry_unknown_product
+    email:
+      from: ap@deccanstores.example
+      subject: RFQ
+      body: "Rates for 10 x Copper bottle please."
+    expect: {flag: true}

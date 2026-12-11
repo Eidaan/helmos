@@ -1,0 +1,678 @@
+"use client";
+
+import clsx from "clsx";
+import { ArrowLeft, Bot, CheckCircle2, CircleDot, Flag, Pencil, ScrollText, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { EvidenceView, WhyWaiting } from "@/components/evidence";
+import { SchemaForm, type Lookups } from "@/components/schema-form";
+import { INBOX_CHANGED } from "@/components/shell";
+import { useToast } from "@/components/toast";
+import { Badge, Button, EmptyState, ErrorState, InlineError, Kbd, LevelBadge, LoadingRows, Section, Spinner, Tabs } from "@/components/ui";
+import { ApiError, approveInboxItem, getInboxItem, listInbox, rejectInboxItem } from "@/lib/api";
+import { ago, dateTime, humanize, money, pct } from "@/lib/format";
+import { useApi, useHotkeys } from "@/lib/hooks";
+import { invalidateLookups, loadLookups } from "@/lib/lookups";
+import { diff, validate, type Change } from "@/lib/schema";
+import { useSession } from "@/lib/session";
+import type { InboxItem, InboxItemDetail } from "@/lib/types";
+
+type Filter = "open" | "mine" | "all";
+type Mode = "view" | "edit" | "review" | "reject";
+
+function isInjection(i: Pick<InboxItem, "kind" | "title" | "evidence">): boolean {
+  return i.kind === "flag" && (!!i.evidence?.findings?.length || /prompt injection/i.test(i.title));
+}
+
+function waitingReason(i: InboxItem): string | undefined {
+  if (i.evidence?.why_waiting) return i.evidence.why_waiting;
+  const m = /Waiting because (.+?)\.?$/.exec(i.summary ?? "");
+  if (m) return m[1];
+  if (i.source_type === "rule" && i.required_roles.length) return `an approval rule needs ${i.required_roles.map(humanize).join(" or ")}`;
+  return undefined;
+}
+
+function blockedReason(i: InboxItem, userKey: string): string | null {
+  if (i.can_decide) return null;
+  if (i.status !== "open") return `Already ${i.status}`;
+  if (i.requested_by === userKey) return "You raised this, so someone else has to decide it.";
+  if (i.approvals.some((a) => `user:${a.user_id}` === userKey)) return "You've approved this already; it needs another approver.";
+  if (i.source_type === "rule" && i.required_roles.length) return `Needs role ${i.required_roles.map((r) => r.replace(/_/g, " ")).join(" or ")}.`;
+  if (i.command) return `Your role can't run ${i.command}.`;
+  return "You can't decide this one.";
+}
+
+function clone<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v ?? {})) as T;
+}
+
+export default function InboxPage() {
+  const toast = useToast();
+  const { userKey } = useSession();
+  const [filter, setFilter] = useState<Filter>("open");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showDetail, setShowDetail] = useState(false); // phone layout
+  const [lookups, setLookups] = useState<Lookups>({});
+  const initial = useRef<string | null>(null);
+
+  const list = useApi(() => listInbox({ status: filter === "all" ? "all" : "open", mine: filter === "mine" }), [filter]);
+  const items = useMemo(() => list.data ?? [], [list.data]);
+
+  useEffect(() => {
+    initial.current = new URLSearchParams(window.location.search).get("item");
+    loadLookups()
+      .then(setLookups)
+      .catch(() => undefined);
+  }, []);
+
+  // Pick something to show once the list arrives.
+  useEffect(() => {
+    if (!list.data) return;
+    if (initial.current) {
+      setSelectedId(initial.current);
+      setShowDetail(true);
+      initial.current = null;
+      return;
+    }
+    if (selectedId && list.data.some((i) => i.id === selectedId)) return;
+    const wide = window.matchMedia("(min-width: 768px)").matches;
+    setSelectedId(wide ? (list.data[0]?.id ?? null) : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list.data]);
+
+  const select = useCallback((id: string | null) => {
+    setSelectedId(id);
+    setShowDetail(!!id);
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("item", id);
+    else url.searchParams.delete("item");
+    window.history.replaceState(null, "", url.toString());
+  }, []);
+
+  const move = useCallback(
+    (delta: number) => {
+      if (!items.length) return;
+      const idx = items.findIndex((i) => i.id === selectedId);
+      const next = items[Math.max(0, Math.min(items.length - 1, (idx < 0 ? -1 : idx) + delta))];
+      if (next) {
+        select(next.id);
+        document.querySelector(`[data-item="${next.id}"]`)?.scrollIntoView({ block: "nearest" });
+      }
+    },
+    [items, select, selectedId],
+  );
+
+  /** Remove (or restore) an item locally, keeping the selection on a neighbour. */
+  const removeLocal = useCallback(
+    (id: string): (() => void) => {
+      const before = list.data ?? [];
+      const idx = before.findIndex((i) => i.id === id);
+      const removed = before[idx];
+      if (filter === "all") return () => undefined;
+      const after = before.filter((i) => i.id !== id);
+      list.setData(after);
+      const neighbour = after[Math.min(idx, after.length - 1)];
+      setSelectedId(neighbour?.id ?? null);
+      if (!neighbour) setShowDetail(false);
+      return () => {
+        if (!removed) return;
+        list.setData((cur) => {
+          const arr = [...(cur ?? [])];
+          arr.splice(Math.min(idx, arr.length), 0, removed);
+          return arr;
+        });
+        setSelectedId(id);
+      };
+    },
+    [filter, list],
+  );
+
+  const onDecided = useCallback(() => {
+    window.dispatchEvent(new Event(INBOX_CHANGED));
+    invalidateLookups();
+    if (filter === "all") list.reload();
+  }, [filter, list]);
+
+  useHotkeys({
+    j: () => move(1),
+    k: () => move(-1),
+    ArrowDown: (e) => {
+      e.preventDefault();
+      move(1);
+    },
+    ArrowUp: (e) => {
+      e.preventDefault();
+      move(-1);
+    },
+  });
+
+  const counts = { open: filter === "open" ? items.length : undefined };
+
+  return (
+    <div className="flex h-[calc(100dvh-3rem)] min-h-0">
+      {/* List */}
+      <section className={clsx("flex w-full min-w-0 flex-col border-r border-line md:w-[380px] md:shrink-0 lg:w-[420px]", showDetail && "hidden md:flex")}>
+        <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
+          <h1 className="text-[16px] font-semibold tracking-tight">Agent Inbox</h1>
+          <Tabs<Filter>
+            value={filter}
+            onChange={(f) => {
+              setFilter(f);
+              setSelectedId(null);
+            }}
+            tabs={[
+              { value: "open", label: "Open", count: counts.open },
+              { value: "mine", label: "Mine" },
+              { value: "all", label: "All" },
+            ]}
+          />
+        </div>
+        <div className="scroll-thin flex-1 overflow-y-auto">
+          {list.loading && !list.data ? (
+            <LoadingRows rows={8} />
+          ) : list.error ? (
+            <ErrorState error={list.error} onRetry={list.reload} />
+          ) : items.length === 0 ? (
+            <EmptyState
+              icon={<CheckCircle2 className="size-4" />}
+              title={filter === "all" ? "Nothing here yet" : "Inbox zero"}
+              hint={filter === "mine" ? "Nothing is waiting on you. Agents and rules will put work here when they need a person." : "Nothing is waiting for a person right now."}
+            />
+          ) : (
+            <ul>
+              {items.map((i) => (
+                <InboxRow key={i.id} item={i} active={i.id === selectedId} onClick={() => select(i.id)} />
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="hidden items-center gap-3 border-t border-line px-4 py-2 text-[11.5px] text-fg-subtle md:flex">
+          <span className="flex items-center gap-1">
+            <Kbd>J</Kbd>
+            <Kbd>K</Kbd> move
+          </span>
+          <span className="flex items-center gap-1">
+            <Kbd>A</Kbd> approve
+          </span>
+          <span className="flex items-center gap-1">
+            <Kbd>E</Kbd> edit
+          </span>
+          <span className="flex items-center gap-1">
+            <Kbd>R</Kbd> reject
+          </span>
+          <span className="flex items-center gap-1">
+            <Kbd>Esc</Kbd> close
+          </span>
+        </div>
+      </section>
+
+      {/* Detail */}
+      <section className={clsx("min-w-0 flex-1 flex-col bg-bg", showDetail ? "flex" : "hidden md:flex")}>
+        {selectedId ? (
+          <Detail
+            key={selectedId}
+            id={selectedId}
+            listItem={items.find((i) => i.id === selectedId)}
+            lookups={lookups}
+            userKey={userKey}
+            onClose={() => select(null)}
+            onDecide={async (kind, item, opts) => {
+              // Plain decisions vanish at once; edited approvals stay put until the server
+              // accepts them, so field errors can be shown against the edited form.
+              const restore = opts.payload ? null : removeLocal(item.id);
+              try {
+                const res =
+                  kind === "reject"
+                    ? await rejectInboxItem(item.id, opts.note)
+                    : await approveInboxItem(item.id, { note: opts.note || null, payload: opts.payload ?? null });
+                if (res.status === "awaiting_more_approvals") {
+                  toast.ok("Approval recorded", `Needs ${res.required} approvals; ${res.approvals} so far.`);
+                } else if (res.outcome?.status === "pending_approval") {
+                  toast.show({
+                    tone: "info",
+                    title: "Approved, now waiting on a rule",
+                    body: res.outcome.rules.join("; ") || "Another approval is needed.",
+                    href: res.outcome.inbox_item_id ? `/?item=${res.outcome.inbox_item_id}` : undefined,
+                    hrefLabel: "Open the new item",
+                  });
+                } else {
+                  const verb = res.status === "dismissed" ? "Dismissed" : res.status === "rejected" ? "Rejected" : opts.payload ? "Approved with changes" : "Approved";
+                  toast.ok(verb, item.title);
+                }
+                if (!restore) removeLocal(item.id);
+                onDecided();
+                return null;
+              } catch (e) {
+                const err = e instanceof ApiError ? e : null;
+                if (err?.status === 409) {
+                  toast.info("Already decided", "Someone else decided this item first.");
+                  if (!restore) removeLocal(item.id);
+                  onDecided();
+                  return null;
+                }
+                restore?.();
+                if (err?.status !== 422) toast.error("Couldn't record the decision", err?.friendly ?? String(e));
+                return err;
+              }
+            }}
+          />
+        ) : (
+          <EmptyState
+            icon={<ScrollText className="size-4" />}
+            title={items.length ? "Pick an item" : "All clear"}
+            hint={items.length ? "Use J and K to move through the list." : "When an agent needs a person, it shows up here with its evidence."}
+          />
+        )}
+      </section>
+    </div>
+  );
+}
+
+function InboxRow({ item: i, active, onClick }: { item: InboxItem; active: boolean; onClick: () => void }) {
+  const injection = isInjection(i);
+  const Icon = injection ? ShieldAlert : i.kind === "flag" ? Flag : CircleDot;
+  const conf = i.confidence !== null ? Number(i.confidence) : null;
+  return (
+    <li data-item={i.id}>
+      <button
+        onClick={onClick}
+        className={clsx(
+          "flex w-full items-start gap-3 border-b border-line px-4 py-3 text-left transition-colors",
+          active ? "bg-bg-muted" : "hover:bg-bg-hover",
+          injection && "border-l-2 border-l-danger",
+        )}
+        aria-current={active}
+      >
+        <Icon className={clsx("mt-0.5 size-4 shrink-0", injection ? "text-danger" : i.kind === "flag" ? "text-warn" : "text-fg-subtle")} />
+        <div className="min-w-0 flex-1">
+          <div className={clsx("truncate text-[13.5px]", i.status === "open" ? "font-medium" : "text-fg-muted")}>{i.title}</div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-fg-subtle">
+            <span className="truncate">{i.source_type === "rule" ? `Rule · ${humanize(i.source)}` : humanize(i.source)}</span>
+            <span>·</span>
+            <span className="shrink-0">{ago(i.created_at)}</span>
+            {i.status !== "open" ? (
+              <>
+                <span>·</span>
+                <span className="shrink-0">{i.status}</span>
+              </>
+            ) : null}
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          {i.amount ? <span className="text-[12.5px] font-medium tabular-nums">{money(i.amount)}</span> : null}
+          <div className="flex items-center gap-1">
+            {injection ? <Badge tone="danger">injection</Badge> : null}
+            {conf !== null && i.kind !== "flag" ? <span className="text-[11.5px] text-fg-subtle tabular-nums">{pct(conf)}</span> : null}
+            <LevelBadge level={i.autonomy} className="[&>span]:hidden" />
+          </div>
+        </div>
+      </button>
+    </li>
+  );
+}
+
+type DecideFn = (kind: "approve" | "reject", item: InboxItem, opts: { note?: string; payload?: Record<string, unknown> }) => Promise<ApiError | null>;
+
+function Detail({
+  id,
+  listItem,
+  lookups,
+  userKey,
+  onClose,
+  onDecide,
+}: {
+  id: string;
+  listItem?: InboxItem;
+  lookups: Lookups;
+  userKey: string;
+  onClose: () => void;
+  onDecide: DecideFn;
+}) {
+  const detail = useApi(() => getInboxItem(id), [id]);
+  const item: InboxItemDetail | undefined = detail.data ?? listItem;
+  const [mode, setMode] = useState<Mode>("view");
+  const [draft, setDraft] = useState<Record<string, unknown>>({});
+  const [note, setNote] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
+
+  const isFlag = item?.kind === "flag" || !item?.command;
+  const schema = detail.data?.schema;
+  const blocked = item ? blockedReason(item, userKey) : null;
+  const canAct = !!item && item.status === "open" && !blocked;
+  const canEdit = canAct && !isFlag && !!schema && item?.source_type !== "rule";
+  const changes: Change[] = useMemo(() => (item && mode !== "view" ? diff(item.payload, draft) : []), [item, draft, mode]);
+
+  useEffect(() => {
+    if (mode === "reject") window.setTimeout(() => noteRef.current?.focus(), 20);
+  }, [mode]);
+
+  const startEdit = () => {
+    if (!canEdit || !item) return;
+    setDraft(clone(item.payload));
+    setErrors({});
+    setFormError(null);
+    setMode("edit");
+  };
+
+  const decide = async (kind: "approve" | "reject", payload?: Record<string, unknown>) => {
+    if (!item || busy) return;
+    setBusy(true);
+    setFormError(null);
+    const err = await onDecide(kind, item, { note: note.trim() || undefined, payload });
+    setBusy(false);
+    if (err && err.status === 422) {
+      setErrors(err.fieldErrors);
+      setFormError(err.friendly);
+      if (payload) setMode("edit");
+    }
+  };
+
+  const review = () => {
+    if (!schema) return;
+    const errs = validate(draft, schema);
+    setErrors(errs);
+    if (Object.keys(errs).length) {
+      setFormError("Fix the highlighted fields first.");
+      return;
+    }
+    setFormError(null);
+    setMode("review");
+  };
+
+  useHotkeys({
+    a: () => {
+      if (mode === "view" && canAct && !isFlag) void decide("approve");
+    },
+    e: () => {
+      if (mode === "view") startEdit();
+    },
+    r: (e) => {
+      if (mode === "view" && canAct) {
+        e.preventDefault();
+        setMode("reject");
+      }
+    },
+    d: (e) => {
+      if (mode === "view" && canAct && isFlag) {
+        e.preventDefault();
+        setMode("reject");
+      }
+    },
+    Escape: () => {
+      if (mode !== "view") {
+        setMode(mode === "review" ? "edit" : "view");
+        setErrors({});
+        setFormError(null);
+      } else onClose();
+    },
+  });
+
+  if (!item) {
+    return detail.error ? <ErrorState error={detail.error} onRetry={detail.reload} /> : <LoadingRows rows={10} />;
+  }
+
+  const injection = isInjection(item);
+  const conf = item.confidence !== null ? Number(item.confidence) : null;
+  const why = waitingReason(item);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col anim-fade">
+      <div className="flex items-center gap-2 border-b border-line px-4 py-2.5 md:px-6">
+        <button onClick={onClose} className="-ml-1 rounded p-1 text-fg-subtle hover:bg-bg-hover hover:text-fg md:hidden" aria-label="Back to list">
+          <ArrowLeft className="size-4" />
+        </button>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-[12.5px] text-fg-muted">
+          {item.source_type === "agent" ? (
+            <Link href={`/agents/${item.source}`} className="inline-flex items-center gap-1 hover:text-fg">
+              <Bot className="size-3.5" /> {humanize(item.source)} agent
+            </Link>
+          ) : (
+            <span className="inline-flex items-center gap-1">
+              <ShieldCheck className="size-3.5" /> Rule {humanize(item.source)}
+            </span>
+          )}
+          <span>·</span>
+          <span title={dateTime(item.created_at)}>{ago(item.created_at)} ago</span>
+          {item.run_id ? (
+            <>
+              <span>·</span>
+              <Link href={`/agents/runs/${item.run_id}`} className="hover:text-fg">
+                view run
+              </Link>
+            </>
+          ) : null}
+        </div>
+        {detail.loading ? <Spinner className="size-3.5" /> : null}
+        <button onClick={onClose} className="hidden rounded p-1 text-fg-subtle hover:bg-bg-hover hover:text-fg md:block" aria-label="Close">
+          <X className="size-4" />
+        </button>
+      </div>
+
+      <div className="scroll-thin flex-1 overflow-y-auto px-4 py-5 md:px-6">
+        {injection ? (
+          <div className="mb-4 flex items-start gap-3 rounded-lg border border-danger/40 bg-danger-soft px-4 py-3">
+            <ShieldAlert className="mt-0.5 size-5 shrink-0 text-danger" />
+            <div>
+              <div className="text-[13.5px] font-semibold text-danger">Possible prompt injection</div>
+              <div className="mt-0.5 text-[13px] text-fg-muted">
+                An incoming message tried to give the agent instructions. The agent did not follow them. Nothing was changed; dismiss once you&apos;ve had a look.
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge tone={injection ? "danger" : item.kind === "flag" ? "warn" : "info"}>{item.kind}</Badge>
+          {item.status !== "open" ? <Badge tone={item.status === "approved" ? "ok" : "neutral"}>{item.status}</Badge> : null}
+          <LevelBadge level={item.autonomy} />
+          {item.command ? <code className="rounded bg-bg-muted px-1.5 py-0.5 font-mono text-[11.5px] text-fg-muted">{item.command}</code> : null}
+        </div>
+        <h2 className="mt-2.5 text-[18px] leading-snug font-semibold tracking-tight">{item.title}</h2>
+        {item.summary ? <p className="mt-1.5 text-[13.5px] text-fg-muted">{item.summary}</p> : null}
+
+        <div className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-4">
+          <Fact label="Amount" value={item.amount ? money(item.amount) : "—"} />
+          <Fact label="Confidence" value={conf !== null ? pct(conf) : "—"} tone={conf !== null && conf < 0.6 ? "warn" : undefined} />
+          <Fact label="Autonomy" value={item.autonomy ?? "—"} />
+          <Fact label="Approvals" value={`${item.approvals.length} of ${item.required_count}`} />
+        </div>
+
+        {item.status === "open" ? <WhyWaiting text={why} /> : null}
+
+        {item.status !== "open" ? (
+          <Section title="Decision">
+            <div className="text-[13.5px]">
+              {humanize(item.status)} {item.decided_at ? `on ${dateTime(item.decided_at)}` : ""}
+              {item.decision_note ? <span className="text-fg-muted"> · &ldquo;{item.decision_note}&rdquo;</span> : null}
+            </div>
+          </Section>
+        ) : null}
+
+        {item.approvals.length ? (
+          <Section title="Approvals so far">
+            <ul className="space-y-1 text-[13px]">
+              {item.approvals.map((a) => (
+                <li key={a.user_id}>
+                  {a.label} <span className="text-fg-subtle">({a.roles.join(", ")})</span>
+                  {a.note ? <span className="text-fg-muted"> · {a.note}</span> : null}
+                </li>
+              ))}
+            </ul>
+          </Section>
+        ) : null}
+
+        <Section title="Evidence">
+          <EvidenceView evidence={item.evidence} />
+        </Section>
+
+        {item.command ? (
+          <Section
+            title={mode === "edit" ? "Edit what will run" : mode === "review" ? "Your changes" : "What will run"}
+            aside={
+              mode === "view" && canEdit ? (
+                <button onClick={startEdit} className="inline-flex items-center gap-1 text-[12.5px] text-fg-muted hover:text-fg">
+                  <Pencil className="size-3" /> Edit
+                </button>
+              ) : null
+            }
+          >
+            {!schema && detail.loading ? (
+              <LoadingRows rows={3} />
+            ) : mode === "review" ? (
+              <DiffView changes={changes} lookups={lookups} />
+            ) : schema ? (
+              <div className={clsx(mode === "edit" && "rounded-lg border border-accent/30 p-4")}>
+                <SchemaForm schema={schema} value={mode === "edit" ? draft : item.payload} editing={mode === "edit"} onChange={setDraft} lookups={lookups} errors={errors} />
+              </div>
+            ) : (
+              <pre className="overflow-x-auto rounded-md border border-line bg-bg-subtle p-3 text-[12px]">{JSON.stringify(item.payload, null, 2)}</pre>
+            )}
+            {mode === "edit" ? (
+              <p className="mt-2 text-[12px] text-fg-subtle">The agent learns from your edits; they also count toward its override rate on the Trust page.</p>
+            ) : null}
+          </Section>
+        ) : null}
+      </div>
+
+      {/* Decision bar */}
+      {item.status === "open" ? (
+        <div className="border-t border-line bg-bg px-4 py-3 md:px-6">
+          {formError ? (
+            <div className="mb-2.5">
+              <InlineError>{formError}</InlineError>
+            </div>
+          ) : null}
+          {blocked ? (
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[13px] text-fg-muted">{blocked}</span>
+              <div className="flex gap-2">
+                <Button disabled>{isFlag ? "Dismiss" : "Approve"}</Button>
+              </div>
+            </div>
+          ) : mode === "reject" ? (
+            <div className="space-y-2.5">
+              <textarea
+                ref={noteRef}
+                className="input"
+                rows={2}
+                placeholder={isFlag ? "Optional note (what you did about it)" : "Optional note for the agent and the audit trail"}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void decide(isFlag ? "approve" : "reject");
+                }}
+              />
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" onClick={() => setMode("view")} kbd="Esc">
+                  Cancel
+                </Button>
+                {isFlag ? (
+                  <Button variant="primary" loading={busy} onClick={() => decide("approve")} kbd="⌘↵">
+                    Dismiss
+                  </Button>
+                ) : (
+                  <Button variant="danger" loading={busy} onClick={() => decide("reject")} kbd="⌘↵">
+                    Reject
+                  </Button>
+                )}
+              </div>
+            </div>
+          ) : mode === "edit" ? (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <span className="mr-auto text-[12.5px] text-fg-subtle">{changes.length ? `${changes.length} change${changes.length > 1 ? "s" : ""}` : "No changes yet"}</span>
+              <Button variant="ghost" onClick={() => setMode("view")} kbd="Esc">
+                Cancel
+              </Button>
+              <Button variant="primary" onClick={review} disabled={!changes.length}>
+                Review changes
+              </Button>
+            </div>
+          ) : mode === "review" ? (
+            <div className="space-y-2.5">
+              <input className="input" placeholder="Optional note: why you changed it" value={note} onChange={(e) => setNote(e.target.value)} />
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" onClick={() => setMode("edit")} kbd="Esc">
+                  Back to editing
+                </Button>
+                <Button variant="primary" loading={busy} onClick={() => decide("approve", draft)}>
+                  Approve with changes
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {isFlag ? (
+                <Button variant="primary" onClick={() => setMode("reject")} kbd="D">
+                  Dismiss
+                </Button>
+              ) : (
+                <>
+                  <Button variant="danger" onClick={() => setMode("reject")} kbd="R">
+                    Reject
+                  </Button>
+                  <Button onClick={startEdit} disabled={!canEdit} kbd="E" title={item.source_type === "rule" ? "Rule approvals approve exactly what was requested" : undefined}>
+                    Edit &amp; approve
+                  </Button>
+                  <Button variant="primary" loading={busy} onClick={() => decide("approve")} kbd="A">
+                    Approve
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Fact({ label, value, tone }: { label: string; value: string; tone?: "warn" }) {
+  return (
+    <div className="bg-bg px-3 py-2.5">
+      <div className="text-[11.5px] text-fg-subtle">{label}</div>
+      <div className={clsx("mt-0.5 text-[13.5px] font-medium tabular-nums", tone === "warn" && "text-warn")}>{value}</div>
+    </div>
+  );
+}
+
+function show(v: unknown, lookups: Lookups): string {
+  if (v === undefined || v === null || v === "") return "(empty)";
+  if (typeof v === "string") return lookups.refs?.[v]?.label ?? v;
+  if (typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    if ("qty" in o) return Object.entries(o).map(([k, x]) => `${k} ${String(x)}`).join(", ");
+    return JSON.stringify(v);
+  }
+  return String(v);
+}
+
+function DiffView({ changes, lookups }: { changes: Change[]; lookups: Lookups }) {
+  if (!changes.length) return <div className="text-[13px] text-fg-subtle">No changes.</div>;
+  return (
+    <div className="overflow-hidden rounded-lg border border-line">
+      {changes.map((c) => {
+        const long = String(c.before ?? "").length > 80 || String(c.after ?? "").length > 80;
+        return (
+          <div key={c.path} className="border-b border-line px-4 py-3 last:border-0">
+            <div className="mb-1.5 font-mono text-[12px] text-fg-subtle">{c.path.replace(/_/g, " ")}</div>
+            {long ? (
+              <div className="grid gap-2 md:grid-cols-2">
+                <pre className="rounded-md bg-danger-soft px-3 py-2 text-[12.5px] whitespace-pre-wrap text-fg">{show(c.before, lookups)}</pre>
+                <pre className="rounded-md bg-ok-soft px-3 py-2 text-[12.5px] whitespace-pre-wrap text-fg">{show(c.after, lookups)}</pre>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 text-[13px]">
+                <span className="rounded bg-danger-soft px-1.5 py-0.5 text-danger line-through decoration-danger/50">{show(c.before, lookups)}</span>
+                <span className="text-fg-subtle">→</span>
+                <span className="rounded bg-ok-soft px-1.5 py-0.5 font-medium text-ok">{show(c.after, lookups)}</span>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

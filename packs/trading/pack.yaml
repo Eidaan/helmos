@@ -1,0 +1,7 @@
+pack:
+  name: trading
+  version: "0.1.0"
+  industry: Trading and distribution
+  description: >
+    Defaults for a trading or distribution business: goods sold from stock on credit,
+    GST invoices, credit limits and collections. All sample data is synthetic.

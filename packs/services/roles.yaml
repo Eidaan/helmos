@@ -1,0 +1,49 @@
+# Permissions are command names (globs allowed). "read:<area>" guards read endpoints.
+roles:
+  admin:
+    description: Company administrator. Can run every command and change settings.
+    permissions: ["*"]
+  finance_head:
+    description: Approves credit, large orders and cancellations; owns receivables.
+    permissions: ["o2c.*", "kernel.approve", "agents.run", "read:*"]
+  sales_manager:
+    description: Runs the sales team and approves deep discounts.
+    permissions:
+      - o2c.create_customer
+      - o2c.update_customer
+      - o2c.create_item
+      - o2c.update_item
+      - o2c.*quote*
+      - o2c.*sales_order*
+      - o2c.*delivery*
+      - kernel.approve
+      - agents.run
+      - read:o2c.*
+      - read:reports.*
+      - read:agents.*
+  sales_exec:
+    description: Creates customers, quotes, orders and deliveries.
+    permissions:
+      - o2c.create_customer
+      - o2c.update_customer
+      - o2c.create_quote
+      - o2c.send_quote
+      - o2c.accept_quote
+      - o2c.reject_quote
+      - o2c.create_sales_order
+      - o2c.submit_sales_order
+      - o2c.create_delivery
+      - o2c.submit_delivery
+      - read:o2c.*
+  accountant:
+    description: Raises invoices, records receipts and follows up overdue payments.
+    permissions:
+      - o2c.create_invoice
+      - o2c.submit_invoice
+      - o2c.cancel_invoice
+      - o2c.record_payment
+      - o2c.send_reminder
+      - read:*
+  viewer:
+    description: Read-only access.
+    permissions: ["read:*"]

@@ -1,0 +1,8 @@
+"""Import every model so the metadata is complete (Alembic, tests)."""
+
+from .kernel import models as kernel_models  # noqa: F401
+from .kernel.base import TENANT_TABLES, Base
+from .modules.ledger import models as ledger_models  # noqa: F401
+from .modules.o2c import models as o2c_models  # noqa: F401
+
+__all__ = ["TENANT_TABLES", "Base"]

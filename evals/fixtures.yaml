@@ -1,0 +1,13 @@
+# Master data for the eval company. Synthetic: names, emails and GSTINs are made up.
+customers:
+  - {name: Konkan Retail LLP, state_code: "27", email: purchase@konkanretail.example, aliases: [Konkan], credit_limit: "500000"}
+  - {name: Deccan Stores, state_code: "29", email: ap@deccanstores.example}
+  - {name: Malabar Fresh Mart, state_code: "32", email: orders@malabarfresh.example, aliases: [Malabar Mart]}
+  - {name: Sahyadri Provisions, state_code: "27"}
+items:
+  - {sku: TEA-500, name: Assam tea 500 g, hsn: "0902", rate: "240", gst_rate: "5"}
+  - {sku: TEA-250, name: Assam tea 250 g, hsn: "0902", rate: "130", gst_rate: "5"}
+  - {sku: COF-200, name: Filter coffee 200 g, hsn: "0901", rate: "180", gst_rate: "5"}
+  - {sku: MUG-01, name: Steel mug, hsn: "7323", rate: "199.50", gst_rate: "18"}
+  - {sku: KETTLE-2L, name: Electric kettle 2 L, hsn: "8516", rate: "1450", gst_rate: "18"}
+  - {sku: FLASK-1L, name: Vacuum flask 1 L, hsn: "9617", rate: "650", gst_rate: "18"}

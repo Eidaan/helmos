@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import CheckConstraint, Date, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from ...kernel.base import MONEY, Base, TenantMixin, created_at, uuid_pk
+
+
+class Account(TenantMixin, Base):
+    __tablename__ = "accounts"
+    __table_args__ = (UniqueConstraint("tenant_id", "code"),)
+    id: Mapped[uuid.UUID] = uuid_pk()
+    code: Mapped[str] = mapped_column(String(20), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    type: Mapped[str] = mapped_column(String(16), nullable=False)
+    parent_code: Mapped[str | None] = mapped_column(String(20))
+
+
+class JournalEntry(TenantMixin, Base):
+    __tablename__ = "journal_entries"
+    __table_args__ = (UniqueConstraint("tenant_id", "number"),)
+    id: Mapped[uuid.UUID] = uuid_pk()
+    number: Mapped[str] = mapped_column(String(40), nullable=False)
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    memo: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    source_type: Mapped[str | None] = mapped_column(String(40))
+    source_id: Mapped[str | None] = mapped_column(String(63), index=True)
+    reverses_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("journal_entries.id"))
+    created_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = created_at()
+    lines: Mapped[list[JournalLine]] = relationship(
+        back_populates="entry", cascade="all, delete-orphan", order_by="JournalLine.line_no"
+    )
+
+
+class JournalLine(TenantMixin, Base):
+    __tablename__ = "journal_lines"
+    __table_args__ = (
+        CheckConstraint("debit >= 0 AND credit >= 0", name="non_negative"),
+        CheckConstraint("(debit = 0) <> (credit = 0)", name="one_side"),
+    )
+    id: Mapped[uuid.UUID] = uuid_pk()
+    entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("journal_entries.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    line_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    account_code: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    debit: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Decimal("0"))
+    credit: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Decimal("0"))
+    party_type: Mapped[str | None] = mapped_column(String(20))
+    party_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
+    entry: Mapped[JournalEntry] = relationship(back_populates="lines")

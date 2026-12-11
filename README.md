@@ -1,0 +1,136 @@
+# Helmos
+
+**An open-source ERP where AI agents do the routine work and people stay in charge.**
+
+Helmos is a lean, multi-tenant ERP core with a governed agent layer on top. Agents read
+order emails, draft quotes, chase overdue invoices and watch credit risk. Everything they
+want to do goes through the same typed commands, permissions, approval rules and audit
+log as a person, and anything they are not trusted to do on their own lands in the
+**Agent Inbox** for a human to approve, edit or reject.
+
+The first module is **Order-to-Cash** for Indian businesses: customers, quotes, sales
+orders, deliveries, GST invoices (CGST + SGST or IGST), payments and receivables.
+
+> Status: early but working. The API, agents, web app, demo company, tests and eval gate all
+> run locally. Not yet used in production.
+
+## Why it is different
+
+| Idea | What it means in Helmos |
+| --- | --- |
+| One command bus | Every write is a typed command (a Pydantic model). The same command serves the UI, the API and agents, and its schema is the agent's tool definition. |
+| Earned autonomy | Each agent action has a level from L0 (off) to L4 (autonomous within limits). A level goes up only when eval scores, real reviewed cases and the human override rate clear the bar. |
+| The inbox is the home screen | People spend their time on the few decisions that need them: approvals, edits and flags, each with the evidence the agent used. |
+| Edits teach | When someone fixes an agent's proposal before approving it, the agent remembers the correction (for example a product alias) and gets it right next time. |
+| Guarded by default | Untrusted input (emails) is screened for prompt injection by [toolairlock](https://pypi.org/project/toolairlock/); a flagged message taints the run so nothing it asked for can execute without a person. PII is masked by [indimask](https://pypi.org/project/indimask/) before any model sees the text. |
+| Works without an LLM | A deterministic planner runs the agents offline. Point Helmos at any OpenAI-compatible endpoint to let a model do extraction, still behind the same guard rails. |
+| Configuration, not forks | Industry packs (YAML) set the chart of accounts, GST slabs, numbering, roles, approval matrix, custom fields and agent autonomy. Each company overrides them, versioned. |
+| Provable history | The audit log is an append-only hash chain; the ledger is double-entry, append-only and balance-checked in code and by a database trigger. Tenants are isolated with Postgres row-level security. |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Clients
+    UI[Web app<br/>Agent Inbox]
+    API_C[API clients]
+    MAIL[Order emails<br/>schedules]
+  end
+  subgraph Helmos API [FastAPI]
+    BUS[Command bus<br/>permissions, approval rules]
+    INBOX[Agent Inbox]
+    AG[Agent runtime<br/>LangGraph]
+    GUARD[toolairlock guard]
+    MASK[indimask PII mask]
+  end
+  DB[(Postgres<br/>RLS, JSONB, pgvector)]
+  LLM[[Optional LLM<br/>OpenAI-compatible]]
+  UI --> BUS
+  API_C --> BUS
+  MAIL --> AG
+  AG --> MASK --> GUARD
+  AG -->|proposals| BUS
+  BUS -->|needs a person| INBOX
+  INBOX -->|approve / edit / reject| BUS
+  BUS --> DB
+  AG -.-> LLM
+```
+
+An agent run is a small graph: `start → mask → screen → plan → govern → finish`. Planning
+is read-only (it runs in a savepoint that is always rolled back). The govern step decides,
+per proposal, whether to execute, send to the inbox, skip or block, and records the
+reason. Every step is traced with its latency. See [docs/agents.md](docs/agents.md).
+
+## Quick start
+
+With Docker:
+
+```bash
+cp .env.example .env        # change the secrets
+docker compose up --build
+docker compose exec api helmos seed-demo
+```
+
+Open http://localhost:3000 and sign in as `vikram@saffronlane.example` (finance head) with
+password `helmos-demo-2026`. The demo company, **Saffron Lane Traders**, is entirely made up:
+four months of orders, invoices and payments, plus one morning of agent work, including a
+prompt-injection email that the guard catches.
+
+Without Docker (Python 3.12+, Node 22, Postgres 16 with pgvector):
+
+```bash
+# database: run deploy/initdb/01-helmos.sql as a superuser on an empty "helmos" database
+cd backend
+python -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev]"
+helmos migrate && helmos seed-demo
+uvicorn helmos.api.app:app --reload        # http://localhost:8000/docs
+
+cd ../web
+npm ci && npm run dev                       # http://localhost:3000
+```
+
+## Demo users
+
+All use the password `helmos-demo-2026`.
+
+| User | Role | Try |
+| --- | --- | --- |
+| vikram@saffronlane.example | finance_head | Approve the large orders and the credit hold |
+| neha@saffronlane.example | sales_manager | Review order emails and reminders |
+| arjun@saffronlane.example | sales_exec | Create orders; see what needs approval |
+| farah@saffronlane.example | accountant | Invoices and payments |
+| asha@saffronlane.example | admin | Settings and agent autonomy |
+| dev@saffronlane.example | viewer | Read-only |
+
+## CLI
+
+```text
+helmos migrate                          apply database migrations
+helmos create-company --name ... --slug ... --admin-email ... --admin-name ...
+helmos seed-demo                        create the synthetic demo company
+helmos eval [--agent NAME] [--gate 0.8] run agent eval suites; exit 1 below the gate
+helmos run-agent SLUG AGENT [--text ...] run one agent, e.g. from cron
+```
+
+## Development
+
+```bash
+cd backend && ruff check helmos tests migrations && python -m pytest -q && helmos eval
+cd web && npm run lint && npm run typecheck && npm run build
+```
+
+Tests need a Postgres database `helmos_test` owned by a **non-superuser** role, so that
+row-level security is actually exercised (see `.github/workflows/ci.yml`).
+
+## Docs
+
+- [Architecture](docs/architecture.md): kernel, command bus, tenancy, ledger, audit
+- [Agents and autonomy](docs/agents.md): levels, guard, evals, promotion, memory
+- [Industry packs](docs/packs.md): what a pack configures and how companies override it
+- [API](docs/api.md): authentication and the main endpoints
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE). All sample companies, people, emails and tax numbers in
+this repository are fictional.

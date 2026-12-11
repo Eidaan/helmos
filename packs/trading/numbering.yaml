@@ -1,0 +1,9 @@
+# {fy} is the fiscal year in short form (26-27). GST invoice numbers must stay within 16 characters.
+numbering:
+  customer: "C{seq:04d}"
+  quote: "QT/{fy}/{seq:05d}"
+  sales_order: "SO/{fy}/{seq:05d}"
+  delivery: "DN/{fy}/{seq:05d}"
+  invoice: "SI/{fy}/{seq:05d}"
+  payment: "RC/{fy}/{seq:05d}"
+  journal: "JV/{fy}/{seq:05d}"

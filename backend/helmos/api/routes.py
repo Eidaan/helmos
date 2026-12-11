@@ -1,0 +1,531 @@
+"""All HTTP routes. Writes go through the command bus; reads use the query layer."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime, time, timedelta
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, select
+
+from .. import agents as agents_pkg
+from ..agents import Trigger, promotion, run_agent
+from ..agents import evals as ev
+from ..db import global_session
+from ..kernel import audit, commands, inbox
+from ..kernel.base import utcnow
+from ..kernel.config import LEVELS, list_packs
+from ..kernel.errors import Forbidden, NotFound, Unauthorized
+from ..kernel.models import AgentAction, AgentRun, AgentStep, AuditEvent, InboxItem, Membership, Tenant, User
+from ..kernel.security import issue_token, verify_password
+from ..kernel.settings import update_overrides
+from ..modules.ledger import service as gl
+from ..modules.o2c import queries as Q
+from ..modules.o2c.models import SalesInvoice, SalesOrder
+from .deps import RateLimiter, Req, client_ip, current
+
+router = APIRouter()
+_login_limit = RateLimiter(limit=10, window_s=60)
+
+
+# ------------------------------------------------------------------ auth
+
+
+class LoginIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=1, max_length=200)
+    company: str | None = Field(default=None, description="company slug, when the user belongs to several")
+
+
+@router.post("/auth/login", tags=["auth"])
+def login(body: LoginIn, request: Request) -> dict[str, Any]:
+    _login_limit.check(f"{client_ip(request)}:{body.email.lower()}")
+    with global_session() as s:
+        user = s.execute(select(User).where(User.email == body.email.lower())).scalar_one_or_none()
+        if user is None or not user.is_active or not verify_password(body.password, user.password_hash):
+            raise Unauthorized("wrong email or password")
+        rows = s.execute(
+            select(Tenant.id, Tenant.slug, Tenant.name, Membership.roles)
+            .join(Membership, Membership.tenant_id == Tenant.id)
+            .where(Membership.user_id == user.id)
+            .order_by(Tenant.name)
+        ).all()
+        if not rows:
+            raise Forbidden("this account has no company yet")
+        pick = next((r for r in rows if r.slug == body.company), None) if body.company else rows[0]
+        if pick is None:
+            raise Forbidden("you are not a member of that company")
+        return {
+            "token": issue_token(user.id, pick.id),
+            "company": {"slug": pick.slug, "name": pick.name},
+            "companies": [{"slug": r.slug, "name": r.name, "roles": r.roles} for r in rows],
+        }
+
+
+@router.get("/auth/me", tags=["auth"])
+def me(r: Req = Depends(current)) -> dict[str, Any]:
+    a = r.ctx.actor
+    return {
+        "user": {"id": a.id, "name": a.label},
+        "company": {"id": str(r.tenant.id), "slug": r.tenant.slug, "name": r.tenant.name, "pack": r.tenant.pack},
+        "roles": list(a.roles),
+        "permissions": list(a.permissions),
+    }
+
+
+@router.get("/health", tags=["meta"])
+def health() -> dict[str, str]:
+    from .. import __version__
+
+    return {"status": "ok", "version": __version__}
+
+
+@router.get("/packs", tags=["meta"])
+def packs() -> list[dict[str, Any]]:
+    return [p.model_dump() for p in list_packs()]
+
+
+# ------------------------------------------------------------------ commands
+
+
+@router.get("/commands", tags=["commands"])
+def list_commands(r: Req = Depends(current)) -> list[dict[str, Any]]:
+    """Every command this user may run, with its input schema (the same schema agents get)."""
+    return commands.catalog(r.ctx.actor.can)
+
+
+@router.post("/commands/{name}", tags=["commands"])
+def run_command(name: str, payload: dict[str, Any], r: Req = Depends(current)) -> dict[str, Any]:
+    return commands.execute(r.ctx, name, payload).to_dict()
+
+
+# ------------------------------------------------------------------ order-to-cash reads
+
+
+def _uuid(v: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(v)
+    except ValueError as exc:
+        raise NotFound("not found") from exc
+
+
+@router.get("/customers", tags=["o2c"])
+def customers(q: str | None = None, r: Req = Depends(current)) -> list[dict[str, Any]]:
+    r.require("read:o2c.customers")
+    return Q.list_customers(r.ctx, q)
+
+
+@router.get("/customers/{cid}", tags=["o2c"])
+def customer(cid: str, r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:o2c.customers")
+    return Q.get_customer(r.ctx, _uuid(cid))
+
+
+@router.get("/items", tags=["o2c"])
+def items(q: str | None = None, r: Req = Depends(current)) -> list[dict[str, Any]]:
+    r.require("read:o2c.items")
+    return Q.list_items(r.ctx, q)
+
+
+DocKind = Literal["quotes", "sales_orders", "invoices"]
+
+
+@router.get("/docs/{kind}", tags=["o2c"])
+def docs(
+    kind: DocKind, status: str | None = None, customer_id: str | None = None, r: Req = Depends(current)
+) -> list[dict[str, Any]]:
+    r.require(f"read:o2c.{kind}")
+    return Q.list_docs(r.ctx, kind, status, _uuid(customer_id) if customer_id else None)
+
+
+@router.get("/docs/{kind}/{doc_id}", tags=["o2c"])
+def doc(kind: DocKind, doc_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    r.require(f"read:o2c.{kind}")
+    d = Q.get_doc(r.ctx, kind, _uuid(doc_id))
+    d["activity"] = _doc_activity(r, doc_id)
+    return d
+
+
+def _doc_activity(r: Req, doc_id: str) -> list[dict[str, Any]]:
+    rows = r.ctx.session.execute(
+        select(AuditEvent).where(AuditEvent.doc_id == doc_id).order_by(AuditEvent.seq)
+    ).scalars()
+    return [_event(e) for e in rows]
+
+
+@router.get("/payments", tags=["o2c"])
+def payments(r: Req = Depends(current)) -> list[dict[str, Any]]:
+    r.require("read:o2c.payments")
+    return Q.list_payments(r.ctx)
+
+
+@router.get("/deliveries", tags=["o2c"])
+def deliveries(r: Req = Depends(current)) -> list[dict[str, Any]]:
+    r.require("read:o2c.deliveries")
+    return Q.list_deliveries(r.ctx)
+
+
+@router.get("/outbox", tags=["o2c"])
+def outbox(r: Req = Depends(current)) -> list[dict[str, Any]]:
+    r.require("read:o2c.outbox")
+    return Q.outbox(r.ctx)
+
+
+# ------------------------------------------------------------------ reports
+
+
+@router.get("/reports/ageing", tags=["reports"])
+def ageing(r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:reports.ageing")
+    return Q.ageing(r.ctx)
+
+
+@router.get("/reports/sales", tags=["reports"])
+def sales(start: date | None = None, end: date | None = None, r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:reports.sales")
+    end = end or r.ctx.today
+    start = start or end.replace(day=1)
+    return Q.sales_summary(r.ctx, start, end)
+
+
+@router.get("/reports/trial-balance", tags=["reports"])
+def trial_balance(as_of: date | None = None, r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:reports.trial_balance")
+    return gl.trial_balance(r.ctx, as_of)
+
+
+@router.get("/today", tags=["reports"])
+def today(r: Req = Depends(current)) -> dict[str, Any]:
+    """The home screen numbers: what needs a person, what's late, what the agents did."""
+    s, ctx = r.ctx.session, r.ctx
+    start = datetime.combine(ctx.today, time.min, tzinfo=utcnow().tzinfo)
+    open_items = s.execute(select(func.count()).select_from(InboxItem).where(InboxItem.status == "open")).scalar_one()
+    overdue = s.execute(
+        select(func.coalesce(func.sum(SalesInvoice.outstanding), 0), func.count()).where(
+            SalesInvoice.status.in_(("unpaid", "partly_paid")), SalesInvoice.due_date < ctx.today
+        )
+    ).one()
+    orders_today = s.execute(
+        select(func.count(), func.coalesce(func.sum(SalesOrder.grand_total), 0)).where(SalesOrder.date == ctx.today)
+    ).one()
+    acts = dict(
+        s.execute(
+            select(AgentAction.decision, func.count()).where(AgentAction.at >= start).group_by(AgentAction.decision)
+        ).all()
+    )
+    month = Q.sales_summary(ctx, ctx.today.replace(day=1), ctx.today)
+    return {
+        "date": ctx.today,
+        "inbox_open": open_items,
+        "overdue": {"amount": overdue[0], "invoices": overdue[1]},
+        "orders_today": {"count": orders_today[0], "value": orders_today[1]},
+        "month": month,
+        "agents_today": acts,
+        "top_overdue": Q.top_overdue(ctx, 5),
+    }
+
+
+# ------------------------------------------------------------------ agent inbox
+
+
+def _item(i: InboxItem) -> dict[str, Any]:
+    return {
+        "id": str(i.id),
+        "kind": i.kind,
+        "status": i.status,
+        "source_type": i.source_type,
+        "source": i.source,
+        "title": i.title,
+        "summary": i.summary,
+        "command": i.command,
+        "payload": i.payload,
+        "evidence": i.evidence,
+        "confidence": i.confidence,
+        "autonomy": i.autonomy,
+        "amount": i.amount,
+        "required_roles": i.required_roles,
+        "required_count": i.required_count,
+        "approvals": i.approvals,
+        "doc_type": i.doc_type,
+        "doc_id": i.doc_id,
+        "run_id": str(i.run_id) if i.run_id else None,
+        "requested_by": i.requested_by,
+        "created_at": i.created_at,
+        "decided_by": i.decided_by,
+        "decided_at": i.decided_at,
+        "decision_note": i.decision_note,
+        "result": i.result,
+    }
+
+
+def _can_decide(r: Req, i: InboxItem) -> bool:
+    a = r.ctx.actor
+    if i.status != "open" or i.requested_by == a.key or any(x.get("user_id") == a.id for x in i.approvals):
+        return False
+    if i.command is None:
+        return True
+    if i.source_type == "rule":
+        return bool(set(a.roles) & set(i.required_roles))
+    return a.can(i.command)
+
+
+@router.get("/inbox", tags=["inbox"])
+def list_inbox(
+    status: Literal["open", "approved", "rejected", "dismissed", "all"] = "open",
+    mine: bool = False,
+    limit: int = Query(100, ge=1, le=500),
+    r: Req = Depends(current),
+) -> list[dict[str, Any]]:
+    q = select(InboxItem).order_by(InboxItem.created_at.desc()).limit(limit)
+    if status != "all":
+        q = q.where(InboxItem.status == status)
+    out = []
+    for i in r.ctx.session.execute(q).scalars():
+        d = _item(i) | {"can_decide": _can_decide(r, i)}
+        if not mine or d["can_decide"]:
+            out.append(d)
+    return out
+
+
+@router.get("/inbox/{item_id}", tags=["inbox"])
+def get_inbox(item_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    i = r.ctx.session.get(InboxItem, _uuid(item_id))
+    if i is None:
+        raise NotFound("inbox item not found")
+    d = _item(i) | {"can_decide": _can_decide(r, i)}
+    if i.command:
+        d["schema"] = commands.spec(i.command).input.model_json_schema()
+    return d
+
+
+class DecideIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str | None = Field(default=None, max_length=2000)
+    payload: dict[str, Any] | None = None
+
+
+@router.post("/inbox/{item_id}/approve", tags=["inbox"])
+def approve(item_id: str, body: DecideIn, r: Req = Depends(current)) -> dict[str, Any]:
+    return inbox.approve(r.ctx, _uuid(item_id), note=body.note, edited_payload=body.payload)
+
+
+@router.post("/inbox/{item_id}/reject", tags=["inbox"])
+def reject(item_id: str, body: DecideIn, r: Req = Depends(current)) -> dict[str, Any]:
+    return inbox.reject(r.ctx, _uuid(item_id), note=body.note)
+
+
+# ------------------------------------------------------------------ agents
+
+
+@router.get("/agents", tags=["agents"])
+def list_agents(r: Req = Depends(current)) -> list[dict[str, Any]]:
+    r.require("read:agents.list")
+    out = []
+    for name, cfg in r.ctx.config.agents.items():
+        if name not in agents_pkg.AGENTS:
+            continue
+        out.append(
+            {
+                "name": name,
+                "description": cfg.description,
+                "enabled": cfg.enabled,
+                "actions": {k: v.model_dump(mode="json") for k, v in cfg.actions.items()},
+                "stats": promotion.stats(r.ctx, name),
+            }
+        )
+    return out
+
+
+@router.get("/agents/{name}", tags=["agents"])
+def get_agent(name: str, r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:agents.list")
+    cfg = r.ctx.config.agents.get(name)
+    if cfg is None:
+        raise NotFound("unknown agent")
+    actions = {}
+    for cmd, a in cfg.actions.items():
+        i = LEVELS.index(a.autonomy)
+        actions[cmd] = a.model_dump(mode="json") | {
+            "stats": promotion.stats(r.ctx, name, cmd),
+            "next": promotion.check(r.ctx, name, cmd, LEVELS[i + 1]) if i + 1 < len(LEVELS) else None,
+        }
+    return {
+        "name": name,
+        "description": cfg.description,
+        "enabled": cfg.enabled,
+        "permissions": cfg.permissions,
+        "settings": cfg.settings,
+        "actions": actions,
+        "stats": promotion.stats(r.ctx, name),
+        "promotion": r.ctx.config.promotion.model_dump(),
+    }
+
+
+class RunIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["email", "schedule", "manual", "question"] = "manual"
+    text: str | None = Field(default=None, max_length=20000)
+    sender: str | None = Field(default=None, max_length=320)
+    subject: str | None = Field(default=None, max_length=300)
+
+
+@router.post("/agents/{name}/run", tags=["agents"])
+def run(name: str, body: RunIn, r: Req = Depends(current)) -> dict[str, Any]:
+    if name == "ask":
+        r.require("read:agents.ask")
+    else:
+        r.require("agents.run")
+    res = run_agent(r.ctx, name, Trigger(body.type, text=body.text, sender=body.sender, subject=body.subject))
+    return res.__dict__
+
+
+@router.get("/agent-runs", tags=["agents"])
+def runs(agent: str | None = None, limit: int = Query(50, ge=1, le=200), r: Req = Depends(current)) -> list[Any]:
+    r.require("read:agents.runs")
+    q = select(AgentRun).order_by(AgentRun.started_at.desc()).limit(limit)
+    if agent:
+        q = q.where(AgentRun.agent == agent)
+    return [_run(x) for x in r.ctx.session.execute(q).scalars()]
+
+
+def _run(x: AgentRun) -> dict[str, Any]:
+    return {
+        "id": str(x.id),
+        "agent": x.agent,
+        "trigger_type": x.trigger_type,
+        "trigger_ref": x.trigger_ref,
+        "status": x.status,
+        "started_at": x.started_at,
+        "finished_at": x.finished_at,
+        "planner": x.planner,
+        "pii_masked": x.pii_masked,
+        "llm_calls": x.llm_calls,
+        "tokens": x.tokens,
+        "summary": x.summary,
+        "error": x.error,
+    }
+
+
+@router.get("/agent-runs/{run_id}", tags=["agents"])
+def run_trace(run_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:agents.runs")
+    x = r.ctx.session.get(AgentRun, _uuid(run_id))
+    if x is None:
+        raise NotFound("run not found")
+    steps = r.ctx.session.execute(select(AgentStep).where(AgentStep.run_id == x.id).order_by(AgentStep.seq)).scalars()
+    acts = r.ctx.session.execute(
+        select(AgentAction).where(AgentAction.run_id == x.id).order_by(AgentAction.at)
+    ).scalars()
+    return _run(x) | {
+        "masked_input": x.masked_input,
+        "steps": [{"seq": s.seq, "name": s.name, "data": s.data, "latency_ms": s.latency_ms} for s in steps],
+        "actions": [
+            {
+                "command": a.command,
+                "payload": a.payload,
+                "decision": a.decision,
+                "autonomy": a.autonomy,
+                "confidence": a.confidence,
+                "reason": a.reason,
+                "inbox_item_id": str(a.inbox_item_id) if a.inbox_item_id else None,
+                "outcome": a.outcome,
+            }
+            for a in acts
+        ],
+    }
+
+
+@router.get("/agents/{name}/promotion", tags=["agents"])
+def promotion_check(
+    name: str, action: str, level: Literal["L0", "L1", "L2", "L3", "L4"], r: Req = Depends(current)
+) -> dict[str, Any]:
+    r.require("read:agents.list")
+    return promotion.check(r.ctx, name, action, level)
+
+
+@router.post("/agents/evals/run", tags=["agents"])
+def run_evals(r: Req = Depends(current)) -> list[dict[str, Any]]:
+    r.require("agents.run_evals")
+    results = ev.run_suites()
+    ev.store(r.ctx, results)
+    audit.record(r.ctx, "agents.run_evals", payload={x.suite: round(x.score, 4) for x in results})
+    return [
+        {
+            "agent": x.agent,
+            "suite": x.suite,
+            "score": x.score,
+            "cases": x.cases,
+            "passed": x.passed,
+            "failures": x.failures,
+        }
+        for x in results
+    ]
+
+
+# ------------------------------------------------------------------ audit and settings
+
+
+def _event(e: AuditEvent) -> dict[str, Any]:
+    return {
+        "seq": e.seq,
+        "at": e.at,
+        "actor_type": e.actor_type,
+        "actor_id": e.actor_id,
+        "actor_label": e.actor_label,
+        "on_behalf_of": e.on_behalf_of,
+        "command": e.command,
+        "doc_type": e.doc_type,
+        "doc_id": e.doc_id,
+        "payload": e.payload,
+        "hash": e.hash,
+    }
+
+
+@router.get("/audit", tags=["audit"])
+def audit_list(
+    before: int | None = None,
+    actor_type: str | None = None,
+    limit: int = Query(100, ge=1, le=500),
+    r: Req = Depends(current),
+) -> list[dict[str, Any]]:
+    r.require("read:audit.events")
+    q = select(AuditEvent).order_by(AuditEvent.seq.desc()).limit(limit)
+    if before:
+        q = q.where(AuditEvent.seq < before)
+    if actor_type:
+        q = q.where(AuditEvent.actor_type == actor_type)
+    return [_event(e) for e in r.ctx.session.execute(q).scalars()]
+
+
+@router.get("/audit/verify", tags=["audit"])
+def audit_verify(r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:audit.events")
+    return audit.verify(r.ctx.session)
+
+
+@router.get("/config", tags=["settings"])
+def get_config(r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:settings.config")
+    return r.ctx.config.model_dump(mode="json")
+
+
+class ConfigPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    patch: dict[str, Any]
+    reason: str = Field(min_length=3, max_length=500)
+
+
+@router.patch("/config", tags=["settings"])
+def patch_config(body: ConfigPatch, r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("kernel.update_settings")
+    if "agents" in body.patch and any(
+        "actions" in (v or {}) for v in body.patch["agents"].values() if isinstance(v, dict)
+    ):
+        raise Forbidden("change agent autonomy with the agents.set_autonomy command, which checks the promotion bar")
+    return update_overrides(r.ctx, body.patch, body.reason).model_dump(mode="json")
+
+
+_ = timedelta  # reserved for date-range helpers

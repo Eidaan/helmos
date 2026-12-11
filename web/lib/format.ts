@@ -1,0 +1,136 @@
+const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const inrCompact = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
+const num = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 });
+
+export function toNumber(v: unknown): number {
+  if (typeof v === "number") return v;
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : NaN;
+  }
+  return NaN;
+}
+
+/** ₹3,415.00 (en-IN grouping, so 1,13,167.00 for a lakh). */
+export function money(v: unknown, fallback = "—"): string {
+  const n = toNumber(v);
+  return Number.isFinite(n) ? inr.format(n) : fallback;
+}
+
+/** ₹1,13,167 without paise, for headline figures. */
+export function moneyShort(v: unknown, fallback = "—"): string {
+  const n = toNumber(v);
+  return Number.isFinite(n) ? inrCompact.format(n) : fallback;
+}
+
+export function qty(v: unknown): string {
+  const n = toNumber(v);
+  return Number.isFinite(n) ? num.format(n) : String(v ?? "");
+}
+
+export function pct(v: unknown, digits = 0): string {
+  const n = toNumber(v);
+  if (!Number.isFinite(n)) return "—";
+  return `${(n * 100).toFixed(digits)}%`;
+}
+
+export function rate(v: unknown): string {
+  const n = toNumber(v);
+  return Number.isFinite(n) ? `${num.format(n)}%` : "—";
+}
+
+const dateFmt = new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+const dateTimeFmt = new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+
+function parse(v: string): Date | null {
+  // Bare dates are calendar days: parse at local midnight so they never shift a day.
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T00:00:00`) : new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export function date(v: string | null | undefined): string {
+  if (!v) return "—";
+  const d = parse(v);
+  return d ? dateFmt.format(d) : v;
+}
+
+export function dateTime(v: string | null | undefined): string {
+  if (!v) return "—";
+  const d = parse(v);
+  return d ? dateTimeFmt.format(d) : v;
+}
+
+export function ago(v: string | null | undefined, now: number = Date.now()): string {
+  if (!v) return "";
+  const d = parse(v);
+  if (!d) return "";
+  const s = Math.max(0, Math.round((now - d.getTime()) / 1000));
+  if (s < 60) return "just now";
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h`;
+  const days = Math.round(h / 24);
+  if (days < 30) return `${days}d`;
+  return date(v);
+}
+
+/** order_intake -> Order intake; o2c.create_sales_order -> Create sales order. */
+export function humanize(v: string | null | undefined): string {
+  if (!v) return "";
+  const last = v.includes(".") ? v.slice(v.lastIndexOf(".") + 1) : v;
+  const s = last.replace(/[_-]+/g, " ").trim();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+export function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join("");
+}
+
+export function ms(v: number): string {
+  if (v < 1) return "<1 ms";
+  if (v < 1000) return `${Math.round(v)} ms`;
+  return `${(v / 1000).toFixed(2)} s`;
+}
+
+/** Keys that hold rupee amounts in free-form evidence. */
+export function looksLikeMoneyKey(key: string): boolean {
+  return /(amount|exposure|limit|total|outstanding|value|balance|gross|taxable|collected)/i.test(key);
+}
+
+export const GST_STATES: Record<string, string> = {
+  "01": "Jammu and Kashmir",
+  "02": "Himachal Pradesh",
+  "03": "Punjab",
+  "04": "Chandigarh",
+  "05": "Uttarakhand",
+  "06": "Haryana",
+  "07": "Delhi",
+  "08": "Rajasthan",
+  "09": "Uttar Pradesh",
+  "10": "Bihar",
+  "18": "Assam",
+  "19": "West Bengal",
+  "20": "Jharkhand",
+  "21": "Odisha",
+  "22": "Chhattisgarh",
+  "23": "Madhya Pradesh",
+  "24": "Gujarat",
+  "27": "Maharashtra",
+  "29": "Karnataka",
+  "30": "Goa",
+  "32": "Kerala",
+  "33": "Tamil Nadu",
+  "36": "Telangana",
+  "37": "Andhra Pradesh",
+};
+
+export function stateName(code: string | null | undefined): string {
+  if (!code) return "—";
+  return GST_STATES[code] ? `${GST_STATES[code]} (${code})` : code;
+}

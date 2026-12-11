@@ -1,0 +1,16 @@
+# Custom fields per document type, stored in JSONB and validated with JSON Schema.
+fields:
+  customer:
+    type: object
+    additionalProperties: false
+    properties:
+      segment: {type: string, enum: [retail, distributor, institutional, export]}
+      region: {type: string, maxLength: 60}
+      salesperson: {type: string, maxLength: 120}
+  item:
+    type: object
+    additionalProperties: false
+    properties:
+      brand: {type: string, maxLength: 80}
+      pack_size: {type: string, maxLength: 40}
+      batch_tracked: {type: boolean}

@@ -1,0 +1,215 @@
+"""Industry packs and company configuration.
+
+Three layers: code defines behaviour, an industry pack (versioned YAML in ``packs/``)
+defines defaults, and each company overrides the pack in the database. The effective
+config is the pack deep-merged with the company overrides, validated by these models.
+"""
+
+from __future__ import annotations
+
+import copy
+import fnmatch
+import re
+from decimal import Decimal
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from ..config import get_settings
+from .expr import compile_expr
+
+Autonomy = Literal["L0", "L1", "L2", "L3", "L4"]
+LEVELS: tuple[str, ...] = ("L0", "L1", "L2", "L3", "L4")
+PACK_FILES = (
+    "pack.yaml",
+    "company.yaml",
+    "roles.yaml",
+    "approvals.yaml",
+    "agents.yaml",
+    "numbering.yaml",
+    "coa.yaml",
+    "fields.yaml",
+    "gst.yaml",
+)
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class PackInfo(_Strict):
+    name: str
+    version: str
+    description: str = ""
+    industry: str = ""
+
+
+class CompanyInfo(_Strict):
+    legal_name: str = "Unnamed company"
+    gstin: str | None = None
+    state_code: str = Field(default="27", pattern=r"^\d{2}$")
+    address: str = ""
+    currency: str = "INR"
+    fiscal_year_start_month: int = Field(default=4, ge=1, le=12)
+    email: str | None = None
+
+
+class GstConfig(_Strict):
+    rates: list[Decimal] = Field(default_factory=lambda: [Decimal(x) for x in ("0", "5", "18", "40")])
+    round_grand_total: bool = True
+    default_rate: Decimal = Decimal("18")
+
+
+class RoleDef(_Strict):
+    description: str = ""
+    permissions: list[str] = Field(default_factory=list)
+
+
+class ApprovalRule(_Strict):
+    id: str
+    command: str
+    when: str
+    require_roles: list[str]
+    count: int = Field(default=1, ge=1, le=5)
+    message: str = ""
+
+    @field_validator("when")
+    @classmethod
+    def _parses(cls, v: str) -> str:
+        compile_expr(v)
+        return v
+
+
+class AgentActionConfig(_Strict):
+    autonomy: Autonomy = "L1"
+    max_amount: Decimal | None = None
+    min_confidence: float = Field(default=0.8, ge=0, le=1)
+    daily_cap: int | None = Field(default=None, ge=0)
+
+
+class AgentConfig(_Strict):
+    enabled: bool = True
+    description: str = ""
+    permissions: list[str] = Field(default_factory=list)
+    actions: dict[str, AgentActionConfig] = Field(default_factory=dict)
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
+class PromotionBar(_Strict):
+    min_eval_score: float
+    min_real_cases: int = 0
+    max_override_rate: float = 1.0
+
+
+class Promotion(_Strict):
+    L2: PromotionBar = PromotionBar(min_eval_score=0.8)
+    L3: PromotionBar = PromotionBar(min_eval_score=0.95, min_real_cases=20, max_override_rate=0.1)
+    L4: PromotionBar = PromotionBar(min_eval_score=0.98, min_real_cases=50, max_override_rate=0.05)
+
+
+class AccountDef(_Strict):
+    code: str
+    name: str
+    type: Literal["asset", "liability", "equity", "income", "expense"]
+    parent: str | None = None
+
+
+class CoaConfig(_Strict):
+    accounts: list[AccountDef]
+    mapping: dict[str, str]
+
+    @model_validator(mode="after")
+    def _mapping_known(self) -> CoaConfig:
+        codes = {a.code for a in self.accounts}
+        missing = {k: v for k, v in self.mapping.items() if v not in codes}
+        if missing:
+            raise ValueError(f"coa mapping points to unknown accounts: {missing}")
+        return self
+
+
+class CompanyConfig(_Strict):
+    pack: PackInfo
+    company: CompanyInfo = CompanyInfo()
+    gst: GstConfig = GstConfig()
+    roles: dict[str, RoleDef]
+    approvals: list[ApprovalRule] = Field(default_factory=list)
+    agents: dict[str, AgentConfig] = Field(default_factory=dict)
+    promotion: Promotion = Promotion()
+    numbering: dict[str, str]
+    coa: CoaConfig
+    fields: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+    @field_validator("numbering")
+    @classmethod
+    def _patterns(cls, v: dict[str, str]) -> dict[str, str]:
+        for key, pat in v.items():
+            if "{seq" not in pat:
+                raise ValueError(f"numbering pattern for {key} needs a {{seq}} placeholder")
+        return v
+
+    def role_permissions(self, roles: list[str]) -> list[str]:
+        perms: list[str] = []
+        for r in roles:
+            if r in self.roles:
+                perms.extend(self.roles[r].permissions)
+        return perms
+
+    def rules_for(self, command: str) -> list[ApprovalRule]:
+        return [r for r in self.approvals if fnmatch.fnmatchcase(command, r.command)]
+
+    def account(self, key: str) -> str:
+        return self.coa.mapping[key]
+
+
+def deep_merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+    """Merge ``over`` into a copy of ``base``. Dicts merge, everything else replaces."""
+    out = copy.deepcopy(base)
+    for k, v in over.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = deep_merge(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+_PACK_NAME = re.compile(r"^[a-z][a-z0-9_-]{1,62}$")
+
+
+def pack_dir(name: str, root: Path | None = None) -> Path:
+    if not _PACK_NAME.match(name):
+        raise ValueError(f"invalid pack name {name!r}")
+    d = (root or get_settings().packs_dir) / name
+    if not d.is_dir():
+        raise FileNotFoundError(f"industry pack {name!r} not found in {d.parent}")
+    return d
+
+
+@lru_cache(maxsize=32)
+def load_pack_raw(name: str, root: str | None = None) -> dict[str, Any]:
+    d = pack_dir(name, Path(root) if root else None)
+    raw: dict[str, Any] = {}
+    for fname in PACK_FILES:
+        f = d / fname
+        if f.exists():
+            data = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+            if not isinstance(data, dict):
+                raise ValueError(f"{f} must hold a mapping")
+            raw = deep_merge(raw, data)
+    return raw
+
+
+def list_packs(root: Path | None = None) -> list[PackInfo]:
+    base = root or get_settings().packs_dir
+    out = []
+    for d in sorted(p for p in base.iterdir() if p.is_dir()):
+        info = d / "pack.yaml"
+        if info.exists():
+            out.append(PackInfo.model_validate((yaml.safe_load(info.read_text()) or {})["pack"]))
+    return out
+
+
+def effective_config(pack: str, overrides: dict[str, Any] | None = None) -> CompanyConfig:
+    return CompanyConfig.model_validate(deep_merge(load_pack_raw(pack), overrides or {}))

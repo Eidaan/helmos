@@ -1,0 +1,10 @@
+agent: ask
+suite: ask_v1
+cases:
+  - {id: overdue, question: "What is overdue right now?", expect: {intent: ageing}}
+  - {id: receivables, question: "how much is outstanding in receivables", expect: {intent: ageing}}
+  - {id: sales_month, question: "Sales this month?", expect: {intent: sales}}
+  - {id: sales_last_month, question: "What did we invoice last month", expect: {intent: sales}}
+  - {id: named_customer, question: "How much does Deccan Stores owe us?", expect: {intent: customer}}
+  - {id: alias_customer, question: "konkan balance", expect: {intent: customer}}
+  - {id: unknown, question: "what's the weather", expect: {intent: help}}

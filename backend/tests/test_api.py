@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from helmos.api.app import create_app
+
+from .conftest import PASSWORD
+
+
+@pytest.fixture
+def api(company, stock):
+    company.session.commit()
+    client = TestClient(create_app())
+    slug_email = {}
+    for role in ("admin", "sales_exec", "sales_manager", "viewer", "accountant", "finance_head"):
+        from helmos.kernel.models import User
+
+        slug_email[role] = company.session.get(User, company.users[role]).email
+
+    def login(role: str) -> dict[str, str]:
+        r = client.post("/api/auth/login", json={"email": slug_email[role], "password": PASSWORD})
+        assert r.status_code == 200, r.text
+        return {"Authorization": f"Bearer {r.json()['token']}"}
+
+    client.login = login  # type: ignore[attr-defined]
+    return client
+
+
+def test_login_and_me(api):
+    h = api.login("sales_exec")
+    me = api.get("/api/auth/me", headers=h).json()
+    assert me["roles"] == ["sales_exec"] and me["company"]["name"] == "Test Traders"
+    assert api.post("/api/auth/login", json={"email": "nobody@x.test", "password": "nope"}).status_code == 401
+    assert api.get("/api/auth/me").status_code == 401
+
+
+def test_command_flow_and_money_as_strings(api, stock):
+    h = api.login("sales_exec")
+    r = api.post(
+        "/api/commands/o2c.create_sales_order",
+        headers=h,
+        json={"customer_id": stock["c1"], "lines": [{"sku": "TEA-500", "qty": "3"}]},
+    )
+    assert r.status_code == 200 and r.json()["status"] == "done"
+    so_id = r.json()["result"]["id"]
+    doc = api.get(f"/api/docs/sales_orders/{so_id}", headers=h).json()
+    assert doc["grand_total"] == "756.00" and doc["activity"][0]["command"] == "o2c.create_sales_order"
+    bad = api.post("/api/commands/o2c.create_sales_order", headers=h, json={"customer_id": stock["c1"], "lines": []})
+    assert bad.status_code == 422 and bad.json()["error"] == "invalid_input"
+    nope = api.post("/api/commands/o2c.record_payment", headers=h, json={"customer_id": stock["c1"], "amount": "1"})
+    assert nope.status_code == 403
+    assert api.get("/api/audit", headers=h).status_code == 403  # sales has no audit access
+
+
+def test_inbox_round_trip(api, stock):
+    h = api.login("sales_exec")
+    out = api.post(
+        "/api/agents/order_intake/run",
+        headers=api.login("sales_manager"),
+        json={
+            "type": "email",
+            "sender": "accounts@konkan.example",
+            "subject": "PO 9",
+            "text": "10 x TEA-500\n2 x MUG-01",
+        },
+    ).json()
+    assert [d["decision"] for d in out["decisions"]] == ["executed", "inbox"]
+    items = api.get("/api/inbox", headers=h).json()
+    assert items and items[0]["source"] == "order_intake" and items[0]["can_decide"] is True
+    item_id = out["decisions"][1]["inbox_item_id"]
+    detail = api.get(f"/api/inbox/{item_id}", headers=h).json()
+    assert "properties" in detail["schema"]
+    ok = api.post(f"/api/inbox/{item_id}/approve", headers=h, json={"note": "fine"})
+    assert ok.status_code == 200 and ok.json()["outcome"]["status"] == "done"
+    again = api.post(f"/api/inbox/{item_id}/approve", headers=h, json={})
+    assert again.status_code == 409
+    trace = api.get(f"/api/agent-runs/{out['run_id']}", headers=api.login("admin")).json()
+    assert [s["name"] for s in trace["steps"]][-1] == "finish" and trace["actions"][1]["outcome"] == "approved"
+
+
+def test_reports_today_agents_and_audit(api):
+    h = api.login("admin")
+    assert api.get("/api/today", headers=h).json()["inbox_open"] == 0
+    assert api.get("/api/reports/ageing", headers=h).status_code == 200
+    assert api.get("/api/reports/trial-balance", headers=h).json()["balanced"] is True
+    agents = {a["name"] for a in api.get("/api/agents", headers=h).json()}
+    assert {"order_intake", "collections", "credit_guard", "quote_drafter", "ask"} <= agents
+    detail = api.get("/api/agents/order_intake", headers=h).json()
+    assert detail["actions"]["o2c.submit_sales_order"]["next"]["allowed"] is False
+    assert api.get("/api/audit/verify", headers=h).json()["ok"] is True
+    blocked = api.patch(
+        "/api/config",
+        headers=h,
+        json={
+            "patch": {"agents": {"order_intake": {"actions": {"o2c.submit_sales_order": {"autonomy": "L4"}}}}},
+            "reason": "skip the bar",
+        },
+    )
+    assert blocked.status_code == 403
+    ask = api.post(
+        "/api/agents/ask/run", headers=api.login("viewer"), json={"type": "question", "text": "sales this month"}
+    )
+    assert ask.json()["answer"]["intent"] == "sales"

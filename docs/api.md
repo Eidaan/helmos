@@ -1,0 +1,57 @@
+# API
+
+The API is served under `/api`. Interactive docs are at `/docs` and the schema at
+`/openapi.json`. Money is always sent and returned as a decimal string, e.g. `"3415.00"`.
+
+## Authentication
+
+```http
+POST /api/auth/login
+{"email": "vikram@saffronlane.example", "password": "helmos-demo-2026"}
+```
+
+returns `{token, company, companies}`. Send `Authorization: Bearer <token>`. A user in
+several companies passes `company` (the slug) at login. Login is rate-limited per IP.
+
+## Writes: commands
+
+```http
+GET  /api/commands                 every command with its JSON schema
+POST /api/commands/{name}          run one, body = payload
+```
+
+The response is `{status: "done", result}` or `{status: "pending_approval",
+inbox_item_id, rules}`. Errors are `{error, message, details}` with 401, 403, 404, 409 or
+422.
+
+## Inbox
+
+```http
+GET  /api/inbox?status=open&mine=true
+GET  /api/inbox/{id}               includes evidence, payload and its schema, can_decide
+POST /api/inbox/{id}/approve       {note?, payload?}  (payload = edit and approve)
+POST /api/inbox/{id}/reject        {note?}
+```
+
+## Reads
+
+```http
+GET /api/customers, /api/customers/{id}, /api/items
+GET /api/docs/{quotes|sales_orders|invoices}, /api/docs/{kind}/{id}
+GET /api/payments, /api/deliveries, /api/outbox
+GET /api/reports/ageing, /api/reports/sales, /api/reports/trial-balance, /api/today
+GET /api/audit, /api/audit/verify, /api/config
+```
+
+## Agents
+
+```http
+GET  /api/agents, /api/agents/{name}
+POST /api/agents/{name}/run        {type, text?, sender?, subject?}
+GET  /api/agent-runs, /api/agent-runs/{id}
+GET  /api/agents/{name}/promotion?action=...&level=L3
+POST /api/agents/evals/run
+```
+
+Each read needs a `read:` permission (for example `read:o2c.customers`); viewers get the
+reads only.

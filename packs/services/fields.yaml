@@ -1,0 +1,12 @@
+fields:
+  customer:
+    type: object
+    additionalProperties: false
+    properties:
+      industry: {type: string, maxLength: 80}
+      account_manager: {type: string, maxLength: 120}
+  item:
+    type: object
+    additionalProperties: false
+    properties:
+      billing: {type: string, enum: [fixed, hourly, retainer]}

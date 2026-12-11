@@ -1,0 +1,7 @@
+# GST slabs as config, so a rate change is a pack release, not a code change.
+# Default slabs follow the September 2025 rationalisation (5 / 18 / 40) plus the
+# special 0, 0.25 and 3 percent rates used in trading.
+gst:
+  rates: ["0", "0.25", "3", "5", "18", "40"]
+  default_rate: "18"
+  round_grand_total: true

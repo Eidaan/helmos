@@ -1,0 +1,16 @@
+approvals:
+  - id: large_engagement
+    command: o2c.submit_sales_order
+    when: grand_total > 1000000
+    require_roles: [finance_head]
+    message: Engagements above Rs 10,00,000 need a finance head.
+  - id: credit_limit_exceeded
+    command: o2c.submit_sales_order
+    when: credit_exceeded
+    require_roles: [finance_head]
+    message: This engagement takes the client over the credit limit.
+  - id: cancel_invoice
+    command: o2c.cancel_invoice
+    when: "true"
+    require_roles: [finance_head]
+    message: Cancelling a posted invoice needs a finance head.

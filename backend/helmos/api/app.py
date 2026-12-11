@@ -1,0 +1,62 @@
+"""FastAPI application factory."""
+
+from __future__ import annotations
+
+import logging
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+
+from .. import (
+    __version__,
+    models_all,  # noqa: F401  (register every table)
+)
+from ..agents import AGENTS  # noqa: F401  (register agents and their commands)
+from ..config import get_settings
+from ..kernel.errors import HelmosError
+from ..modules import o2c  # noqa: F401  (register commands)
+from .deps import HelmosJSON
+from .routes import router
+
+log = logging.getLogger("helmos.api")
+
+
+def create_app() -> FastAPI:
+    s = get_settings()
+    s.assert_safe_for_production()
+    app = FastAPI(
+        title="Helmos",
+        version=__version__,
+        description="Governance-first, agent-native ERP. Every write is a typed command.",
+        default_response_class=HelmosJSON,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=s.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+    @app.exception_handler(HelmosError)
+    def _domain(_: Request, exc: HelmosError) -> HelmosJSON:
+        return HelmosJSON({"error": exc.code, "message": exc.message, "details": exc.details}, status_code=exc.status)
+
+    @app.exception_handler(RequestValidationError)
+    def _validation(_: Request, exc: RequestValidationError) -> HelmosJSON:
+        return HelmosJSON(
+            {"error": "invalid_input", "message": "the request is not valid", "details": {"errors": exc.errors()}},
+            status_code=422,
+        )
+
+    @app.exception_handler(Exception)
+    def _crash(_: Request, exc: Exception) -> HelmosJSON:
+        log.exception("unhandled error")
+        return HelmosJSON({"error": "internal", "message": "something went wrong on our side"}, status_code=500)
+
+    app.include_router(router, prefix="/api")
+    return app
+
+
+app = create_app()

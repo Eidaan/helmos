@@ -1,0 +1,60 @@
+# Helmos web
+
+The web front end for Helmos, the open-source (Apache-2.0) agent-native ERP.
+Next.js 15 (App Router), TypeScript strict, Tailwind CSS v4, lucide-react. Client-rendered;
+it talks to the FastAPI backend with a bearer token kept in `localStorage`.
+
+## Run it
+
+```bash
+cp .env.example .env.local   # optional; defaults to http://localhost:8000
+npm install
+npm run dev                  # http://localhost:3000
+```
+
+The backend must be running (default `http://localhost:8000`) and allow CORS from
+`http://localhost:3000`. Demo logins are listed on the sign-in page (password
+`helmos-demo-2026`).
+
+| Script              | What it does                    |
+| ------------------- | ------------------------------- |
+| `npm run dev`       | Dev server with hot reload      |
+| `npm run build`     | Production build                |
+| `npm run start`     | Serve the production build      |
+| `npm run lint`      | ESLint (next/core-web-vitals)   |
+| `npm run typecheck` | `tsc --noEmit`                  |
+
+`NEXT_PUBLIC_API_URL` sets the backend base URL (without `/api`). It is read at build time.
+
+## Layout
+
+```
+app/
+  login/                 sign in, company picker
+  (app)/                 signed-in shell (sidebar, user menu, Cmd+K palette)
+    page.tsx             Agent Inbox (home)
+    today/               key numbers and receivables ageing
+    sales/               quotes, orders, invoices, payments, customers
+    sales/[kind]/[id]/   document and customer detail
+    agents/              agents, Trust page per agent, run traces
+    audit/               hash-chained audit trail and chain check
+components/              UI pieces: schema-driven payload form, evidence, sheets, palette
+lib/api.ts               typed API client, one function per endpoint
+lib/types.ts             API types derived from real responses
+```
+
+## Keyboard
+
+`Cmd/Ctrl+K` or `/` opens the palette (navigate, or ask the read-only `ask` agent).
+`g` then `i`/`t`/`s`/`a`/`u` jumps to Inbox, Today, Sales, Agents, Audit.
+In the inbox: `J`/`K` move, `A` approve, `E` edit, `R` reject, `D` dismiss a flag, `Esc` close.
+On Sales: `N` starts a new sales order.
+
+## Notes
+
+- Money arrives as decimal strings and is formatted with `en-IN` grouping (₹1,13,167.00).
+- Payload forms in the inbox are generated from the command's JSON schema (`schema` on the
+  inbox item). Edit and approve sends the edited payload; the diff is shown first.
+- Dismissing a flag uses the approve endpoint, which the backend treats as "dismissed"
+  (acknowledged) rather than "rejected", so it does not count against the agent.
+- No service worker; the manifest and SVG icons make it installable as a light PWA.

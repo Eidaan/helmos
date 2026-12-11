@@ -1,0 +1,53 @@
+# Local stack: Postgres with pgvector, the API and the web app.
+#   cp .env.example .env   # then change the secrets
+#   docker compose up --build
+#   docker compose exec api helmos seed-demo
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: helmos
+      HELMOS_DB_PASSWORD: ${HELMOS_DB_PASSWORD:-helmos}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d helmos"]
+      interval: 5s
+      retries: 20
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      HELMOS_DATABASE_URL: postgresql+psycopg://helmos:${HELMOS_DB_PASSWORD:-helmos}@db:5432/helmos
+      HELMOS_SECRET_KEY: ${HELMOS_SECRET_KEY:?set HELMOS_SECRET_KEY in .env}
+      HELMOS_ENV: ${HELMOS_ENV:-dev}
+      HELMOS_CORS_ORIGINS: ${HELMOS_CORS_ORIGINS:-["http://localhost:3000"]}
+      HELMOS_LLM_BASE_URL: ${HELMOS_LLM_BASE_URL:-}
+      HELMOS_LLM_API_KEY: ${HELMOS_LLM_API_KEY:-}
+      HELMOS_LLM_MODEL: ${HELMOS_LLM_MODEL:-gpt-4o-mini}
+      HELMOS_AGENTS_KILL_SWITCH: ${HELMOS_AGENTS_KILL_SWITCH:-false}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  web:
+    build:
+      context: web
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  pgdata:

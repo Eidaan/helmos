@@ -1,0 +1,29 @@
+# Industry packs
+
+A pack is a folder of YAML that gives a new company sensible defaults for its industry.
+Helmos ships two: `trading` (goods from stock on credit) and `services`.
+
+| File | Configures |
+| --- | --- |
+| `pack.yaml` | name, version, description |
+| `company.yaml` | company defaults: state, currency, fiscal year start |
+| `coa.yaml` | chart of accounts and the accounts each posting uses |
+| `gst.yaml` | allowed GST slabs and rounding |
+| `numbering.yaml` | document number patterns, e.g. `SO/{fy}/{seq:05d}` |
+| `roles.yaml` | roles and their permissions (globs such as `o2c.*`, `read:*`) |
+| `approvals.yaml` | the approval matrix (command, condition, required roles, message) |
+| `fields.yaml` | custom fields per document as JSON Schema (validated on every write) |
+| `agents.yaml` | each agent's permissions, autonomy per action, limits and settings |
+
+## Company overrides
+
+A company stores only its differences from the pack, as a versioned overrides document.
+The effective config is the pack deep-merged with the overrides and validated as a whole;
+an override that produces an invalid config is refused. Changes go through
+`kernel.update_settings` (`PATCH /api/config`), are versioned and audited. Agent autonomy
+cannot be changed there: it goes through `agents.set_autonomy` and the promotion bar.
+
+## Writing a pack
+
+Copy `packs/trading`, change what differs, and create a company with
+`helmos create-company --pack <name>`. Keep sample data synthetic.
