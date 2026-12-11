@@ -16,6 +16,7 @@ each proposal.
 | `reorder_planner` | stock against reorder levels and recent sales (scheduled) | a draft `inv.create_stock_entry` transfer when another warehouse can spare the stock, otherwise a flag with the quantity to order, days of cover and lead time |
 | `expiry_watcher` | batch expiry dates against recent sales (scheduled) | a flag when a batch will not sell before its date, and a draft write-off for stock already past it |
 | `gst_watch` | B2B invoices, the latest GSTR-2B and return dates (scheduled) | `gst.prepare_einvoice` (runs on its own, nothing is sent), `gst.generate_irn` (always waits for a person), `gst.resolve_2b_line` to confirm a probable 2B match; flags for missing e-invoice details, IRP windows closing or missed, credit at risk, 2B differences and returns due |
+| `setup` | a plain description of the company | `setup.apply` with the pack and overrides it implies, each choice with the quoted words behind it and the questions it could not answer (always waits for an administrator) |
 | `ask` | a question in plain words | nothing; answers about customers, ageing and sales (read-only) |
 
 ## A run
@@ -61,7 +62,25 @@ Set per agent and per action in the pack's `agents.yaml`, overridable per compan
 | L4 | Autonomous within limits: external effects (such as sending mail) run too. Destructive actions always need a person. |
 
 Limits apply at every level: `min_confidence`, `max_amount` and `daily_cap`. Company
-approval rules apply to agents exactly as they do to people.
+approval rules apply to agents exactly as they do to people. An administrator changes
+limits with `agents.set_limits`; only the fields sent change, `null` clears `max_amount`
+or `daily_cap`, and `min_confidence` stays between 0.5 and 1.
+
+## Shadow runs
+
+`POST /api/agents/{name}/shadow` (or `run_agent(..., shadow=True, levels={...})`) runs an
+agent as usual up to governance, then records what would have happened at today's levels
+or at the levels you pass: `would_run`, `would_wait`, `blocked` or `skipped` for each
+proposal and `would_flag` for each flag. Nothing executes and nothing reaches the Inbox.
+Use it to see what L3 or L4 would mean before asking for a promotion.
+
+## Trust
+
+`GET /api/trust` gives one row per agent: its highest level, runs and shadow runs this
+week, actions by decision, flags, approval and override rates, the eval trend and the
+model cost in rupees (tokens times `HELMOS_LLM_INR_PER_MILLION_TOKENS`, 60 by default).
+`GET /api/trust/{name}` adds the month, the last 20 decisions with their evidence and the
+last 10 flags.
 
 ## Earning a level
 

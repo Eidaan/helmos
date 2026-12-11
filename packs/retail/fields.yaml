@@ -1,0 +1,17 @@
+# Custom fields per document type, stored in JSONB and validated with JSON Schema.
+fields:
+  customer:
+    type: object
+    additionalProperties: false
+    properties:
+      segment: {type: string, enum: [walk_in, member, institutional]}
+      member_since: {type: string, maxLength: 10}
+  item:
+    type: object
+    additionalProperties: false
+    properties:
+      brand: {type: string, maxLength: 80}
+      size: {type: string, maxLength: 20}
+      colour: {type: string, maxLength: 30}
+      mrp: {type: number, minimum: 0}
+      batch_tracked: {type: boolean}

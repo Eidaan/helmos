@@ -47,3 +47,8 @@ agents:
       lookback_days: 45
       irp_warn_days: 5
       return_warn_days: 5
+  setup:
+    description: Reads a plain description of the company and drafts its setup (pack, GST, stock locations, approval limits) for an administrator to approve.
+    permissions: [setup.apply]
+    actions:
+      setup.apply: {autonomy: L2, daily_cap: 10, min_confidence: 0.5}

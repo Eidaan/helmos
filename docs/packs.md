@@ -1,7 +1,8 @@
 # Industry packs
 
 A pack is a folder of YAML that gives a new company sensible defaults for its industry.
-Helmos ships two: `trading` (goods from stock on credit) and `services`.
+Helmos ships three: `trading` (goods from stock on credit), `services` and `retail`
+(stores paid at the counter, members, brand and MRP on items, no order or quote agents).
 
 | File | Configures |
 | --- | --- |
@@ -22,6 +23,15 @@ The effective config is the pack deep-merged with the overrides and validated as
 an override that produces an invalid config is refused. Changes go through
 `kernel.update_settings` (`PATCH /api/config`), are versioned and audited. Agent autonomy
 cannot be changed there: it goes through `agents.set_autonomy` and the promotion bar.
+
+## Setting up from a description
+
+`POST /api/setup/preview`, the Setup screen and `helmos create-company --describe` read a
+few sentences about the company with rules, not a model, and return the pack and the
+overrides they imply. Each choice carries the words it came from and a confidence;
+anything ambiguous, such as a GSTIN that fails its check digit, becomes a question rather
+than a guess. E-invoicing is switched on above Rs 5 crore of turnover. Apply the plan with
+`setup.apply`, or send the text to the `setup` agent, which proposes it in the Inbox.
 
 ## Writing a pack
 

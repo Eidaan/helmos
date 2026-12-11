@@ -80,6 +80,8 @@ class RunState(TypedDict, total=False):
     stop: str
     llm: LLMClient | None
     seq: int
+    shadow: bool
+    levels: dict[str, str]
 
 
 def _step(state: RunState, name: str, data: dict[str, Any], started: float) -> None:
@@ -189,6 +191,17 @@ def _resolve(payload: Any, results: list[Decision]) -> Any:
     return payload
 
 
+def _refs(payload: Any) -> set[int]:
+    """Steps whose results this payload points to through ``$ref:N.key``."""
+    if isinstance(payload, dict):
+        return set().union(*(_refs(v) for v in payload.values())) if payload else set()
+    if isinstance(payload, list):
+        return set().union(*(_refs(v) for v in payload)) if payload else set()
+    if isinstance(payload, str) and (m := _REF.match(payload)):
+        return {int(m.group(1))}
+    return set()
+
+
 def _executed_today(ctx: Ctx, agent: str, command: str) -> int:
     start = datetime.combine(ctx.today, dtime.min, tzinfo=utcnow().tzinfo)
     return ctx.session.execute(
@@ -267,7 +280,67 @@ def _to_inbox(
     return item
 
 
+def _shadow_one(state: RunState, p: Proposal, decisions: list[Decision]) -> Decision:
+    """What governance would decide for one proposal, without running it or filing anything."""
+    ctx, agent, cfg, guard = state["ctx"], state["agent"], state["config"], state["guard"]
+    act = cfg.actions.get(p.command)
+    level = state.get("levels", {}).get(p.command) or (act.autonomy if act else "L0")
+
+    def d(decision: str, reason: str) -> Decision:
+        return Decision(p.command, decision, reason, level, p.confidence)
+
+    if act is None or level == "L0":
+        return d("skipped", "this action is not enabled for the agent")
+    actx = ctx.as_actor(agent_actor(agent, ctx.config))
+    if not actx.actor.can(p.command):
+        return d("blocked", "the agent has no permission for this command")
+    spec = commands.spec(p.command)
+    deps = sorted(i for i in _refs(p.payload) if i < len(decisions))
+    if deps:
+        if any(decisions[i].decision != "would_run" for i in deps):
+            return d("skipped", f"needs step {deps[0] + 1}, which would not run")
+        may, why = _may_run(level, spec)
+        return d("would_run" if may else "would_wait", f"{why} (after step {deps[0] + 1})")
+    try:
+        inp = commands.parse(p.command, p.payload)
+    except InvalidInput as exc:
+        return d("blocked", f"invalid proposal: {exc.message}")
+    verdict = guard.check(p.command, p.payload)
+    if verdict.decision in ("block", "deny"):
+        return d("blocked", verdict.reason)
+    if verdict.decision == "human":
+        return d("would_wait", verdict.reason)
+    may, why = _may_run(level, spec)
+    if may and act is not None:
+        amount = spec.amount(actx, inp) if spec.amount else None
+        limit = _limits(ctx, agent, p, act.model_copy(update={"autonomy": level}), amount)
+        if limit:
+            may, why = False, limit
+    if not may:
+        return d("would_wait", why)
+    unmet = commands.unmet_rules(actx, spec, inp, [])
+    if unmet:
+        return d("would_wait", "approval rule: " + ", ".join(u["id"] for u in unmet))
+    return d("would_run", why)
+
+
 def n_govern(state: RunState) -> RunState:
+    if state.get("shadow"):
+        t0 = time.perf_counter()
+        plan = state["plan"]
+        decisions: list[Decision] = []
+        for p in plan.proposals:
+            decisions.append(_shadow_one(state, p, decisions))
+        for f in plan.flags:
+            decisions.append(Decision("flag", "would_flag", f.title, "-", f.confidence))
+        state["decisions"] = decisions
+        _step(
+            state,
+            "govern",
+            {"shadow": True, "levels": state.get("levels", {}), "decisions": [asdict(d) for d in decisions]},
+            t0,
+        )
+        return state
     t0 = time.perf_counter()
     ctx, agent, plan = state["ctx"], state["agent"], state["plan"]
     cfg, guard = state["config"], state["guard"]
@@ -408,7 +481,7 @@ def n_govern(state: RunState) -> RunState:
 def n_finish(state: RunState) -> RunState:
     t0 = time.perf_counter()
     run, ctx = state["run"], state["ctx"]
-    run.status = "skipped" if state.get("stop") else "done"
+    run.status = "skipped" if state.get("stop") else ("shadow" if state.get("shadow") else "done")
     run.finished_at = utcnow()
     llm = state.get("llm")
     if llm:
@@ -424,6 +497,8 @@ def n_finish(state: RunState) -> RunState:
             "plan": plan.summary if plan else None,
             "answer": plan.answer if plan else None,
             "injection_risk": state["screen"].risk if "screen" in state else None,
+            "shadow": bool(state.get("shadow")),
+            "levels": state.get("levels") or None,
         }
     )
     _step(state, "finish", {"status": run.status}, t0)
@@ -472,14 +547,35 @@ class RunResult:
     summary: str = ""
 
 
-def run_agent(ctx: Ctx, agent: str, trigger: Trigger, *, llm: LLMClient | None = None) -> RunResult:
-    """Run one agent for one trigger inside the caller's transaction."""
+def run_agent(
+    ctx: Ctx,
+    agent: str,
+    trigger: Trigger,
+    *,
+    llm: LLMClient | None = None,
+    shadow: bool = False,
+    levels: dict[str, str] | None = None,
+) -> RunResult:
+    """Run one agent for one trigger inside the caller's transaction.
+
+    With ``shadow`` the agent plans as usual and governance says what it *would* do (at the
+    company's autonomy, or at ``levels`` per action), but nothing runs and nothing reaches the
+    Agent Inbox. Shadow decisions are kept in the run trace only, so they never count toward
+    promotion.
+    """
     if agent not in AGENTS:
         raise InvalidInput(f"unknown agent {agent}")
+    bad = {k: v for k, v in (levels or {}).items() if v not in LEVELS}
+    if bad:
+        raise InvalidInput(f"unknown autonomy level {bad}")
+    if levels and not shadow:
+        raise InvalidInput("levels can only be tried in a shadow run")
     if llm is None:
         llm = LLMClient.from_settings()
     try:
-        state: RunState = GRAPH.invoke({"ctx": ctx, "agent": agent, "trigger": trigger, "llm": llm})
+        state: RunState = GRAPH.invoke(
+            {"ctx": ctx, "agent": agent, "trigger": trigger, "llm": llm, "shadow": shadow, "levels": levels or {}}
+        )
     except Exception:
         log.exception("agent %s run failed", agent)
         raise

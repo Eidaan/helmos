@@ -1,0 +1,74 @@
+# Permissions are command names (globs allowed). "read:<area>" guards read endpoints.
+roles:
+  admin:
+    description: Company administrator. Can run every command and change settings.
+    permissions: ["*"]
+  finance_head:
+    description: Approves credit, large orders, journals, GST payments and stock write-offs; owns the books.
+    permissions: ["o2c.*", "gl.*", "gst.*", "inv.*", "kernel.approve", "agents.run", "read:*"]
+  sales_manager:
+    description: Runs the sales team and approves deep discounts.
+    permissions:
+      - o2c.create_customer
+      - o2c.update_customer
+      - o2c.create_item
+      - o2c.update_item
+      - o2c.*quote*
+      - o2c.*sales_order*
+      - o2c.*delivery*
+      - kernel.approve
+      - agents.run
+      - read:o2c.*
+      - read:reports.*
+      - read:agents.*
+      - read:inventory.*
+  sales_exec:
+    description: Creates customers, quotes, orders and deliveries.
+    permissions:
+      - o2c.create_customer
+      - o2c.update_customer
+      - o2c.create_quote
+      - o2c.send_quote
+      - o2c.accept_quote
+      - o2c.reject_quote
+      - o2c.create_sales_order
+      - o2c.submit_sales_order
+      - o2c.create_delivery
+      - o2c.submit_delivery
+      - read:o2c.*
+      - read:inventory.*
+  storekeeper:
+    description: Receives goods, ships deliveries, moves stock between warehouses and counts it.
+    permissions:
+      - inv.create_warehouse
+      - inv.update_warehouse
+      - inv.set_item_stock
+      - inv.create_stock_entry
+      - inv.submit_stock_entry
+      - inv.cancel_stock_entry
+      - o2c.create_delivery
+      - o2c.submit_delivery
+      - read:o2c.*
+      - read:inventory.*
+  accountant:
+    description: Raises invoices, records receipts, posts journals and prepares GST payments.
+    permissions:
+      - o2c.create_invoice
+      - o2c.submit_invoice
+      - o2c.cancel_invoice
+      - o2c.record_payment
+      - o2c.send_reminder
+      - gl.post_journal
+      - gl.reverse_journal
+      - gl.settle_gst
+      - gst.prepare_einvoice
+      - gst.generate_irn
+      - gst.cancel_einvoice
+      - gst.record_inward_invoice
+      - gst.import_gstr2b
+      - gst.resolve_2b_line
+      - gst.mark_return_filed
+      - read:*
+  viewer:
+    description: Read-only access.
+    permissions: ["read:*"]

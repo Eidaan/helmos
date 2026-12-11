@@ -16,12 +16,23 @@ from sqlalchemy import func, select
 from .. import agents as agents_pkg
 from ..agents import Trigger, promotion, run_agent
 from ..agents import evals as ev
+from ..agents import trust as trust_mod
 from ..db import global_session
 from ..kernel import audit, commands, inbox
 from ..kernel.base import utcnow
 from ..kernel.config import LEVELS, list_packs
 from ..kernel.errors import Forbidden, InvalidInput, NotFound, Unauthorized
-from ..kernel.models import AgentAction, AgentRun, AgentStep, AuditEvent, InboxItem, Membership, Tenant, User
+from ..kernel.models import (
+    AgentAction,
+    AgentEvalResult,
+    AgentRun,
+    AgentStep,
+    AuditEvent,
+    InboxItem,
+    Membership,
+    Tenant,
+    User,
+)
 from ..kernel.security import issue_token, verify_password
 from ..kernel.settings import update_overrides
 from ..modules.gl import queries as GQ
@@ -31,6 +42,8 @@ from ..modules.inv import service as stock
 from ..modules.ledger import service as gl
 from ..modules.o2c import queries as Q
 from ..modules.o2c.models import SalesInvoice, SalesOrder
+from ..modules.setup.commands import has_books
+from ..modules.setup.describe import plan_setup
 from .deps import RateLimiter, Req, client_ip, current
 
 router = APIRouter()
@@ -608,6 +621,64 @@ def promotion_check(
     return promotion.check(r.ctx, name, action, level)
 
 
+class ShadowIn(RunIn):
+    levels: dict[str, Literal["L0", "L1", "L2", "L3", "L4"]] = Field(default_factory=dict)
+
+
+@router.post("/agents/{name}/shadow", tags=["agents"])
+def shadow_run(name: str, body: ShadowIn, r: Req = Depends(current)) -> dict[str, Any]:
+    """Run an agent in shadow mode: it plans as usual and the answer says what governance would do (at the
+    current autonomy, or at ``levels``), but nothing runs and nothing reaches the Inbox."""
+    r.require("agents.run")
+    trig = Trigger(body.type, text=body.text, sender=body.sender, subject=body.subject)
+    res = run_agent(r.ctx, name, trig, shadow=True, levels=dict(body.levels))
+    return res.__dict__
+
+
+@router.get("/agents/{name}/evals", tags=["agents"])
+def agent_evals(name: str, r: Req = Depends(current)) -> dict[str, Any]:
+    """The golden cases this agent is scored on, and its latest failures."""
+    r.require("read:agents.list")
+    if name not in r.ctx.config.agents:
+        raise NotFound("unknown agent")
+    suites = []
+    for suite in ev.load_suites():
+        if suite.get("agent") != name:
+            continue
+        cases = []
+        for c in suite.get("cases", []):
+            trig = c.get("email") or {}
+            cases.append(
+                {
+                    "id": c["id"],
+                    "today": str(c["today"]) if c.get("today") else None,
+                    "input": c.get("question") or c.get("description") or trig.get("body"),
+                    "subject": trig.get("subject"),
+                    "sender": trig.get("from"),
+                    "setup_steps": [s_.get("command") for s_ in c.get("setup", [])],
+                    "expect": c.get("expect", {}),
+                }
+            )
+        suites.append({"suite": suite.get("suite", suite["_file"]), "file": suite["_file"], "cases": cases})
+    history = [
+        {
+            "suite": x.suite,
+            "score": float(x.score),
+            "cases": x.cases,
+            "passed": x.passed,
+            "run_at": x.run_at,
+            "failures": (x.details or {}).get("failures", []),
+        }
+        for x in r.ctx.session.execute(
+            select(AgentEvalResult)
+            .where(AgentEvalResult.agent == name)
+            .order_by(AgentEvalResult.run_at.desc())
+            .limit(10)
+        ).scalars()
+    ]
+    return {"agent": name, "suites": suites, "history": history}
+
+
 @router.post("/agents/evals/run", tags=["agents"])
 def run_evals(r: Req = Depends(current)) -> list[dict[str, Any]]:
     r.require("agents.run_evals")
@@ -691,6 +762,58 @@ def patch_config(body: ConfigPatch, r: Req = Depends(current)) -> dict[str, Any]
 
 
 _ = timedelta  # reserved for date-range helpers
+
+
+# ------------------------------------------------------------------ configuration
+
+
+@router.get("/trust", tags=["trust"])
+def trust(r: Req = Depends(current)) -> dict[str, Any]:
+    """Every agent's autonomy, this week's actions, approval and override rates, eval trend and cost."""
+    r.require("read:agents.list")
+    return trust_mod.overview(r.ctx)
+
+
+@router.get("/trust/{name}", tags=["trust"])
+def trust_agent(name: str, r: Req = Depends(current)) -> dict[str, Any]:
+    """One agent's record, with its last 20 decisions and the evidence behind each."""
+    r.require("read:agents.list")
+    return trust_mod.detail(r.ctx, name)
+
+
+class DescribeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=30, max_length=5000)
+
+
+def _at(cfg: dict[str, Any], dotted: str) -> Any:
+    cur: Any = cfg
+    for k in dotted.split("."):
+        if not isinstance(cur, dict) or k not in cur:
+            return None
+        cur = cur[k]
+    return cur
+
+
+@router.post("/setup/preview", tags=["settings"])
+def setup_preview(body: DescribeIn, r: Req = Depends(current)) -> dict[str, Any]:
+    """Read a description of the company and return the setup it implies, next to today's settings.
+    Nothing changes; apply the plan with the ``setup.apply`` command."""
+    r.require("read:settings.config")
+    plan = plan_setup(body.text, r.tenant.pack).to_dict()
+    now = r.ctx.config.model_dump(mode="json")
+    rules = {x["id"]: x for x in now.get("approvals", [])}
+    for c in plan["choices"]:
+        if c["key"] == "pack":
+            c["current"] = r.tenant.pack
+        elif c["key"].startswith("approvals."):
+            c["current"] = (rules.get(c["key"].split(".", 1)[1]) or {}).get("message")
+        else:
+            c["current"] = _at(now, c["key"])
+        c["changes"] = c["current"] != c["value"]
+    plan["pack_locked"] = has_books(r.ctx)
+    plan["packs"] = [p.model_dump() for p in list_packs()]
+    return plan
 
 
 # ------------------------------------------------------------------ GST

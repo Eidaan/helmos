@@ -18,7 +18,7 @@ from ..config import get_settings
 from ..db import global_session, session_factory
 from ..kernel.context import SYSTEM, Ctx
 from ..kernel.settings import load_config
-from ..modules import gl, gst, inv, o2c  # noqa: F401
+from ..modules import gl, gst, inv, o2c, setup  # noqa: F401
 
 app = typer.Typer(help="Helmos: governance-first, agent-native ERP.", no_args_is_help=True)
 BACKEND = Path(__file__).resolve().parents[2]
@@ -47,25 +47,47 @@ def migrate() -> None:
 
 @app.command("create-company")
 def create_company(
-    name: str = typer.Option(...),
     slug: str = typer.Option(...),
-    pack: str = typer.Option("trading"),
     admin_email: str = typer.Option(...),
     admin_name: str = typer.Option(...),
+    name: str | None = typer.Option(None, help="Legal name; read from --describe when left out."),
+    pack: str | None = typer.Option(None, help="Industry pack; read from --describe when left out, else trading."),
+    describe: str | None = typer.Option(
+        None, "--describe", help="A paragraph about the company. The Setup planner turns it into settings."
+    ),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Create without showing the plan first."),
     admin_password: str = typer.Option(..., prompt=True, hide_input=True, confirmation_prompt=True),
 ) -> None:
-    """Create a company and its first administrator."""
+    """Create a company and its first administrator, optionally set up from a description."""
+    from ..modules.setup.describe import plan_setup
     from ..provisioning import create_company as _create
 
+    overrides: dict[str, object] = {}
+    if describe:
+        plan = plan_setup(describe)
+        typer.echo(f"pack: {plan.pack}")
+        for c in plan.choices[1:]:
+            value = c.value if not isinstance(c.value, (list, dict)) else json.dumps(c.value)
+            typer.echo(f"  {c.label}: {value}  ({c.reason})")
+        for q in plan.questions:
+            typer.echo(f"  ? {q}")
+        if not yes and not typer.confirm("Create the company with these settings?", default=True):
+            raise typer.Exit(1)
+        pack = pack or plan.pack
+        overrides = plan.overrides
+        name = name or (plan.overrides.get("company") or {}).get("legal_name")  # type: ignore[union-attr]
+    if not name:
+        raise typer.BadParameter("give --name, or a --describe that names the company")
     with global_session() as s:
         p = _create(
             s,
             name=name,
             slug=slug,
-            pack=pack,
+            pack=pack or "trading",
             admin_email=admin_email,
             admin_name=admin_name,
             admin_password=admin_password,
+            overrides=overrides,
         )
     typer.echo(f"created {slug} ({p.tenant_id})")
 

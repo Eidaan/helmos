@@ -172,3 +172,50 @@ def test_gst_reads(api, company, stock):
     assert "by_quarter" in api.get("/api/gst/tds", headers=h).json()
     assert api.get("/api/gst/overview", headers=h).json()["einvoice"]["counts"] == {"ready": 1}
     assert api.get("/api/gst/overview", headers=api.login("sales_exec")).status_code == 403
+
+
+def test_configuration_reads(api, company, stock):
+    h = api.login("admin")
+    text = (
+        "Mansi runs three clothing stores in Bengaluru called Mansi Fashions LLP. Walk-in customers, "
+        "everything is paid upfront. Sales are around 2.4 crore a year."
+    )
+    plan = api.post("/api/setup/preview", headers=h, json={"text": text}).json()
+    assert plan["pack"] == "retail" and plan["pack_locked"] is True  # the stock fixture booked opening stock
+    pack = next(c for c in plan["choices"] if c["key"] == "pack")
+    assert pack["current"] == "trading" and pack["changes"] is True
+    assert {p["name"] for p in plan["packs"]} == {"trading", "retail", "services"}
+    assert api.post("/api/setup/preview", headers=h, json={"text": "too short"}).status_code == 422
+    assert api.post("/api/setup/preview", headers=api.login("sales_exec"), json={"text": text}).status_code == 403
+
+    shadow = api.post(
+        "/api/agents/order_intake/shadow",
+        headers=h,
+        json={
+            "type": "email",
+            "sender": "accounts@konkan.example",
+            "text": "please send 10 boxes Assam tea 500 g",
+            "levels": {"o2c.submit_sales_order": "L3"},
+        },
+    ).json()
+    assert shadow["status"] == "shadow" and {d["decision"] for d in shadow["decisions"]} <= {"would_run", "would_wait"}
+
+    t = api.get("/api/trust", headers=h).json()
+    assert {a["name"] for a in t["agents"]} >= {"order_intake", "setup", "gst_watch"}
+    assert api.get("/api/trust/order_intake", headers=h).json()["week"]["shadow_runs"] == 1
+    assert api.get("/api/trust/nobody", headers=h).status_code == 404
+
+    ev = api.get("/api/agents/setup/evals", headers=h).json()
+    assert ev["suites"][0]["suite"] == "setup_v1" and len(ev["suites"][0]["cases"]) >= 8
+    assert ev["suites"][0]["cases"][0]["input"].startswith("We are Eidaan Traders")
+
+    r = api.post(
+        "/api/commands/setup.set_custom_field",
+        headers=h,
+        json={"doc": "item", "key": "aisle", "type": "text", "max_length": 10, "reason": "store layout"},
+    )
+    assert r.status_code == 200 and r.json()["result"]["schema"] == {"type": "string", "maxLength": 10}
+    bad = api.patch(
+        "/api/config", headers=h, json={"patch": {"inventory": {"default_warehouse": "X"}}, "reason": "x y"}
+    )
+    assert bad.status_code == 422 and "invalid settings" in bad.json()["message"]

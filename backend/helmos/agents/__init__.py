@@ -9,6 +9,7 @@ from . import (  # noqa: F401  (registers)
     memory,
     order_intake,
     promotion,
+    setup_agent,
     stock_agents,
 )
 from .base import AGENTS, Trigger

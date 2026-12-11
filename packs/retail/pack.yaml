@@ -1,0 +1,8 @@
+pack:
+  name: retail
+  version: "0.1.0"
+  industry: Retail stores
+  description: >
+    Defaults for shops and store chains: counter sales to walk-in buyers, stock across
+    stores, batch and expiry tracking, few credit customers. E-invoicing starts off,
+    since most bills go to consumers. All sample data is synthetic.

@@ -69,8 +69,27 @@ GET  /api/agents, /api/agents/{name}
 POST /api/agents/{name}/run        {type, text?, sender?, subject?}
 GET  /api/agent-runs, /api/agent-runs/{id}
 GET  /api/agents/{name}/promotion?action=...&level=L3
+POST /api/agents/{name}/shadow     {type, text?, ..., levels: {command: L0..L4}}  (nothing runs)
+GET  /api/agents/{name}/evals      (its golden cases and the last 10 results)
 POST /api/agents/evals/run
+GET  /api/trust, /api/trust/{name}
 ```
+
+## Configuration
+
+```http
+POST /api/setup/preview            {text}   (the plan, next to today's settings; changes nothing)
+POST /api/commands/setup.apply     {pack, overrides, reason}   (destructive: an administrator)
+POST /api/commands/setup.set_approval_rule   {rule | remove, reason}
+POST /api/commands/setup.set_custom_field    {doc, key, type, ..., remove?, reason}
+POST /api/commands/agents.set_limits         {agent, action, max_amount?, min_confidence?, daily_cap?, reason}
+```
+
+`setup.apply` replaces the company's overrides (keeping company details) and seeds any new
+accounts and warehouses. The pack cannot change once the books have a journal or stock
+entry. Overrides may only touch company, GST, approvals, agents (enabled, settings,
+description), inventory, fields and numbering, so a description can never grant roles or
+autonomy.
 
 Each read needs a `read:` permission (for example `read:o2c.customers`); viewers get the
 reads only.

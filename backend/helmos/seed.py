@@ -808,6 +808,8 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
     run_agent(ops, "reorder_planner", Trigger("schedule"))
     run_agent(ops, "expiry_watcher", Trigger("schedule"))
     run_agent(ops, "gst_watch", Trigger("schedule"))
+    # A dry run at a higher level, so the Trust page shows what L4 would have done.
+    run_agent(ops, "collections", Trigger("schedule"), shadow=True, levels={"o2c.send_reminder": "L4"})
     ev.store(admin, ev.run_suites())
     s.flush()
     return Demo(str(p.tenant_id), emails, DEMO_PASSWORD)

@@ -637,6 +637,8 @@ export interface CompanyConfig {
   roles: Record<string, RoleConfig>;
   approvals: ApprovalRule[];
   agents: Record<string, unknown>;
+  /** Custom fields per document, as JSON schema objects. */
+  fields?: Partial<Record<CustomFieldDoc, CustomFieldsSchema>>;
   [key: string]: unknown;
 }
 
@@ -1230,4 +1232,241 @@ export interface GstOverview {
   last_period: string;
   gstr2b: { latest_period: string | null; counts: Partial<Record<Gstr2bStatus, number>>; at_risk_count: number; at_risk_itc: Money };
   tds: { fy_total: Money };
+}
+
+/* ------------------------------------------------------------------ configuration: setup */
+
+export interface PackInfo {
+  name: string;
+  version: string;
+  description: string;
+  industry: string;
+}
+
+/** One setting the planner read from the description. `value` and `current` can be any JSON value. */
+export interface SetupChoice {
+  key: string;
+  label: string;
+  value: unknown;
+  reason: string;
+  evidence: string | null;
+  confidence: number;
+  current: unknown;
+  changes: boolean;
+}
+
+export interface SetupPlan {
+  pack: string;
+  overrides: Record<string, unknown>;
+  choices: SetupChoice[];
+  /** What the planner could not decide from the description. */
+  questions: string[];
+  confidence: number;
+  /** The books already have entries, so the pack can no longer change. */
+  pack_locked: boolean;
+  packs: PackInfo[];
+}
+
+export interface AppliedSetup {
+  id: UUID;
+  status: "applied";
+  pack: string;
+  pack_before: string;
+  accounts_added: number;
+  warehouses_added: number;
+}
+
+export interface ApprovalRuleIn {
+  id: string;
+  command: string;
+  when: string;
+  require_roles: string[];
+  count?: number;
+  message?: string;
+}
+
+export interface ApprovalRuleChange {
+  id: string;
+  status: "added" | "changed" | "removed";
+  rules?: number;
+}
+
+export type CustomFieldDoc = "customer" | "item";
+export const CUSTOM_FIELD_DOCS: CustomFieldDoc[] = ["customer", "item"];
+export type CustomFieldType = "text" | "number" | "yes_no" | "choice" | "date";
+export const CUSTOM_FIELD_TYPES: CustomFieldType[] = ["text", "number", "yes_no", "choice", "date"];
+
+export interface CustomFieldsSchema {
+  type?: string;
+  additionalProperties?: boolean;
+  properties?: Record<string, JsonSchema>;
+  [key: string]: unknown;
+}
+
+export interface CustomFieldChange {
+  id: string;
+  status: "added" | "changed" | "removed";
+  schema?: JsonSchema;
+}
+
+/* ------------------------------------------------------------------ configuration: trust */
+
+export interface EvalPoint {
+  run_at: ISODateTime;
+  score: number;
+  cases: number;
+  passed: number;
+  suite: string;
+}
+
+export interface TrustWindow {
+  days: number;
+  runs: number;
+  shadow_runs: number;
+  actions: number;
+  by_decision: Record<string, number>;
+  flags: number;
+  reviewed: number;
+  approved: number;
+  edited: number;
+  rejected: number;
+  approval_rate: number | null;
+  llm_calls: number;
+  tokens: number;
+  cost_inr: number;
+}
+
+export interface TrustAgent {
+  name: string;
+  description: string;
+  enabled: boolean;
+  actions: Record<string, ActionConfig>;
+  highest_autonomy: Level;
+  week: TrustWindow;
+  all_time: { real_cases: number; reviewed: number; approval_rate: number | null; override_rate: number };
+  eval: EvalResult | null;
+  /** Oldest first. */
+  eval_trend: EvalPoint[];
+}
+
+export interface TrustOverview {
+  agents: TrustAgent[];
+  totals: { actions: number; executed: number; waited: number; blocked: number; flags: number; tokens: number; cost_inr: number };
+  kill_switch: boolean;
+  inr_per_million_tokens: number;
+}
+
+export interface TrustDecision {
+  id: UUID;
+  at: ISODateTime;
+  run_id: UUID;
+  command: string;
+  decision: string;
+  autonomy: Level | string;
+  confidence: Decimal | number;
+  reason: string;
+  outcome: string | null;
+  payload: Record<string, unknown>;
+  inbox: {
+    id: UUID;
+    title: string;
+    summary: string;
+    status: string;
+    evidence: Evidence;
+    decided_by: string | null;
+    decision_note: string | null;
+  } | null;
+}
+
+export interface TrustFlag {
+  id: UUID;
+  title: string;
+  summary: string;
+  status: string;
+  at: ISODateTime;
+  confidence: Decimal | number | null;
+  evidence: Evidence;
+}
+
+export interface TrustDetail extends TrustAgent {
+  month: TrustWindow;
+  decisions: TrustDecision[];
+  flags: TrustFlag[];
+}
+
+/* ------------------------------------------------------------------ agent studio */
+
+export interface SetLimitsIn {
+  agent: string;
+  action: string;
+  /** null removes the limit. */
+  max_amount?: string | null;
+  min_confidence?: number;
+  /** null removes the cap. */
+  daily_cap?: number | null;
+  reason: string;
+}
+
+export interface LimitsChange {
+  id: string;
+  status: "changed";
+  before: ActionConfig;
+  after: ActionConfig;
+}
+
+export interface ShadowRequest extends RunRequest {
+  levels: Record<string, Level>;
+}
+
+export type ShadowVerdict = "would_run" | "would_wait" | "blocked" | "skipped" | "would_flag";
+
+export interface ShadowDecision {
+  command: string;
+  decision: ShadowVerdict | string;
+  reason: string;
+  autonomy: Level | string;
+  confidence: number;
+  inbox_item_id: UUID | null;
+  result: Record<string, unknown> | null;
+}
+
+export interface ShadowResult {
+  run_id: UUID;
+  agent: string;
+  /** "shadow", or "skipped" when the run stopped before planning. */
+  status: string;
+  decisions: ShadowDecision[];
+  answer: unknown;
+  summary: string | null;
+}
+
+export interface EvalCase {
+  id: string;
+  today: ISODate | null;
+  input: string | null;
+  subject: string | null;
+  sender: string | null;
+  setup_steps: string[];
+  expect: Record<string, unknown>;
+}
+
+export interface EvalSuite {
+  suite: string;
+  file: string;
+  cases: EvalCase[];
+}
+
+export interface EvalHistoryRow {
+  suite: string;
+  score: number;
+  cases: number;
+  passed: number;
+  run_at: ISODateTime;
+  failures: { case: string; problem: string }[];
+}
+
+export interface AgentEvals {
+  agent: string;
+  suites: EvalSuite[];
+  history: EvalHistoryRow[];
 }

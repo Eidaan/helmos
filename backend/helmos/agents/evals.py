@@ -92,6 +92,8 @@ def _fixtures(ctx: Ctx, root: Path) -> dict[str, str]:
 
 
 def _trigger(case: dict[str, Any]) -> Trigger:
+    if "description" in case:
+        return Trigger("manual", text=case["description"], ref=case["id"])
     if "question" in case:
         return Trigger("question", text=case["question"])
     if "email" not in case:
@@ -148,6 +150,44 @@ def _judge_watch(plan: Any, exp: dict[str, Any]) -> str | None:
 WATCH_KEYS = {"flags_include", "no_flags_matching", "proposes", "proposals"}
 
 
+def _dig(d: Any, dotted: str) -> Any:
+    for k in dotted.split("."):
+        if isinstance(d, list):
+            d = next((x for x in d if isinstance(x, dict) and x.get("id") == k), None)
+        elif isinstance(d, dict):
+            d = d.get(k)
+        else:
+            return None
+    return d
+
+
+def _judge_setup(plan: Any, exp: dict[str, Any]) -> str | None:
+    """``setup:`` maps dotted paths in the plan to wanted values (``pack``, ``overrides.gst...``);
+    a list of dicts is addressed by ``id``, ``absent`` means the path must not be set."""
+    if [p.command for p in plan.proposals] != ["setup.apply"]:
+        return f"expected one setup.apply proposal, got {[p.command for p in plan.proposals]}"
+    # Score what the description implies (the agent's answer). The proposal itself may keep today's pack
+    # when the throwaway company already has books, which is the runtime's job, not the reading's.
+    answer = plan.answer or {}
+    payload = answer if "overrides" in answer else plan.proposals[0].payload
+    for path, want in exp["setup"].items():
+        got = _dig(payload, path)
+        if want == "absent":
+            if got is not None:
+                return f"{path} is {got!r}, expected it unset"
+        elif isinstance(want, list) and want and all(isinstance(x, str) for x in want) and isinstance(got, list):
+            codes = [x.get("code", x) if isinstance(x, dict) else x for x in got]
+            if codes != want:
+                return f"{path} is {codes}, expected {want}"
+        elif str(got) != str(want):
+            return f"{path} is {got!r}, expected {want!r}"
+    questions = " ".join((plan.answer or {}).get("questions", [])).lower()
+    for q in exp.get("questions_include", []):
+        if q.lower() not in questions:
+            return f"no question mentions {q!r}"
+    return None
+
+
 def _judge_plan(ctx: Ctx, agent: str, case: dict[str, Any], customers: dict[str, str]) -> str | None:
     exp = case["expect"]
     trig = _trigger(case)
@@ -167,6 +207,8 @@ def _judge_plan(ctx: Ctx, agent: str, case: dict[str, Any], customers: dict[str,
         run_id="eval",
     )
     plan = AGENTS[agent].plan(actx)
+    if "setup" in exp:
+        return _judge_setup(plan, exp)
     if WATCH_KEYS & set(exp):
         return _judge_watch(plan, exp)
     if "intent" in exp:

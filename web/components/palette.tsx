@@ -7,12 +7,14 @@ import {
   Bot,
   CornerDownLeft,
   FileText,
+  Gauge,
   Inbox,
   LayoutDashboard,
   ReceiptIndianRupee,
   ScrollText,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Users,
 } from "lucide-react";
@@ -50,6 +52,10 @@ const PAGES: Entry[] = [
   { id: "p-gst", group: "Pages", label: "GST summary", href: "/books?tab=gst", icon: <BookOpen className="size-4" />, keywords: "tax return gstr pay" },
   { id: "p-close", group: "Pages", label: "Close the books", href: "/books?tab=close", icon: <BookOpen className="size-4" />, keywords: "period lock month end" },
   { id: "p-agents", group: "Pages", label: "Agents", href: "/agents", icon: <Bot className="size-4" />, keywords: "trust autonomy" },
+  { id: "p-trust", group: "Pages", label: "Trust", href: "/trust", icon: <Gauge className="size-4" />, keywords: "agents autonomy approval override eval cost" },
+  { id: "p-setup", group: "Pages", label: "Setup", href: "/setup", icon: <SlidersHorizontal className="size-4" />, keywords: "settings configuration describe company pack" },
+  { id: "p-rules", group: "Pages", label: "Approval rules", href: "/setup/rules", icon: <SlidersHorizontal className="size-4" />, keywords: "settings approval matrix sign off" },
+  { id: "p-fields", group: "Pages", label: "Custom fields", href: "/setup/fields", icon: <SlidersHorizontal className="size-4" />, keywords: "settings customer item fields" },
   { id: "p-audit", group: "Pages", label: "Audit trail", href: "/audit", icon: <ShieldCheck className="size-4" />, keywords: "log verify" },
 ];
 

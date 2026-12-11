@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     llm_api_key: str | None = None
     llm_model: str = "gpt-4o-mini"
     llm_timeout_s: float = 30.0
+    # What a million tokens cost through that gateway, in rupees, for the Trust page.
+    llm_inr_per_million_tokens: float = 60.0
 
     # Global agent kill switch: when true no agent action executes anywhere.
     agents_kill_switch: bool = False

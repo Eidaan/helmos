@@ -1,6 +1,20 @@
 // Typed client for the Helmos API. One function per endpoint.
 import type {
   AccountLedger,
+  AgentEvals,
+  AppliedSetup,
+  ApprovalRuleChange,
+  ApprovalRuleIn,
+  CustomFieldChange,
+  CustomFieldDoc,
+  CustomFieldType,
+  LimitsChange,
+  SetLimitsIn,
+  SetupPlan,
+  ShadowRequest,
+  ShadowResult,
+  TrustDetail,
+  TrustOverview,
   AccountType,
   AgeingReport,
   AgentDetail,
@@ -466,3 +480,41 @@ export const resolve2bLine = (payload: { line_id: string; action: "link" | "acce
 
 export const markReturnFiled = (payload: { kind: GstReturnKind; period: string; filed_on: string; arn: string }) =>
   runCommand<{ id: UUID; number: string; status: string; days_late: number }>("gst.mark_return_filed", payload);
+
+/* ------------------------------------------------------------------ configuration */
+
+/** Read a description of the company and return the setup it implies. Nothing changes. */
+export const previewSetup = (text: string) => post<SetupPlan>("/setup/preview", { text });
+
+/** Apply a setup plan. Destructive, so it can wait in the inbox for an approval. */
+export const applySetup = (payload: { pack: string; overrides: Record<string, unknown>; reason: string }) =>
+  runCommand<AppliedSetup>("setup.apply", payload);
+
+/** Hand the description to the Setup agent, which proposes setup.apply into the Agent Inbox. */
+export const sendToSetupAgent = (text: string) => runAgent("setup", { type: "manual", text });
+
+export const setApprovalRule = (payload: { rule: ApprovalRuleIn; reason: string } | { remove: string; reason: string }) =>
+  runCommand<ApprovalRuleChange>("setup.set_approval_rule", payload);
+
+export const setCustomField = (payload: {
+  doc: CustomFieldDoc;
+  key: string;
+  type?: CustomFieldType;
+  choices?: string[];
+  max_length?: number;
+  remove?: boolean;
+  reason: string;
+}) => runCommand<CustomFieldChange>("setup.set_custom_field", payload);
+
+/* ------------------------------------------------------------------ trust and agent studio */
+
+export const getTrust = () => get<TrustOverview>("/trust");
+export const getTrustAgent = (name: string) => get<TrustDetail>(`/trust/${encodeURIComponent(name)}`);
+
+/** Only the fields present change; null clears max_amount or daily_cap. */
+export const setLimits = (payload: SetLimitsIn) => runCommand<LimitsChange>("agents.set_limits", { ...payload });
+
+/** Plan as usual and say what governance would do. Nothing runs and nothing reaches the inbox. */
+export const shadowRun = (name: string, body: ShadowRequest) => post<ShadowResult>(`/agents/${encodeURIComponent(name)}/shadow`, body);
+
+export const getAgentEvals = (name: string) => get<AgentEvals>(`/agents/${encodeURIComponent(name)}/evals`);

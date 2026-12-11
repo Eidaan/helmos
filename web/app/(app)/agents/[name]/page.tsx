@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { Check, Minus, X } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { EvalCases, LimitsEditor, ShadowPanel } from "@/components/agent-studio";
 import { EvalScore, RunsTable, decisionsLine } from "@/components/agents";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, EmptyState, ErrorState, InlineError, LEVEL_INFO, LevelBadge, LoadingRows, PageHeader, Section, Spinner, Stat } from "@/components/ui";
@@ -72,6 +73,10 @@ export default function AgentTrustPage() {
           Object.entries(a.actions).map(([cmd, act]) => <ActionTrust key={cmd} agent={a} command={cmd} action={act} spec={specs.get(cmd)} onChanged={agent.reload} />)
         )}
 
+        <ShadowPanel agent={a} />
+
+        <EvalCases name={a.name} />
+
         <Section title="Recent runs">
           <Card>
             {runs.loading && !runs.data ? (
@@ -91,6 +96,9 @@ export default function AgentTrustPage() {
 }
 
 function ActionTrust({ agent, command, action, spec, onChanged }: { agent: AgentDetail; command: string; action: AgentAction; spec?: CommandSpec; onChanged: () => void }) {
+  const { can } = useSession();
+  const canLimits = can("agents.set_limits");
+  const [editingLimits, setEditingLimits] = useState(false);
   const current = action.autonomy;
   const next = action.next;
   const bar = next ? agent.promotion[next.target] : undefined;
@@ -137,7 +145,14 @@ function ActionTrust({ agent, command, action, spec, onChanged }: { agent: Agent
 
       <div className="grid gap-6 p-4 lg:grid-cols-3">
         <div>
-          <h4 className="mb-2 text-[12px] font-medium text-fg-muted">Limits</h4>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h4 className="text-[12px] font-medium text-fg-muted">Limits</h4>
+            {canLimits && !editingLimits ? (
+              <button onClick={() => setEditingLimits(true)} className="text-[12px] text-fg-muted underline decoration-line-strong underline-offset-2 hover:text-fg hover:decoration-accent">
+                Edit limits
+              </button>
+            ) : null}
+          </div>
           <dl className="space-y-1 text-[13px]">
             <Row k="Max amount" v={action.max_amount ? money(action.max_amount) : "No limit"} />
             <Row k="Min confidence" v={pct(action.min_confidence)} />
@@ -160,6 +175,8 @@ function ActionTrust({ agent, command, action, spec, onChanged }: { agent: Agent
           {next ? <PromotionBars check={next} bar={bar} /> : <div className="text-[13px] text-fg-muted">Already at the top level.</div>}
         </div>
       </div>
+
+      {editingLimits ? <LimitsEditor agent={agent.name} command={command} action={action} onClose={() => setEditingLimits(false)} onChanged={onChanged} /> : null}
 
       <ChangeLevel agent={agent} command={command} current={current} onChanged={onChanged} />
     </Card>

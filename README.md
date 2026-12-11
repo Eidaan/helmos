@@ -29,6 +29,13 @@ Modules so far, built for Indian businesses:
   side), return due dates, and TDS deducted by customers on receipts. A `gst_watch` agent
   prepares e-invoices, sends reporting to the IRP to a person, and flags missing details,
   closing IRP windows, input credit at risk and returns due. Built from public GST rules.
+- **Configuration**: describe the company in a few sentences and Helmos proposes its setup
+  (pack, GSTIN and state, e-invoicing by turnover, fiscal year, warehouses, valuation,
+  expiry tracking, which agents run, the approval matrix), each choice with the words it
+  came from and the questions it could not answer. Three packs: trading, services and
+  retail. Approval rules, custom fields and agent limits are edited as audited commands.
+  Shadow runs show what an agent would do at a higher level without doing it, and the
+  Trust page shows each agent's actions, approval and override rates, eval trend and cost.
 
 > Status: early but working. The API, agents, web app, demo company, tests and eval gate all
 > run locally. Not yet used in production.
@@ -127,6 +134,8 @@ All use the password `helmos-demo-2026`.
 ```text
 helmos migrate                          apply database migrations
 helmos create-company --name ... --slug ... --admin-email ... --admin-name ...
+helmos create-company --describe "Eidaan Traders Pvt Ltd distributes ..." --slug ... --admin-email ... --admin-name ...
+                                        read the description, show the plan, confirm, create
 helmos seed-demo                        create the synthetic demo company
 helmos eval [--agent NAME] [--gate 0.8] run agent eval suites; exit 1 below the gate
 helmos run-agent SLUG AGENT [--text ...] run one agent, e.g. from cron

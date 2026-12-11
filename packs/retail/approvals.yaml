@@ -1,0 +1,89 @@
+# Approval matrix. A rule applies when its command matches and "when" is true.
+# Approvers must hold one of require_roles and can never be the person (or agent)
+# who asked for the action.
+approvals:
+  - id: large_sales_order
+    command: o2c.submit_sales_order
+    when: grand_total > 200000
+    require_roles: [finance_head]
+    message: Orders above Rs 2,00,000 need a finance head.
+  - id: credit_limit_exceeded
+    command: o2c.submit_sales_order
+    when: credit_exceeded
+    require_roles: [finance_head]
+    message: This order takes the customer over the credit limit.
+  - id: customer_on_hold
+    command: o2c.submit_sales_order
+    when: on_credit_hold
+    require_roles: [finance_head]
+    message: The customer is on credit hold.
+  - id: deep_discount
+    command: o2c.send_quote
+    when: max_discount_pct > 5
+    require_roles: [sales_manager, finance_head]
+    message: Discounts above 5 percent need a sales manager.
+  - id: raise_credit_limit
+    command: o2c.set_credit_limit
+    when: new_limit > 1000000
+    require_roles: [finance_head]
+    message: Credit limits above Rs 10,00,000 need a finance head.
+  - id: cancel_invoice
+    command: o2c.cancel_invoice
+    when: "true"
+    require_roles: [finance_head]
+    message: Cancelling a posted invoice needs a finance head.
+  - id: large_manual_journal
+    command: gl.post_journal
+    when: total > 100000
+    require_roles: [finance_head]
+    message: Manual journals above Rs 1,00,000 need a finance head.
+  - id: manual_journal_touches_gst
+    command: gl.post_journal
+    when: touches_gst
+    require_roles: [finance_head]
+    message: Manual entries to GST accounts need a finance head.
+  - id: reverse_journal
+    command: gl.reverse_journal
+    when: "true"
+    require_roles: [finance_head]
+    message: Reversing a posted journal needs a finance head.
+  - id: settle_gst
+    command: gl.settle_gst
+    when: "true"
+    require_roles: [finance_head]
+    message: Paying GST from the bank needs a finance head.
+  - id: reopen_period
+    command: gl.lock_period
+    when: reopens
+    require_roles: [admin]
+    message: Reopening closed books needs an administrator.
+  - id: opening_stock
+    command: inv.submit_stock_entry
+    when: kind == 'receipt' and purpose == 'opening'
+    require_roles: [finance_head]
+    message: Opening stock sets balances in the books and needs a finance head.
+  - id: large_goods_receipt
+    command: inv.submit_stock_entry
+    when: kind == 'receipt' and value > 500000
+    require_roles: [finance_head]
+    message: Goods received worth more than Rs 5,00,000 need a finance head.
+  - id: stock_write_off
+    command: inv.submit_stock_entry
+    when: kind == 'adjustment' and write_off_value > 5000
+    require_roles: [finance_head]
+    message: Writing off stock worth more than Rs 5,000 needs a finance head.
+  - id: cancel_stock_entry
+    command: inv.cancel_stock_entry
+    when: was_submitted
+    require_roles: [finance_head]
+    message: Reversing a submitted stock entry needs a finance head.
+  - id: cancel_irn
+    command: gst.cancel_einvoice
+    when: "true"
+    require_roles: [finance_head]
+    message: Cancelling a reported e-invoice needs a finance head.
+  - id: accept_2b_difference
+    command: gst.resolve_2b_line
+    when: action == 'accept_difference' and difference > 1000
+    require_roles: [finance_head]
+    message: Claiming credit despite a GSTR-2B difference above Rs 1,000 needs a finance head.

@@ -7,6 +7,7 @@ put under an approval rule, and lands in the audit trail like everything else.
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -134,3 +135,41 @@ def set_enabled(ctx: Ctx, inp: SetEnabled) -> dict[str, Any]:
         raise InvalidInput(f"unknown agent {inp.agent}")
     ctx.config = update_overrides(ctx, {"agents": {inp.agent: {"enabled": inp.enabled}}}, inp.reason)
     return {"id": inp.agent, "status": "enabled" if inp.enabled else "paused"}
+
+
+class SetLimits(BaseModel):
+    """Only the fields you send change. Send max_amount or daily_cap as null to remove that limit."""
+
+    model_config = ConfigDict(extra="forbid")
+    agent: str = Field(min_length=1, max_length=63)
+    action: str = Field(min_length=3, max_length=120)
+    max_amount: Decimal | None = Field(default=None, ge=0)
+    min_confidence: float | None = Field(default=None, ge=0.5, le=1)
+    daily_cap: int | None = Field(default=None, ge=0, le=10000)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+@command(
+    "agents.set_limits",
+    stage="commit",
+    doc_type="agent",
+    title=lambda ctx, i: f"Change {i.agent} limits on {i.action}",
+)
+def set_limits(ctx: Ctx, inp: SetLimits) -> dict[str, Any]:
+    """Change an agent action's limits: the largest amount it may handle alone, the confidence it needs and how
+    many it may run in a day. Anything outside the limits waits in the Agent Inbox."""
+    cfg = ctx.config.agents.get(inp.agent)
+    if cfg is None:
+        raise InvalidInput(f"unknown agent {inp.agent}")
+    if inp.action not in cfg.actions:
+        raise InvalidInput(f"{inp.agent} has no action {inp.action}")
+    sent = inp.model_fields_set - {"agent", "action", "reason"}
+    if not sent:
+        raise InvalidInput("send at least one of max_amount, min_confidence or daily_cap")
+    if "min_confidence" in sent and inp.min_confidence is None:
+        raise InvalidInput("min_confidence cannot be removed, only changed")
+    before = cfg.actions[inp.action].model_dump(mode="json")
+    patch = {k: getattr(inp, k) for k in sent}
+    ctx.config = update_overrides(ctx, {"agents": {inp.agent: {"actions": {inp.action: patch}}}}, inp.reason)
+    after = ctx.config.agents[inp.agent].actions[inp.action].model_dump(mode="json")
+    return {"id": inp.agent, "status": "changed", "before": before, "after": after}
