@@ -7,15 +7,16 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .db import _apply_scope
 from .kernel import audit
 from .kernel.config import deep_merge, effective_config
 from .kernel.context import SYSTEM, Ctx
 from .kernel.errors import InvalidInput, InvalidState
 from .kernel.models import CompanySettings, Membership, Tenant, User
-from .kernel.security import hash_password
+from .kernel.security import check_password_strength, hash_password
 from .modules.inv.service import seed_warehouses
 from .modules.ledger.service import seed_accounts
 
@@ -31,15 +32,14 @@ class Provisioned:
 def scope(session: Session, tenant_id: uuid.UUID) -> None:
     """Scope the current transaction (and later ones) of ``session`` to a tenant."""
     session.info["tenant_id"] = tenant_id
-    session.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": str(tenant_id)})
+    _apply_scope(session)
 
 
 def ensure_user(session: Session, email: str, full_name: str, password: str) -> User:
     email = email.strip().lower()
     user = session.execute(select(User).where(User.email == email)).scalar_one_or_none()
     if user is None:
-        if len(password) < 10:
-            raise InvalidInput("passwords need at least 10 characters")
+        check_password_strength(password)
         user = User(email=email, full_name=full_name, password_hash=hash_password(password))
         session.add(user)
         session.flush()

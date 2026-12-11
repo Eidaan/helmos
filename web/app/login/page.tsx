@@ -1,171 +1,190 @@
 "use client";
 
 import { ArrowRight, Building2, Check } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
-import { Logo } from "@/components/logo";
+import { AuthCard, AuthFoot, AuthFrame, Divider, GoogleButton } from "@/components/auth-frame";
 import { Button, Field, InlineError } from "@/components/ui";
-import { ApiError, getToken, login, setToken } from "@/lib/api";
-import { saveCompanies } from "@/lib/session";
+import { ApiError, getToken, login } from "@/lib/api";
+import { finishLogin, goToGoogle, nextFromLocation, signInToDemo, useProviders } from "@/lib/auth";
 import type { CompanyRef, LoginResponse } from "@/lib/types";
 
-const DEMO = [
-  { email: "vikram@saffronlane.example", role: "finance_head" },
-  { email: "neha@saffronlane.example", role: "sales_manager" },
-  { email: "arjun@saffronlane.example", role: "sales_exec" },
-  { email: "farah@saffronlane.example", role: "accountant" },
-  { email: "asha@saffronlane.example", role: "admin" },
-  { email: "dev@saffronlane.example", role: "viewer" },
-];
-const DEMO_PASSWORD = "helmos-demo-2026";
-
-function nextPath(): string {
-  const n = new URLSearchParams(window.location.search).get("next");
-  return n && n.startsWith("/") && !n.startsWith("//") ? n : "/";
-}
+const QUERY_ERRORS: Record<string, string> = {
+  no_account: "No Helmos account uses that Google address",
+  google: "Google sign-in didn't finish, try again",
+};
 
 export default function LoginPage() {
   const router = useRouter();
+  const { providers } = useProviders();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"password" | "demo" | "google" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<LoginResponse | null>(null);
 
   useEffect(() => {
-    if (getToken()) router.replace("/");
+    if (getToken()) {
+      router.replace(nextFromLocation());
+      return;
+    }
+    const code = new URLSearchParams(window.location.search).get("error");
+    if (code) setError(QUERY_ERRORS[code] ?? "Sign-in didn't finish, try again");
   }, [router]);
 
   function finish(res: LoginResponse) {
-    setToken(res.token);
-    saveCompanies(res.companies);
-    router.replace(nextPath());
+    finishLogin(res);
+    router.replace(nextFromLocation());
   }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    setBusy(true);
+    setBusy("password");
     setError(null);
     try {
       const res = await login(email.trim(), password);
       if (res.companies.length > 1) setPending(res);
       else finish(res);
     } catch (err) {
-      setError(err instanceof ApiError ? (err.status === 401 ? "Wrong email or password." : err.friendly) : String(err));
+      setError(err instanceof ApiError ? (err.status === 401 ? "Wrong email or password" : err.friendly) : String(err));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
   async function pick(c: CompanyRef) {
     if (!pending) return;
     if (c.slug === pending.company.slug) return finish(pending);
-    setBusy(true);
+    setBusy("password");
     setError(null);
     try {
       finish(await login(email.trim(), password, c.slug));
     } catch (err) {
       setError(err instanceof ApiError ? err.friendly : String(err));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
-  return (
-    <main className="flex min-h-dvh items-center justify-center bg-bg-subtle px-4 py-10">
-      <div className="grid w-full max-w-[860px] gap-6 md:grid-cols-[1fr_300px]">
-        <div className="rounded-xl border border-line bg-bg p-7 md:p-9">
-          <Logo className="mb-8" />
-          {!pending ? (
-            <form onSubmit={submit} className="space-y-4" noValidate>
-              <div>
-                <h1 className="text-[18px] font-medium">Sign in</h1>
-                <p className="mt-1 text-[13px] text-fg-muted">Check what your agents propose, with the evidence beside it.</p>
-              </div>
-              <Field label="Email">
-                <input
-                  className="input"
-                  type="email"
-                  autoComplete="username"
-                  autoFocus
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </Field>
-              <Field label="Password">
-                <input
-                  className="input"
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-              </Field>
-              <InlineError>{error}</InlineError>
-              <Button type="submit" variant="primary" className="w-full" loading={busy} disabled={!email || !password}>
-                Continue <ArrowRight className="size-3.5" />
-              </Button>
-            </form>
-          ) : (
-            <div className="space-y-4">
-              <div>
-                <h1 className="text-[18px] font-medium">Choose a company</h1>
-                <p className="mt-1 text-[13px] text-fg-muted">You belong to more than one company.</p>
-              </div>
-              <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
-                {pending.companies.map((c) => (
-                  <li key={c.slug}>
-                    <button
-                      onClick={() => pick(c)}
-                      disabled={busy}
-                      className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-bg-hover disabled:opacity-60"
-                    >
-                      <Building2 className="size-4 text-fg-subtle" />
-                      <span className="flex-1">
-                        <span className="block text-[14px] font-medium">{c.name}</span>
-                        <span className="block text-[12px] text-fg-subtle">{(c.roles ?? []).join(", ") || c.slug}</span>
-                      </span>
-                      {c.slug === pending.company.slug ? <Check className="size-4 text-fg-subtle" /> : null}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <InlineError>{error}</InlineError>
-              <Button variant="ghost" size="sm" onClick={() => setPending(null)}>
-                Back
-              </Button>
-            </div>
-          )}
-        </div>
+  async function demo() {
+    setBusy("demo");
+    setError(null);
+    try {
+      await signInToDemo();
+      router.replace(nextFromLocation());
+    } catch (err) {
+      setError(err instanceof ApiError ? err.friendly : String(err));
+      setBusy(null);
+    }
+  }
 
-        <aside className="rounded-xl border border-dashed border-line-strong p-5 text-[13px]">
-          <div className="font-medium">Demo company</div>
-          <p className="mt-1 text-fg-muted">
-            Saffron Lane Traders, synthetic data. Password for every login is <code className="rounded bg-bg-muted px-1 py-0.5 font-mono text-[12px]">{DEMO_PASSWORD}</code>.
-          </p>
-          <ul className="mt-3 space-y-0.5">
-            {DEMO.map((d) => (
-              <li key={d.email}>
+  function google() {
+    setBusy("google");
+    goToGoogle("signin", nextFromLocation());
+  }
+
+  if (pending) {
+    return (
+      <AuthFrame>
+        <AuthCard title="Choose a company" lead="You belong to more than one company.">
+          <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+            {pending.companies.map((c) => (
+              <li key={c.slug}>
                 <button
-                  type="button"
-                  onClick={() => {
-                    setEmail(d.email);
-                    setPassword(DEMO_PASSWORD);
-                    setPending(null);
-                  }}
-                  className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left hover:bg-bg-hover"
+                  onClick={() => pick(c)}
+                  disabled={!!busy}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-bg-hover disabled:opacity-60"
                 >
-                  <span className="truncate">{d.email.split("@")[0]}</span>
-                  <span className="text-fg-subtle">{d.role.replace(/_/g, " ")}</span>
+                  <Building2 className="size-4 shrink-0 text-fg-subtle" strokeWidth={1.5} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14px] font-medium">{c.name}</span>
+                    <span className="block truncate text-[12px] text-fg-subtle">{(c.roles ?? []).join(", ").replace(/_/g, " ") || c.slug}</span>
+                  </span>
+                  {c.slug === pending.company.slug ? <Check className="size-4 text-fg-subtle" /> : null}
                 </button>
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-fg-subtle">Click a row to fill the form.</p>
-        </aside>
-      </div>
-    </main>
+          <div className="mt-4">
+            <InlineError>{error}</InlineError>
+          </div>
+          <Button variant="ghost" size="sm" className="mt-2 -ml-2.5" onClick={() => setPending(null)}>
+            Back
+          </Button>
+        </AuthCard>
+      </AuthFrame>
+    );
+  }
+
+  return (
+    <AuthFrame>
+      <AuthCard title="Sign in to Helmos" lead="See what your agents drafted, with the evidence beside it.">
+        {providers?.google ? (
+          <>
+            <GoogleButton onClick={google} disabled={!!busy} />
+            <Divider />
+          </>
+        ) : null}
+        <form onSubmit={submit} className="space-y-4" noValidate>
+          <Field label="Email">
+            <input
+              className="input h-10"
+              type="email"
+              autoComplete="username"
+              autoFocus
+              placeholder="mansi@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </Field>
+          <label className="block">
+            <span className="mb-1 flex items-baseline justify-between text-[13px] font-medium text-fg-muted">
+              Password
+              <Link href="/forgot-password" className="text-[12px] font-normal text-fg-subtle hover:text-fg">
+                Forgot password
+              </Link>
+            </span>
+            <input
+              className="input h-10"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </label>
+          <InlineError>{error}</InlineError>
+          <Button type="submit" variant="primary" className="h-10 w-full" loading={busy === "password"} disabled={!email || !password || (!!busy && busy !== "password")}>
+            Sign in <ArrowRight className="size-3.5" />
+          </Button>
+        </form>
+      </AuthCard>
+
+      <AuthFoot>
+        {providers?.demo ? (
+          <div className="rounded-xl border border-dashed border-line-strong px-4 py-3 text-left">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[13px] font-medium text-fg">Look around first</div>
+                <div className="text-[12px] text-fg-subtle">A made-up trading company with four months of orders and invoices</div>
+              </div>
+              <Button size="sm" onClick={demo} loading={busy === "demo"} disabled={!!busy && busy !== "demo"}>
+                Try the demo
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {providers?.signup ? (
+          <p className="pt-1">
+            New to Helmos?{" "}
+            <Link href="/signup" className="font-medium text-fg underline decoration-line-strong underline-offset-2 hover:decoration-accent">
+              Create an account
+            </Link>
+          </p>
+        ) : null}
+      </AuthFoot>
+    </AuthFrame>
   );
 }

@@ -16,6 +16,7 @@ from helmos.modules.inv import queries as IQ
 from helmos.modules.ledger import service as gl
 from helmos.modules.mfg import queries as MQ
 from helmos.modules.o2c import queries
+from helmos.modules.p2p.models import PurchaseBill, PurchaseOrder, Supplier
 from helmos.seed import seed_demo
 
 
@@ -70,6 +71,21 @@ def test_demo_seed_builds_a_believable_company() -> None:
         assert HQ.payroll_check(ctx)["ok"]
         assert any(i.title == "Pay Provident fund for November 2026" for i in flagged)
         assert any(i.title == "Decide Arjun Mehta's casual leave" for i in flagged)
+        # Purchasing: orders in every state, a price exception and a held payment waiting for the
+        # finance head, an MSME bill near its limit, a transporter's bill with TDS, and bill intake at work.
+        orders = {o.status for o in s.scalars(select(PurchaseOrder))}
+        assert {"draft", "open", "partly_received", "received", "closed"} <= orders
+        bills = list(s.scalars(select(PurchaseBill)))
+        assert any(b.status == "paid" for b in bills)
+        assert any(b.tds_section == "194C" and b.tds_amount > 0 for b in bills)
+        waiting = {i.source for i in pending if i.kind == "approval"}
+        assert {"bill_match_exception", "payment_after_bank_change", "bill_intake", "payables_watch"} <= waiting
+        assert any(i.title.startswith("Hold Nilgiri Packaging's payment") for i in flagged)
+        assert any("is an MSME" in i.title for i in flagged)
+        assert any(
+            x.bank_changed_at is not None and len(x.extra.get("bank_history", [])) == 2
+            for x in s.scalars(select(Supplier))
+        )
     finally:
         s.rollback()
         s.close()

@@ -25,6 +25,7 @@ from .kernel.commands import Approval
 from .kernel.context import Ctx
 from .kernel.identity import load_user_actor
 from .kernel.settings import load_config, update_overrides
+from .modules.gst.models import InwardInvoice
 from .modules.hr import service as hrs
 from .modules.inv import service as stock
 from .modules.inv.models import StockEntry, StockEntryLine
@@ -353,6 +354,7 @@ def _received(s: Session, start: date, end: date) -> tuple[Decimal, Decimal]:
             StockEntry.kind == "receipt",
             StockEntry.purpose == "purchase",
             StockEntry.status == "submitted",
+            StockEntry.supplier.in_(list(SUPPLIERS)),  # goods bought through purchasing post their own bills
             StockEntry.date >= start,
             StockEntry.date <= end,
         )
@@ -576,7 +578,12 @@ def _gst(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None:
     acct = _ctx(s, tenant_id, uid["farah"])
     receipts = s.execute(
         select(StockEntry)
-        .where(StockEntry.kind == "receipt", StockEntry.purpose == "purchase", StockEntry.status == "submitted")
+        .where(
+            StockEntry.kind == "receipt",
+            StockEntry.purpose == "purchase",
+            StockEntry.status == "submitted",
+            StockEntry.supplier.in_(list(SUPPLIERS)),  # purchasing adds its own bills to the register
+        )
         .order_by(StockEntry.date, StockEntry.created_at)
     ).scalars()
     seq: dict[str, int] = {}
@@ -657,6 +664,27 @@ def _gst(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None:
                 "items": [{"txval": float(taxable), **{k: float(v) for k, v in split.items()}, "cess": 0}],
             }
         )
+    # Bills booked through purchasing that month were filed by their suppliers as billed.
+    bought = {_gstin(d["state"], d["pan"]) for d in P2P_SUPPLIERS.values()}
+    for inv in s.execute(
+        select(InwardInvoice).where(
+            InwardInvoice.supplier_gstin.in_(bought),
+            InwardInvoice.date >= month.replace(day=1),
+            InwardInvoice.date <= month,
+        )
+    ).scalars():
+        tax = {"igst": float(inv.igst), "cgst": float(inv.cgst), "sgst": float(inv.sgst)}
+        by_gstin.setdefault(inv.supplier_gstin, []).append(
+            {
+                "inum": inv.number,
+                "dt": inv.date.strftime("%d-%m-%Y"),
+                "val": float(inv.total),
+                "pos": "27",
+                "rev": "N",
+                "itcavl": "Y",
+                "items": [{"txval": float(inv.taxable), **tax, "cess": 0}],
+            }
+        )
     # A sample consignment billed by a roaster we have no bill from.
     roaster = _gstin(*SUPPLIERS["Chikmagalur Roasters"][:2])
     by_gstin.setdefault(roaster, []).append(
@@ -671,6 +699,7 @@ def _gst(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None:
         }
     )
     names = {_gstin(st, pan): name for name, (st, pan, _) in SUPPLIERS.items()}
+    names |= {_gstin(d["state"], d["pan"]): name for name, d in P2P_SUPPLIERS.items()}
     issued = date(month.year + month.month // 12, month.month % 12 + 1, 14)
     _do(
         _at(acct, issued),
@@ -711,7 +740,254 @@ def _gst(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None:
             )
 
 
-def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
+# Purchasing, run through the purchasing module: packing materials and bulk tea bought on
+# purchase orders, a transporter billed for services, and the payables that come with it.
+# Every supplier, GSTIN, account number and email here is invented.
+P2P_SUPPLIERS: dict[str, dict[str, Any]] = {
+    "Assam Leaf Co": {
+        "state": "18",
+        "pan": "AAFCA7712L",
+        "email": "bills@assamleafco.example",
+        "address": "Tea Board Lane, Jorhat 785001",
+        "terms": 30,
+        "bank": ("State Bank of India", "30214457781", "SBIN0001234"),
+    },
+    "Mysore Tinware": {
+        "state": "29",
+        "pan": "AAGFM3591K",
+        "email": "accounts@mysoretinware.example",
+        "address": "Plot 22, Hebbal Industrial Area, Mysuru 570016",
+        "terms": 60,
+        "udyam": "UDYAM-KR-03-0045678",
+        "bank": ("Canara Bank", "0412201004563", "CNRB0000412"),
+    },
+    "Nilgiri Packaging": {
+        "state": "33",
+        "pan": "AAHCN6624B",
+        "email": "billing@nilgiripack.example",
+        "address": "SIDCO Estate, Coimbatore 641021",
+        "terms": 30,
+        "bank": ("Indian Bank", "6012345678", "IDIB000C012"),
+        # Moved to a new bank four days ago, confirmed by phone; payments wait for a second look.
+        "new_bank": ("HDFC Bank", "50200087654321", "HDFC0001789"),
+    },
+    "Western Ghats Logistics": {
+        "state": "27",
+        "pan": "AACFW8835D",
+        "email": "invoices@westernghatslogistics.example",
+        "address": "Gate 3, Chakan MIDC, Pune 410501",
+        "terms": 15,
+        "tds": "194C",
+        "bank": ("Bank of Maharashtra", "60123456789", "MAHB0000123"),
+    },
+}
+P2P_ITEMS: list[dict[str, Any]] = [
+    {"sku": "CTC-25KG", "name": "Assam CTC tea, bulk 25 kg sack", "hsn": "0902", "rate": "4200", "gst_rate": "5"},
+    {"sku": "CADDY-250", "name": "Tea caddy tin 250 g", "hsn": "7310", "rate": "60", "gst_rate": "18"},
+    {"sku": "CARTON-S", "name": "Corrugated shipper carton", "hsn": "4819", "rate": "30", "gst_rate": "18"},
+]
+
+
+def _purchasing(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> dict[str, Any]:
+    """Purchase orders in every state, receipts, matched and unmatched bills, an MSME bill near
+    its 45-day limit, a transporter's bill with TDS, a payment made and one held after a bank change.
+
+    Runs before the books are closed (some of it falls in months that are closed later) and on
+    items nothing else moves, so its back-dated stock receipts stay in date order."""
+    admin, finance, acct = (_ctx(s, tenant_id, uid[k]) for k in ("asha", "vikram", "farah"))
+    vikram = Approval(str(uid["vikram"]), "Vikram Rao", ["finance_head"], "Called the supplier to confirm")
+
+    def day(n: int) -> date:
+        return today - timedelta(days=n)
+
+    for it in P2P_ITEMS:
+        _do(admin, "o2c.create_item", it)
+    sup: dict[str, str] = {}
+    onboarded = day(150)
+    for name, d in P2P_SUPPLIERS.items():
+        payload: dict[str, Any] = {
+            "name": name,
+            "gstin": _gstin(d["state"], d["pan"]),
+            "email": d["email"],
+            "address": d["address"],
+            "payment_terms_days": d["terms"],
+        }
+        if d.get("udyam"):
+            payload["udyam_no"] = d["udyam"]
+        if d.get("tds"):
+            payload["tds_section"] = d["tds"]
+        sup[name] = _do(_at(acct, onboarded), "p2p.create_supplier", payload)["id"]
+        bank, number, ifsc = d["bank"]
+        _approved(
+            _at(admin, onboarded),
+            "p2p.set_supplier_bank",
+            {
+                "supplier_id": sup[name],
+                "bank_name": bank,
+                "account_number": number,
+                "ifsc": ifsc,
+                "reason": "Supplier onboarding",
+                "confirmed_how": "Called Eidaan in their accounts team on the number from their first quotation",
+            },
+            vikram,
+        )
+
+    def order(name: str, on: int, lines: list[tuple[str, str, str]], expected: int | None = None) -> dict[str, Any]:
+        po = _do(
+            _at(finance, day(on)),
+            "p2p.create_purchase_order",
+            {
+                "supplier_id": sup[name],
+                "date": day(on).isoformat(),
+                "expected_date": day(expected).isoformat() if expected is not None else None,
+                "lines": [{"sku": k, "qty": q, "rate": r} for k, q, r in lines],
+            },
+        )
+        _do(_at(finance, day(on)), "p2p.submit_purchase_order", {"po_id": po["id"]})
+        return po
+
+    def receive(po: dict[str, Any], on: int, lines: list[tuple[str, str]], challan: str) -> None:
+        _do(
+            _at(admin, day(on)),
+            "p2p.receive_goods",
+            {
+                "po_id": po["id"],
+                "date": day(on).isoformat(),
+                "supplier_challan": challan,
+                "lines": [{"sku": k, "qty": q} for k, q in lines],
+            },
+        )
+
+    def bill(name: str, on: int, number: str, lines: list[dict[str, Any]], po: dict[str, Any] | None = None) -> Any:
+        b = _do(
+            _at(acct, day(on)),
+            "p2p.create_bill",
+            {
+                "supplier_id": sup[name],
+                "supplier_invoice_no": number,
+                "supplier_invoice_date": day(on).isoformat(),
+                "date": day(on).isoformat(),
+                "lines": lines,
+            }
+            | ({"po_id": po["id"]} if po else {}),
+        )
+        return b, commands.execute(_at(acct, day(on)), "p2p.submit_bill", {"bill_id": b["id"]})
+
+    # Bulk tea: an earlier order received, billed at the order rate and paid.
+    po_old = order("Assam Leaf Co", 75, [("CTC-25KG", "30", "3050")], expected=68)
+    receive(po_old, 68, [("CTC-25KG", "30")], "ALC-DC-0871")
+    _, out = bill("Assam Leaf Co", 66, "ALC/26-27/0388", [{"sku": "CTC-25KG", "qty": "30", "rate": "3050"}], po_old)
+    paid = out.result
+    _do(
+        _at(acct, day(36)),
+        "p2p.record_payment",
+        {
+            "supplier_id": sup["Assam Leaf Co"],
+            "amount": paid["payable"],
+            "date": day(36).isoformat(),
+            "mode": "neft",
+            "reference": f"UTR{today:%y%m}88120417",
+        },
+    )
+    # The next order: received in full, but the bill charges 4.9% above the order rate, so it
+    # waits for the finance head.
+    po_price = order("Assam Leaf Co", 30, [("CTC-25KG", "40", "3100")], expected=24)
+    receive(po_price, 24, [("CTC-25KG", "40")], "ALC-DC-0934")
+    _, held_bill = bill(
+        "Assam Leaf Co", 22, "ALC/26-27/0451", [{"sku": "CTC-25KG", "qty": "40", "rate": "3250"}], po_price
+    )
+    if held_bill.status != "pending_approval":
+        raise RuntimeError("the price exception bill should wait for approval")
+
+    # Tins from an MSME: accepted 41 days ago, so the 45-day limit is four days off.
+    po_tins = order("Mysore Tinware", 48, [("CADDY-250", "400", "38")], expected=42)
+    receive(po_tins, 41, [("CADDY-250", "400")], "MT-DC-2207")
+    bill("Mysore Tinware", 41, "MT/2589", [{"sku": "CADDY-250", "qty": "400", "rate": "38"}], po_tins)
+    # A second tin order, partly delivered; its bill comes by email (bill intake drafts it).
+    po_part = order("Mysore Tinware", 20, [("CADDY-250", "500", "38")], expected=12)
+    receive(po_part, 15, [("CADDY-250", "300")], "MT-DC-2291")
+
+    # Cartons: billed and due, but the supplier moved banks four days ago, so the payment is held.
+    po_cartons = order("Nilgiri Packaging", 35, [("CARTON-S", "2000", "22")], expected=30)
+    receive(po_cartons, 29, [("CARTON-S", "2000")], "NP-DC-5512")
+    _, cartons = bill(
+        "Nilgiri Packaging", 28, "NP/2526/1187", [{"sku": "CARTON-S", "qty": "2000", "rate": "22"}], po_cartons
+    )
+    bank, number, ifsc = P2P_SUPPLIERS["Nilgiri Packaging"]["new_bank"]
+    _approved(
+        _at(admin, day(4)),
+        "p2p.set_supplier_bank",
+        {
+            "supplier_id": sup["Nilgiri Packaging"],
+            "bank_name": bank,
+            "account_number": number,
+            "ifsc": ifsc,
+            "reason": "Supplier moved its collections to a new bank",
+            "confirmed_how": "Letter on their letterhead, then a call to Mansi on the number from their first order",
+        },
+        vikram,
+    )
+    held_pay = commands.execute(
+        _at(acct, day(1)),
+        "p2p.record_payment",
+        {
+            "supplier_id": sup["Nilgiri Packaging"],
+            "amount": cartons.result["payable"],
+            "date": day(1).isoformat(),
+            "mode": "neft",
+            "reference": f"UTR{today:%y%m}88120533",
+        },
+    )
+    if held_pay.status != "pending_approval":
+        raise RuntimeError("the payment after a bank change should wait for approval")
+
+    # Late, and still to come: an order nothing has arrived against, and a draft not yet placed.
+    order("Nilgiri Packaging", 14, [("CARTON-S", "1500", "22")], expected=3)
+    _do(
+        _at(finance, day(1)),
+        "p2p.create_purchase_order",
+        {
+            "supplier_id": sup["Assam Leaf Co"],
+            "date": day(1).isoformat(),
+            "expected_date": (today + timedelta(days=10)).isoformat(),
+            "lines": [{"sku": "CTC-25KG", "qty": "25", "rate": "3100"}],
+            "notes": "For the festive blend; confirm the rate before placing",
+        },
+    )
+
+    # The transporter's monthly bill: a service, no order, TDS under 194C.
+    bill(
+        "Western Ghats Logistics",
+        12,
+        "WGL/1142",
+        [
+            {
+                "account": "6500",
+                "description": f"Outward freight, Pune to Bhiwandi and Thane routes, {day(12):%B %Y}",
+                "hsn": "996511",
+                "qty": "1",
+                "rate": "42000",
+                "gst_rate": "18",
+            }
+        ],
+    )
+    return {"suppliers": sup, "partial_order": po_part}
+
+
+def _bill_email(po: dict[str, Any], today: date) -> dict[str, str]:
+    """Mysore Tinware's bill for the part delivery, as an email bill intake reads."""
+    st, pan = P2P_SUPPLIERS["Mysore Tinware"]["state"], P2P_SUPPLIERS["Mysore Tinware"]["pan"]
+    total = (Decimal(300 * 38) * Decimal("1.18")).quantize(Decimal("0.01"))
+    on = today - timedelta(days=2)
+    return {
+        "from": P2P_SUPPLIERS["Mysore Tinware"]["email"],
+        "subject": "Tax invoice MT/2640",
+        "text": f"Mysore Tinware, GSTIN {_gstin(st, pan)}\nInvoice No: MT/2640   Date: {on:%d %b %Y}\n"
+        f"Your PO: {po['number']}\nTotal amount payable {total:,.2f}\nRegards, Eidaan, Mysore Tinware",
+    }
+
+
+def seed_demo(s: Session, *, today: date | None = None, seed: int = 7, password: str = DEMO_PASSWORD) -> Demo:
     """Create the demo company and its history in ``s``. The caller commits."""
     rnd = random.Random(seed)
     today = today or date.today()
@@ -723,7 +999,7 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
         pack="trading",
         admin_email=emails["asha"],
         admin_name="Asha Kulkarni",
-        admin_password=DEMO_PASSWORD,
+        admin_password=password,
         overrides={
             "company": {
                 "state_code": "27",
@@ -735,7 +1011,7 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
     )
     uid: dict[str, Any] = {"asha": p.admin_user_id}
     for u, name, roles in USERS[1:]:
-        user = provisioning.ensure_user(s, emails[u], name, DEMO_PASSWORD)
+        user = provisioning.ensure_user(s, emails[u], name, password)
         provisioning.add_member(s, p.tenant_id, user, roles)
         uid[u] = user.id
     provisioning.scope(s, p.tenant_id)
@@ -922,6 +1198,7 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
     )
     commands.execute(acct, "o2c.submit_invoice", {"invoice_id": rush["id"]})
 
+    bought = _purchasing(s, p.tenant_id, uid, today)
     _books(s, p.tenant_id, uid, today)
     _gst(s, p.tenant_id, uid, today)
     _make(s, p.tenant_id, uid, today, cust["Narmada Hotels and Resorts"])
@@ -931,6 +1208,8 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
     ops = _ctx(s, p.tenant_id, uid["neha"])
     for e in EMAILS:
         run_agent(ops, e["agent"], Trigger("email", text=e["text"], sender=e["from"], subject=e["subject"]))
+    e = _bill_email(bought["partial_order"], today)
+    run_agent(ops, "bill_intake", Trigger("email", text=e["text"], sender=e["from"], subject=e["subject"]))
     run_agent(ops, "collections", Trigger("schedule"))
     run_agent(ops, "credit_guard", Trigger("schedule"))
     run_agent(ops, "books_watch", Trigger("schedule"))
@@ -939,8 +1218,9 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
     run_agent(ops, "gst_watch", Trigger("schedule"))
     run_agent(ops, "production_planner", Trigger("schedule"))
     run_agent(ops, "payroll_prep", Trigger("schedule"))
+    run_agent(ops, "payables_watch", Trigger("schedule"))
     # A dry run at a higher level, so the Trust page shows what L4 would have done.
     run_agent(ops, "collections", Trigger("schedule"), shadow=True, levels={"o2c.send_reminder": "L4"})
     ev.store(admin, ev.run_suites())
     s.flush()
-    return Demo(str(p.tenant_id), emails, DEMO_PASSWORD)
+    return Demo(str(p.tenant_id), emails, password)

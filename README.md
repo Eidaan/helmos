@@ -148,6 +148,10 @@ password `helmos-demo-2026`. The demo company, **Saffron Lane Traders**, is enti
 four months of orders, invoices and payments, plus one morning of agent work, including a
 prompt-injection email that the guard catches.
 
+To host the demo on Vercel's free plan with a free Neon Postgres, see
+[DEPLOY.md](DEPLOY.md): two projects from this repository, no LLM key needed. The hosted
+demo seeds itself on its first visit and signs visitors in with **Try the demo**.
+
 Without Docker (Python 3.12+, Node 22, Postgres 16 with pgvector):
 
 ```bash

@@ -34,6 +34,7 @@ import type {
   AuditEvent,
   AuditVerify,
   AuthMe,
+  AuthProviders,
   BalanceSheet,
   BatchList,
   BomDetail,
@@ -105,6 +106,7 @@ import type {
   JournalSummary,
   Level,
   LoginResponse,
+  SignupIn,
   OutboxMessage,
   Payment,
   PeriodLockResult,
@@ -158,7 +160,14 @@ import type {
   TdsDeposited,
 } from "./types";
 
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+/**
+ * Base URL of the API, without /api. A production build with no NEXT_PUBLIC_API_URL talks to
+ * the same origin (""), so requests go to /api/... on the host that served the page. In
+ * development it defaults to the backend on port 8000.
+ */
+export const API_URL = (
+  process.env.NEXT_PUBLIC_API_URL || (process.env.NODE_ENV === "production" ? "" : "http://localhost:8000")
+).replace(/\/+$/, "");
 
 const TOKEN_KEY = "helmos.token";
 export const UNAUTHORIZED_EVENT = "helmos:unauthorized";
@@ -317,6 +326,20 @@ const post = <T,>(path: string, body?: unknown) => request<T>("POST", path, { bo
 export const login = (email: string, password: string, company?: string) =>
   request<LoginResponse>("POST", "/auth/login", { body: { email, password, company: company || null }, auth: false });
 export const getMe = () => get<AuthMe>("/auth/me");
+/** Which ways in this server offers. Public. */
+export const getAuthProviders = () => request<AuthProviders>("GET", "/auth/providers", { auth: false });
+/** Signs in to the demo company. Same response as login. */
+export const demoLogin = () => request<LoginResponse>("POST", "/auth/demo", { body: {}, auth: false });
+/** 409: the email is already in use. 404: sign-up is closed on this server. */
+export const signup = (body: SignupIn) => request<LoginResponse>("POST", "/auth/signup", { body, auth: false });
+export const forgotPassword = (email: string) =>
+  request<{ ok: boolean }>("POST", "/auth/password/forgot", { body: { email }, auth: false });
+export const resetPassword = (token: string, password: string) =>
+  request<{ ok: boolean }>("POST", "/auth/password/reset", { body: { token, password }, auth: false });
+/** Google sign-in is a full-page navigation to this address, not a fetch. */
+export function googleStartUrl(intent: "signin" | "signup", next = "/"): string {
+  return `${API_URL}/api/auth/google/start?${new URLSearchParams({ next, intent }).toString()}`;
+}
 
 /* ------------------------------------------------------------------ meta */
 

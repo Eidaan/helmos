@@ -40,6 +40,28 @@ export interface LoginResponse {
   companies: CompanyRef[];
 }
 
+/** GET /api/auth/providers: the ways in this server offers. */
+export interface AuthProviders {
+  password: boolean;
+  google: boolean;
+  signup: boolean;
+  demo: boolean;
+  password_reset_email: boolean;
+}
+
+export type CompanyPack = "trading" | "retail" | "manufacturing" | "services";
+
+/** POST /api/auth/signup. Either password or google_ticket. */
+export interface SignupIn {
+  name: string;
+  email: string;
+  password?: string;
+  google_ticket?: string;
+  company_name: string;
+  pack: CompanyPack;
+  state_code: string;
+}
+
 export interface AuthMe {
   user: { id: UUID; name: string };
   company: { id: UUID; slug: string; name: string; pack: string };

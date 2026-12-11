@@ -1,0 +1,19 @@
+# Runtime dependencies of the Helmos API (backend/pyproject.toml without uvicorn and dev tools).
+# Keep in step with backend/pyproject.toml.
+fastapi>=0.115,<1
+sqlalchemy>=2.0.30,<3
+psycopg[binary]>=3.2
+alembic>=1.13
+pydantic>=2.8,<3
+pydantic-settings>=2.4
+pyyaml>=6.0
+jsonschema>=4.23
+pyjwt[crypto]>=2.9
+argon2-cffi>=23.1
+httpx>=0.27
+langgraph>=0.2.40
+toolairlock==0.3.0
+indimask==1.0.0
+pgvector>=0.3
+typer>=0.12
+email-validator>=2.2

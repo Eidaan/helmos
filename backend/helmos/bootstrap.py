@@ -1,0 +1,138 @@
+"""First-request setup for hosted deployments (``HELMOS_AUTO_BOOTSTRAP=true``).
+
+On the first request in a process, under a Postgres advisory lock so concurrent cold starts
+take turns: apply migrations, set up the app role (``HELMOS_DB_APP_ROLE``) and, in demo mode,
+seed the demo company once. Every step is idempotent. Requests that arrive while it runs wait
+for it; if it fails, the request gets an error and the next request tries again.
+"""
+
+from __future__ import annotations
+
+import logging
+import secrets
+import threading
+import time
+from pathlib import Path
+
+from alembic import command as alembic_command
+from alembic.config import Config
+from sqlalchemy import Connection, select, text
+
+from .config import ROLE_NAME, get_settings
+from .db import get_engine, global_session
+
+log = logging.getLogger("helmos.bootstrap")
+BACKEND = Path(__file__).resolve().parents[1]
+LOCK_KEY = 7_311_842_906_131  # pg_advisory_lock key for the bootstrap, any fixed bigint
+
+_lock = threading.Lock()
+_done = False
+
+
+def alembic_config(url: str | None = None) -> Config:
+    """Alembic settings with no ini file, so it does not reconfigure the process's logging."""
+    cfg = Config()
+    cfg.set_main_option("script_location", str(BACKEND / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", (url or get_settings().database_url).replace("%", "%%"))
+    return cfg
+
+
+def migrate() -> None:
+    alembic_command.upgrade(alembic_config(), "head")
+
+
+def setup_app_role(conn: Connection, role: str) -> list[str]:
+    """Create ``role`` (NOLOGIN NOBYPASSRLS) if missing, let the login role switch to it, and
+    grant it plain data access to everything in ``public``. Returns what it changed.
+
+    The ledger, stock ledger and audit log stay append-only for the role: that is enforced by
+    triggers, which the role cannot drop or disable (it owns no table), and it gets no TRUNCATE,
+    which would skip them."""
+    if not ROLE_NAME.match(role):
+        raise ValueError("invalid role name")
+    did: list[str] = []
+    q = f'"{role}"'
+    exists = conn.execute(text("SELECT rolbypassrls FROM pg_roles WHERE rolname = :r"), {"r": role}).first()
+    if exists is None:
+        conn.execute(text(f"CREATE ROLE {q} NOLOGIN NOBYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE"))
+        did.append(f"created role {role}")
+    elif exists[0]:
+        raise RuntimeError(f"role {role} has BYPASSRLS, so row-level security would not apply; drop or alter it")
+    version = int(conn.execute(text("SHOW server_version_num")).scalar_one())
+    me = conn.execute(text("SELECT current_user")).scalar_one()
+    superuser = conn.execute(text("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")).scalar_one()
+    if not superuser:
+        priv = "SET" if version >= 160000 else "MEMBER"
+        can = conn.execute(text("SELECT pg_has_role(current_user, :r, :p)"), {"r": role, "p": priv}).scalar_one()
+        if not can:
+            extra = " WITH SET TRUE, INHERIT FALSE" if version >= 160000 else ""
+            conn.execute(text(f'GRANT {q} TO "{me}"{extra}'))
+            did.append(f"granted {role} to {me}")
+    for stmt in (
+        f"GRANT USAGE ON SCHEMA public TO {q}",
+        f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {q}",
+        f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {q}",
+        f"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {q}",
+        f"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO {q}",
+        # Only migrations move the schema version.
+        f"REVOKE INSERT, UPDATE, DELETE ON TABLE alembic_version FROM {q}",
+        f"REVOKE TRUNCATE, TRIGGER, REFERENCES ON ALL TABLES IN SCHEMA public FROM {q}",
+    ):
+        conn.execute(text(stmt))
+    did.append(f"granted data access in public to {role}")
+    return did
+
+
+def seed_demo_if_missing() -> str | None:
+    """Seed the demo company unless it exists. Its users get a random password nobody knows:
+    visitors come in through the demo sign-in, never with a password."""
+    from .kernel.models import Tenant
+    from .seed import DEMO_SLUG, seed_demo
+
+    with global_session() as s:
+        if s.execute(select(Tenant.id).where(Tenant.slug == DEMO_SLUG)).first():
+            return None
+        demo = seed_demo(s, password=secrets.token_urlsafe(24))
+    return demo.tenant_id
+
+
+def run() -> list[str]:
+    """Do the whole bootstrap once, under the database-wide advisory lock."""
+    s = get_settings()
+    did: list[str] = []
+    started = time.monotonic()
+    with get_engine().connect() as conn:
+        conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": LOCK_KEY})
+        conn.commit()
+        try:
+            migrate()
+            did.append("migrations at head")
+            if s.db_app_role:
+                did += setup_app_role(conn, s.db_app_role)
+                conn.commit()
+            if s.demo_mode:
+                tid = seed_demo_if_missing()
+                did.append(f"seeded the demo company ({tid})" if tid else "demo company already there")
+        finally:
+            conn.rollback()
+            conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": LOCK_KEY})
+            conn.commit()
+    log.warning("bootstrap done in %.1fs: %s", time.monotonic() - started, "; ".join(did))
+    return did
+
+
+def ensure() -> None:
+    """Run the bootstrap once per process; concurrent callers wait for the first."""
+    global _done
+    if _done or not get_settings().auto_bootstrap:
+        return
+    with _lock:
+        if _done:
+            return
+        run()
+        _done = True
+
+
+def reset_for_tests() -> None:
+    global _done
+    _done = False

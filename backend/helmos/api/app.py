@@ -5,17 +5,21 @@ from __future__ import annotations
 import logging
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
 from .. import (
     __version__,
+    bootstrap,
     models_all,  # noqa: F401  (register every table)
 )
 from ..agents import AGENTS  # noqa: F401  (register agents and their commands)
 from ..config import get_settings
 from ..kernel.errors import HelmosError
 from ..modules import conn, gl, gst, hr, inv, mfg, o2c, p2p, proj, setup  # noqa: F401  (register commands)
+from .auth import router as auth_router
+from .cron import router as cron_router
 from .deps import HelmosJSON
 from .routes import router
 
@@ -40,6 +44,21 @@ def create_app() -> FastAPI:
         expose_headers=["Content-Disposition"],
     )
 
+    if s.auto_bootstrap:
+
+        @app.middleware("http")
+        async def _bootstrap(request: Request, call_next):  # type: ignore[no-untyped-def]
+            # The first request in a process migrates and seeds; the rest wait for it.
+            try:
+                await run_in_threadpool(bootstrap.ensure)
+            except Exception:
+                log.exception("bootstrap failed; the next request will try again")
+                return HelmosJSON(
+                    {"error": "starting", "message": "the service is starting up; try again in a moment"},
+                    status_code=503,
+                )
+            return await call_next(request)
+
     @app.exception_handler(HelmosError)
     def _domain(_: Request, exc: HelmosError) -> HelmosJSON:
         return HelmosJSON({"error": exc.code, "message": exc.message, "details": exc.details}, status_code=exc.status)
@@ -57,6 +76,8 @@ def create_app() -> FastAPI:
         return HelmosJSON({"error": "internal", "message": "something went wrong on our side"}, status_code=500)
 
     app.include_router(router, prefix="/api")
+    app.include_router(auth_router, prefix="/api")
+    app.include_router(cron_router, prefix="/api")
     return app
 
 

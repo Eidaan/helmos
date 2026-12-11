@@ -51,14 +51,17 @@ export function SessionProvider({ children, fallback, failed }: { children: Reac
   const [companies, setCompanies] = useState<CompanyRef[]>([]);
   const [attempt, setAttempt] = useState(0);
 
+  /** Back to sign-in, returning here afterwards. The home page has nothing to return to. */
   const toLogin = useCallback(() => {
-    const next = pathname && pathname !== "/" ? `?next=${encodeURIComponent(pathname)}` : "";
-    router.replace(`/login${next}`);
+    const here = pathname ? `${pathname}${window.location.search}` : "/";
+    router.replace(here === "/" ? "/login" : `/login?next=${encodeURIComponent(here)}`);
   }, [pathname, router]);
 
   useEffect(() => {
     if (!getToken()) {
-      toLogin();
+      // Nobody signed in: the home page shows what Helmos is, any other page asks to sign in.
+      if (pathname === "/") router.replace("/welcome");
+      else toLogin();
       return;
     }
     setCompanies(loadCompanies());

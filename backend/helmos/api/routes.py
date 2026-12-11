@@ -29,11 +29,9 @@ from ..kernel.models import (
     AgentStep,
     AuditEvent,
     InboxItem,
-    Membership,
-    Tenant,
     User,
 )
-from ..kernel.security import issue_token, verify_password
+from ..kernel.security import verify_password
 from ..kernel.settings import update_overrides
 from ..mcp import proposals as mcp_proposals
 from ..modules.conn import queries as CQ
@@ -54,7 +52,7 @@ from ..modules.proj import queries as PQ
 from ..modules.proj import service as prj
 from ..modules.setup.commands import has_books
 from ..modules.setup.describe import plan_setup
-from .deps import RateLimiter, Req, client_ip, current
+from .deps import RateLimiter, Req, client_ip, current, login_response
 
 router = APIRouter()
 _login_limit = RateLimiter(limit=10, window_s=60)
@@ -74,25 +72,10 @@ class LoginIn(BaseModel):
 def login(body: LoginIn, request: Request) -> dict[str, Any]:
     _login_limit.check(f"{client_ip(request)}:{body.email.lower()}")
     with global_session() as s:
-        user = s.execute(select(User).where(User.email == body.email.lower())).scalar_one_or_none()
+        user = s.execute(select(User).where(User.email == body.email.strip().lower())).scalar_one_or_none()
         if user is None or not user.is_active or not verify_password(body.password, user.password_hash):
             raise Unauthorized("wrong email or password")
-        rows = s.execute(
-            select(Tenant.id, Tenant.slug, Tenant.name, Membership.roles)
-            .join(Membership, Membership.tenant_id == Tenant.id)
-            .where(Membership.user_id == user.id)
-            .order_by(Tenant.name)
-        ).all()
-        if not rows:
-            raise Forbidden("this account has no company yet")
-        pick = next((r for r in rows if r.slug == body.company), None) if body.company else rows[0]
-        if pick is None:
-            raise Forbidden("you are not a member of that company")
-        return {
-            "token": issue_token(user.id, pick.id),
-            "company": {"slug": pick.slug, "name": pick.name},
-            "companies": [{"slug": r.slug, "name": r.name, "roles": r.roles} for r in rows],
-        }
+        return login_response(s, user, body.company)
 
 
 @router.get("/auth/me", tags=["auth"])

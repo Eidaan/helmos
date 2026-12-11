@@ -16,13 +16,15 @@ from fastapi import Depends, Request
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from ..db import session_factory
 from ..kernel.context import Ctx
 from ..kernel.errors import Forbidden, HelmosError, Unauthorized
 from ..kernel.identity import load_user_actor
-from ..kernel.models import Tenant
-from ..kernel.security import read_token
+from ..kernel.models import Membership, Tenant, User
+from ..kernel.security import issue_token, read_token
 from ..kernel.settings import load_config
 
 
@@ -39,6 +41,8 @@ def _default(o: Any) -> Any:
         return o.to_dict()
     if isinstance(o, set | tuple):
         return list(o)
+    if isinstance(o, Exception):  # a validator's error, inside a 422's details
+        return str(o)
     raise TypeError(f"cannot encode {type(o).__name__}")
 
 
@@ -108,3 +112,23 @@ class TooMany(HelmosError):
 
 def client_ip(request: Request) -> str:
     return request.client.host if request.client else "?"
+
+
+def login_response(s: Session, user: User, company: str | None = None) -> dict[str, Any]:
+    """What every way of signing in returns: a token for one company and the list to switch between."""
+    rows = s.execute(
+        select(Tenant.id, Tenant.slug, Tenant.name, Membership.roles)
+        .join(Membership, Membership.tenant_id == Tenant.id)
+        .where(Membership.user_id == user.id)
+        .order_by(Tenant.name)
+    ).all()
+    if not rows:
+        raise Forbidden("this account has no company yet")
+    pick = next((r for r in rows if r.slug == company), None) if company else rows[0]
+    if pick is None:
+        raise Forbidden("you are not a member of that company")
+    return {
+        "token": issue_token(user.id, pick.id),
+        "company": {"slug": pick.slug, "name": pick.name},
+        "companies": [{"slug": r.slug, "name": r.name, "roles": r.roles} for r in rows],
+    }

@@ -13,8 +13,8 @@ npm run dev                  # http://localhost:3000
 ```
 
 The backend must be running (default `http://localhost:8000`) and allow CORS from
-`http://localhost:3000`. Demo logins are listed on the sign-in page (password
-`helmos-demo-2026`).
+`http://localhost:3000`. "Try the demo" on the sign-in page opens the demo company when the
+server has it switched on.
 
 | Script              | What it does                    |
 | ------------------- | ------------------------------- |
@@ -25,12 +25,19 @@ The backend must be running (default `http://localhost:8000`) and allow CORS fro
 | `npm run typecheck` | `tsc --noEmit`                  |
 
 `NEXT_PUBLIC_API_URL` sets the backend base URL (without `/api`). It is read at build time.
+Left unset, a production build calls the API on its own origin (`/api/...`), and the dev server
+calls `http://localhost:8000`.
 
 ## Layout
 
 ```
 app/
-  login/                 sign in, company picker
+  welcome/               public landing page (signed-out visitors to / land here)
+  login/                 sign in (password, Google, demo), company picker
+  signup/                new account and company; finishes a Google sign-up
+  forgot-password/       ask for a reset link
+  reset-password/        choose a new password from the emailed link
+  auth/callback/         where Google sign-in returns with a token
   (app)/                 signed-in shell (sidebar, user menu, Cmd+K palette)
     page.tsx             Agent Inbox (home)
     today/               key numbers and receivables ageing
