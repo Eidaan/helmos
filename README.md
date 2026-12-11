@@ -55,6 +55,15 @@ Modules so far, built for Indian businesses:
   again. A `project_watch` agent drafts last month's project invoices and flags budgets
   running out, late milestones, time waiting for approval and quiet projects. On in the
   `services` pack.
+- **Connectors**: bank statement CSVs from any Indian bank (one or two amount columns,
+  Dr/Cr, newest first, lakh commas) are imported once, line by line, and matched to the
+  book entries they are; matching never posts. The reconciliation statement explains any
+  gap between bank and books. A Tally masters export brings in customers, stock items,
+  opening stock as a draft and opening balances as a journal that goes through the usual
+  approval rules. A `bank_reco` agent matches the clear lines, proposes receipts for
+  deposits that name a customer, and flags old open lines and broken statements. An MCP
+  server (`helmos mcp`) lets an AI assistant read as you and propose commands that wait in
+  your inbox; see [docs/api.md](docs/api.md#ai-assistants-mcp).
 - **Configuration**: describe the company in a few sentences and Helmos proposes its setup
   (pack, GSTIN and state, e-invoicing by turnover, fiscal year, warehouses, valuation,
   expiry tracking, which agents run, the approval matrix), each choice with the words it

@@ -27,7 +27,7 @@ def load_user_actor(session: Session, user_id: uuid.UUID, tenant_id: uuid.UUID, 
 
 def resolve(session: Session, tenant_id: uuid.UUID, key: str, config: CompanyConfig) -> Actor:
     kind, _, ident = key.partition(":")
-    if kind == "user":
+    if kind in ("user", "mcp"):  # mcp: a person's AI assistant acts with that person's rights
         return load_user_actor(session, uuid.UUID(ident), tenant_id, config)
     if kind == "agent":
         return agent_actor(ident, config)

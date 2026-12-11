@@ -89,6 +89,12 @@ milestone or a billable expense carries the invoice it was billed on, and counts
 only while that invoice is not cancelled. Project expenses post to the project expenses
 account when recorded.
 
+Bank reconciliation links rather than posts too: a bank line points at the one journal
+line it is, and a journal line can be one bank line at most. Statements are imported line
+by line with a fingerprint (date, amounts, balance, narration, reference and how many times
+the same line repeats), so an overlapping statement adds only the new lines and the same
+file can't come in twice.
+
 ## Audit
 
 `audit_events` is an append-only hash chain: each event stores the hash of the previous

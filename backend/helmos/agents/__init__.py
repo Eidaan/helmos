@@ -2,6 +2,7 @@
 
 from . import (  # noqa: F401  (registers)
     ask,
+    bank_reco,
     books_watch,
     collections,
     credit_guard,

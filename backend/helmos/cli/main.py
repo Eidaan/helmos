@@ -18,7 +18,7 @@ from ..config import get_settings
 from ..db import global_session, session_factory
 from ..kernel.context import SYSTEM, Ctx
 from ..kernel.settings import load_config
-from ..modules import gl, gst, hr, inv, mfg, o2c, proj, setup  # noqa: F401
+from ..modules import conn, gl, gst, hr, inv, mfg, o2c, proj, setup  # noqa: F401
 
 app = typer.Typer(help="Helmos: governance-first, agent-native ERP.", no_args_is_help=True)
 BACKEND = Path(__file__).resolve().parents[2]
@@ -179,3 +179,14 @@ def run_agent_cli(
 
 if __name__ == "__main__":
     app()
+
+
+@app.command("mcp")
+def mcp() -> None:
+    """Run the MCP server on stdin and stdout for an AI assistant (Claude Desktop, Claude Code).
+
+    Reads HELMOS_URL and HELMOS_TOKEN (or HELMOS_EMAIL and HELMOS_PASSWORD). The assistant can
+    read what that person may see and propose commands for a person to approve."""
+    from ..mcp.server import main
+
+    main()

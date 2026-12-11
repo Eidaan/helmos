@@ -2,6 +2,15 @@
 import type {
   AccountLedger,
   AgentEvals,
+  BankAccount,
+  BankAutoMatch,
+  BankStatementDetail,
+  BankStatementImported,
+  BankStatementSummary,
+  DateOrder,
+  ImportRecord,
+  TallyImported,
+  TallyPreview,
   AppliedSetup,
   ApprovalRuleChange,
   ApprovalRuleIn,
@@ -383,6 +392,15 @@ export const getGstr2b = (period: string) => get<Gstr2bView>(`/gst/gstr2b/${enco
 export const listGstReturns = (months = 12) => get<GstReturnRow[]>("/gst/returns", { months });
 export const getTds = (fy?: string) => get<TdsReport>("/gst/tds", { fy });
 
+/* ------------------------------------------------------------------ banking and imports */
+
+export const listBankAccounts = () => get<BankAccount[]>("/conn/accounts");
+export const listBankStatements = (opts: { account?: string } = {}) => get<BankStatementSummary[]>("/conn/bank/statements", opts);
+export const getBankStatement = (id: string) => get<BankStatementDetail>(`/conn/bank/statements/${encodeURIComponent(id)}`);
+export const listImports = () => get<ImportRecord[]>("/conn/imports");
+/** Reads a Tally masters export and says what an import would do. Changes nothing. */
+export const previewTally = (payload: { content: string; accounts?: Record<string, string> }) => post<TallyPreview>("/conn/tally/preview", payload);
+
 /* ------------------------------------------------------------------ inbox */
 
 export const listInbox = (opts: { status?: InboxStatus; mine?: boolean; limit?: number } = {}) =>
@@ -725,3 +743,30 @@ export const recordProjectExpense = (payload: {
 }) => runCommand<ProjectExpenseRef>("proj.record_expense", payload);
 /** Drafts a GST invoice for what is ready to bill. Nothing posts until it is submitted. */
 export const createProjectInvoice = (payload: { code: string; upto?: string }) => runCommand<ProjectInvoiceRef>("proj.create_invoice", payload);
+
+/* ------------------------------------------------------------------ banking commands */
+
+/** A CSV statement read as text in the browser, at most 5 MB. */
+export const importBankStatement = (payload: { account?: string; filename: string; content: string; date_order?: DateOrder }) =>
+  runCommand<BankStatementImported>("conn.import_bank_statement", payload);
+export const autoMatchBank = (statementId: string) => runCommand<BankAutoMatch>("conn.auto_match_bank", { statement_id: statementId });
+export const matchBankLine = (payload: { line_id: string; journal_line_id: string; note?: string }) => runCommand<Record<string, unknown>>("conn.match_bank_line", payload);
+/** The reason needs at least 3 characters. */
+export const unmatchBankLine = (payload: { line_id: string; reason: string }) => runCommand<Record<string, unknown>>("conn.unmatch_bank_line", payload);
+/** The reason needs at least 3 characters. */
+export const ignoreBankLine = (payload: { line_id: string; reason: string }) => runCommand<Record<string, unknown>>("conn.ignore_bank_line", payload);
+
+export interface TallyImportIn {
+  filename: string;
+  content: string;
+  customers: boolean;
+  items: boolean;
+  opening_stock: boolean;
+  opening_balances: boolean;
+  /** Needed when either opening flag is on. */
+  opening_date?: string;
+  warehouse?: string;
+  accounts: Record<string, string>;
+}
+
+export const importTally = (payload: TallyImportIn) => runCommand<TallyImported>("conn.import_tally", { ...payload });

@@ -5,7 +5,7 @@ roles:
     permissions: ["*"]
   finance_head:
     description: Approves credit, large orders, journals and GST payments; owns the books.
-    permissions: ["o2c.*", "gl.*", "gst.*", "hr.*", "proj.*", "kernel.approve", "agents.run", "read:*", "read:pay.*"]
+    permissions: ["o2c.*", "gl.*", "gst.*", "hr.*", "proj.*", "conn.*", "kernel.approve", "agents.run", "read:*", "read:pay.*"]
   sales_manager:
     description: Runs the sales team and approves deep discounts.
     permissions:
@@ -48,6 +48,11 @@ roles:
       - o2c.send_reminder
       - gl.post_journal
       - gl.reverse_journal
+      - conn.import_bank_statement
+      - conn.auto_match_bank
+      - conn.match_bank_line
+      - conn.unmatch_bank_line
+      - conn.ignore_bank_line
       - gl.settle_gst
       - gst.prepare_einvoice
       - gst.generate_irn

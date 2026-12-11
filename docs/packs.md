@@ -169,6 +169,19 @@ The `project_manager` role runs projects, approves time and drafts project invoi
 most other roles may log their own time. Hours are billed by person and rate, one invoice
 line each, on the project's service item (a stock item is refused when inventory is on).
 
+## Connectors in a pack
+
+Connectors need no settings of their own. Bank statements can be imported for the bank
+and cash accounts in the chart (the accounts mapped as `bank` and `cash` and the accounts
+under them). A Tally import suggests accounts from the mapping: bank, cash, capital,
+retained earnings and suspense, and the property, plant and equipment account for fixed
+assets; balances for anything else need an account chosen. Customer, supplier, GST and
+stock balances are left out of the opening journal, each with the reason, and the journal
+balances to the `opening_balance` account.
+
+The `accountant` role imports and matches statements; the finance head also imports from
+Tally. The `bank_reco` agent is on in every pack.
+
 ## GST in a pack
 
 `gst.yaml` sets the slabs and, under `einvoice`, whether e-invoicing is on, the `mode`

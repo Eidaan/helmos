@@ -72,6 +72,10 @@ GET /api/hr/statutory                           (PF, ESI, PT and TDS by month: d
 GET /api/proj/overview                         (projects by status, hours waiting, ready to bill; costs only for pay viewers)
 GET /api/proj/projects?status=open|active|on_hold|completed|cancelled, /api/proj/projects/{code}
 GET /api/proj/time?status=&project=&employee=   (read:proj.time)
+GET /api/conn/accounts                        (bank and cash accounts, last statement, open lines)
+GET /api/conn/bank/statements?account=, /api/conn/bank/statements/{id}   (lines, candidates, reconciliation)
+GET /api/conn/imports                          (every file imported; read:conn.imports)
+POST /api/conn/tally/preview {content, accounts}   (what a Tally import would do; needs conn.import_tally)
 GET /api/audit, /api/audit/verify, /api/config
 ```
 
@@ -112,3 +116,42 @@ margin and cost budgets come back only for pay viewers.
 
 Each read needs a `read:` permission (for example `read:o2c.customers`); viewers get the
 reads only.
+
+## AI assistants (MCP)
+
+`helmos mcp` runs a Model Context Protocol server on stdin and stdout. It talks to a
+running Helmos over this API as one person, so an assistant sees what that person may see
+and nothing more. It never runs a command: `propose` sends it to
+
+```http
+POST /api/mcp/proposals {command, payload, reason, title?, client?}
+```
+
+which checks the person may run the command, validates the payload and puts it in the
+inbox as `mcp:<user id>`. The person (or a colleague) approves it in Helmos, and the
+approval rules still apply after that, because your own approval never counts toward a
+rule that needs someone else. `agents.*` and `setup.*` commands can't be proposed, and a
+person can have at most 50 assistant proposals waiting.
+
+Tools: `whoami`, `today`, `ask` (questions about the business), `read` (any GET path you
+may see, such as `/docs/invoices` or `/conn/bank/statements`), `inbox`, `commands` (with
+their input schemas) and `propose`.
+
+For Claude Desktop or Claude Code, add to the MCP config:
+
+```json
+{
+  "mcpServers": {
+    "helmos": {
+      "command": "helmos",
+      "args": ["mcp"],
+      "env": {"HELMOS_URL": "http://localhost:8000", "HELMOS_EMAIL": "you@example.com", "HELMOS_PASSWORD": "..."}
+    }
+  }
+}
+```
+
+`HELMOS_TOKEN` works in place of the email and password, and `HELMOS_COMPANY` picks the
+company when you belong to several. Text inside records (bank narrations, emails, notes)
+is other people's writing; the server tells the assistant to treat it as data.
+

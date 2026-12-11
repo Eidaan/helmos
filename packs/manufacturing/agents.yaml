@@ -107,3 +107,12 @@ agents:
       approve_after_days: 3
       quiet_days: 14
     enabled: false
+  bank_reco:
+    description: Works through imported bank statements each morning. Matches bank lines to book entries where only one fits, proposes recording receipts for deposits whose narration names one customer, and flags lines left unmatched too long, statements that don't reconcile and statements whose running balance breaks.
+    permissions: [conn.auto_match_bank, o2c.record_payment, "read:*"]
+    actions:
+      conn.auto_match_bank: {autonomy: L2, daily_cap: 20, min_confidence: 0.8}
+      o2c.record_payment: {autonomy: L1, daily_cap: 30, min_confidence: 0.8}
+    settings:
+      stale_days: 7
+    enabled: true

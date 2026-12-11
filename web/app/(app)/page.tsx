@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { ArrowLeft, Bot, CheckCircle2, CircleDot, Flag, Pencil, ScrollText, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { ArrowLeft, Bot, CheckCircle2, MessageSquareText, CircleDot, Flag, Pencil, ScrollText, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EvidenceView, WhyWaiting } from "@/components/evidence";
@@ -41,6 +41,10 @@ function blockedReason(i: InboxItem, userKey: string): string | null {
   if (i.command) return `Your role can't run ${i.command}.`;
   return "You can't decide this one.";
 }
+
+/** A proposal from a person's AI assistant: requested_by is mcp:<user id>, source the client's name. */
+const isAssistant = (i: Pick<InboxItem, "source_type">) => i.source_type === "mcp";
+const assistantLabel = (i: Pick<InboxItem, "source">) => (i.source ? `Assistant (${i.source})` : "Assistant");
 
 function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v ?? {})) as T;
@@ -290,7 +294,7 @@ function InboxRow({ item: i, active, onClick }: { item: InboxItem; active: boole
         <div className="min-w-0 flex-1">
           <div className={clsx("truncate text-[14px]", i.status === "open" ? "text-fg" : "text-fg-muted")}>{i.title}</div>
           <div className="mt-1 flex items-center gap-1.5 text-[12px] text-fg-subtle">
-            {injection ? <span className="shrink-0 text-danger">Possible injection</span> : <span className="truncate">{i.source_type === "rule" ? `Rule, ${humanize(i.source)}` : humanize(i.source)}</span>}
+            {injection ? <span className="shrink-0 text-danger">Possible injection</span> : <span className="truncate">{i.source_type === "rule" ? `Rule, ${humanize(i.source)}` : isAssistant(i) ? assistantLabel(i) : humanize(i.source)}</span>}
             <span aria-hidden>·</span>
             <span className="shrink-0">{ago(i.created_at)}</span>
             {i.status !== "open" ? (
@@ -437,6 +441,10 @@ function Detail({
             <Link href={`/agents/${item.source}`} className="inline-flex items-center gap-1 hover:text-fg">
               <Bot className="size-3.5" /> {humanize(item.source)} agent
             </Link>
+          ) : isAssistant(item) ? (
+            <span className="inline-flex items-center gap-1">
+              <MessageSquareText className="size-3.5" /> {assistantLabel(item)}
+            </span>
           ) : (
             <span className="inline-flex items-center gap-1">
               <ShieldCheck className="size-3.5" /> Rule {humanize(item.source)}
@@ -654,7 +662,7 @@ function Voucher({
   checker: string | null;
   stamp: Stamp | null;
 }) {
-  const preparer = item.source_type === "agent" ? `${humanize(item.source)} agent` : `Rule ${humanize(item.source)}`;
+  const preparer = item.source_type === "agent" ? `${humanize(item.source)} agent` : isAssistant(item) ? assistantLabel(item) : `Rule ${humanize(item.source)}`;
   const level = item.autonomy ? LEVEL_INFO[item.autonomy as keyof typeof LEVEL_INFO] : undefined;
   const lines: [string, ReactNode, string?][] = [
     ["Confidence", conf !== null ? pct(conf) : "Not scored", conf !== null && conf < 0.6 ? "text-warn" : undefined],

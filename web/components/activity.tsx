@@ -25,6 +25,7 @@ export function docHref(docType: string | null, docId: string | null): string | 
   // Project pages are keyed by code, which an audit event does not carry.
   if (docType === "project") return "/projects";
   if (docType === "time_entry") return "/projects/time";
+  if (docType === "bank_statement") return `/banking/${docId}`;
   const k = DOC_HREF[docType];
   return k ? `/sales/${k}/${docId}` : null;
 }
@@ -60,6 +61,13 @@ const COMMAND_LABEL: Record<string, string> = {
   "proj.write_off_time": "Wrote off time",
   "proj.record_expense": "Recorded a project expense",
   "proj.create_invoice": "Drafted a project invoice",
+  "conn.import_bank_statement": "Imported a bank statement",
+  "conn.auto_match_bank": "Matched bank lines",
+  "conn.match_bank_line": "Matched a bank line",
+  "conn.unmatch_bank_line": "Reopened a bank line",
+  "conn.ignore_bank_line": "Ignored a bank line",
+  "conn.import_tally": "Imported Tally masters",
+  "mcp.proposed": "Made an assistant proposal",
 };
 
 /** A short sentence about what an audit event did. */
@@ -79,6 +87,11 @@ export function describe(e: AuditEvent): string {
   if (/^proj\.(create_project|update_project|set_status|set_budget|add_member|remove_member|add_milestone)$/.test(e.command) && typeof result.code === "string") {
     return `${verb}: ${result.code}${typeof result.status === "string" ? ` (${result.status.replace(/_/g, " ")})` : ""}`;
   }
+  // Bank and import commands say how much they did.
+  if (e.command === "conn.import_bank_statement" && typeof result.lines === "number") return `${verb}: ${result.lines} ${result.lines === 1 ? "line" : "lines"}`;
+  if (e.command === "conn.auto_match_bank" && typeof result.matched === "number") return `${verb}: ${result.matched} matched`;
+  if (e.command === "conn.import_tally" && typeof result.customers === "number" && typeof result.items === "number") return `${verb}: ${result.customers} customers, ${result.items} items`;
+  if (e.command === "mcp.proposed") return typeof p.client === "string" && p.client ? `${verb} (${p.client})` : verb;
   const number = typeof result.number === "string" && !result.number.startsWith("DRAFT-") ? ` ${result.number}` : "";
   const status = typeof result.status === "string" ? ` (${result.status.replace(/_/g, " ")})` : "";
   return `${verb}${number}${status}`;

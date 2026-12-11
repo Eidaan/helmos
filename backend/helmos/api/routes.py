@@ -35,6 +35,8 @@ from ..kernel.models import (
 )
 from ..kernel.security import issue_token, verify_password
 from ..kernel.settings import update_overrides
+from ..mcp import proposals as mcp_proposals
+from ..modules.conn import queries as CQ
 from ..modules.gl import queries as GQ
 from ..modules.gst import queries as GSTQ
 from ..modules.hr import queries as HQ
@@ -569,6 +571,72 @@ def proj_time(
 ) -> list[dict[str, Any]]:
     _proj(r, "read:proj.time")
     return PQ.list_time(r.ctx, status=status, project=project, employee=employee, since=since, pay=_sees_pay(r))
+
+
+# ------------------------------------------------------------------ connectors
+
+
+@router.get("/conn/accounts", tags=["connectors"])
+def conn_accounts(r: Req = Depends(current)) -> list[dict[str, Any]]:
+    r.require("read:conn.bank")
+    return CQ.accounts(r.ctx)
+
+
+@router.get("/conn/bank/statements", tags=["connectors"])
+def conn_statements(
+    account: str | None = Query(default=None, max_length=20), r: Req = Depends(current)
+) -> list[dict[str, Any]]:
+    r.require("read:conn.bank")
+    return CQ.list_statements(r.ctx, account)
+
+
+@router.get("/conn/bank/statements/{sid}", tags=["connectors"])
+def conn_statement(sid: str, r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:conn.bank")
+    d = CQ.statement_detail(r.ctx, _uuid(sid))
+    d["activity"] = _doc_activity(r, sid)
+    return d
+
+
+@router.get("/conn/imports", tags=["connectors"])
+def conn_imports(r: Req = Depends(current)) -> list[dict[str, Any]]:
+    r.require("read:conn.imports")
+    return CQ.imports(r.ctx)
+
+
+class TallyPreviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    content: str = Field(min_length=20, max_length=20_000_000)
+    accounts: dict[str, str] | None = None
+
+
+@router.post("/conn/tally/preview", tags=["connectors"])
+def conn_tally_preview(body: TallyPreviewIn, r: Req = Depends(current)) -> dict[str, Any]:
+    """What a Tally import would create, without creating anything."""
+    r.require("conn.import_tally")
+    return CQ.tally_preview(r.ctx, body.content, body.accounts)
+
+
+# ------------------------------------------------------------------ AI assistants (MCP)
+
+
+class ProposalIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    command: str = Field(min_length=3, max_length=120)
+    payload: dict[str, Any]
+    reason: str = Field(min_length=3, max_length=1000)
+    title: str | None = Field(default=None, max_length=300)
+    client: str = Field(default="assistant", min_length=1, max_length=80)
+
+
+@router.post("/mcp/proposals", tags=["assistants"])
+def mcp_propose(body: ProposalIn, r: Req = Depends(current)) -> dict[str, Any]:
+    """Put a command an assistant suggests into the inbox for a person to approve. Nothing
+    runs until someone approves it in Helmos."""
+    item = mcp_proposals.propose(
+        r.ctx, body.command, body.payload, client=body.client, reason=body.reason, title=body.title
+    )
+    return {"status": "proposed", "inbox_item_id": str(item.id), "title": item.title}
 
 
 @router.get("/today", tags=["reports"])

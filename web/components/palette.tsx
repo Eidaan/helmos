@@ -3,6 +3,7 @@
 import clsx from "clsx";
 import {
   ArrowRight,
+  Banknote,
   BookOpen,
   Bot,
   CornerDownLeft,
@@ -56,6 +57,9 @@ const PAGES: Entry[] = [
   { id: "p-statements", group: "Pages", label: "Profit and loss, balance sheet", href: "/books?tab=statements", icon: <BookOpen className="size-4" />, keywords: "statements pnl p&l trial balance" },
   { id: "p-gst", group: "Pages", label: "GST summary", href: "/books?tab=gst", icon: <BookOpen className="size-4" />, keywords: "tax return gstr pay" },
   { id: "p-close", group: "Pages", label: "Close the books", href: "/books?tab=close", icon: <BookOpen className="size-4" />, keywords: "period lock month end" },
+  { id: "p-banking", group: "Pages", label: "Banking", href: "/banking", icon: <Banknote className="size-4" />, keywords: "bank statements reconciliation reconcile cash accounts match", anyOf: ["read:conn.bank"] },
+  { id: "p-import-statement", group: "Pages", label: "Import bank statement", href: "/banking?import=1", icon: <Banknote className="size-4" />, keywords: "bank statement csv upload reconcile", anyOf: ["conn.import_bank_statement"] },
+  { id: "p-tally", group: "Pages", label: "Tally import", href: "/banking/tally", icon: <Banknote className="size-4" />, keywords: "tally masters xml customers items ledgers opening balances migrate", anyOf: ["conn.import_tally"] },
   { id: "p-make", group: "Pages", label: "Make", href: "/make", icon: <Factory className="size-4" />, keywords: "manufacturing production plan what to make shortages wip" },
   { id: "p-work-orders", group: "Pages", label: "Work orders", href: "/make/work-orders", icon: <Factory className="size-4" />, keywords: "manufacturing production wo jobs" },
   { id: "p-new-work-order", group: "Pages", label: "New work order", href: "/make/work-orders?new=1", icon: <Factory className="size-4" />, keywords: "create manufacturing production wo" },

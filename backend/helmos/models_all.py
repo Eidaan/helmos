@@ -2,6 +2,7 @@
 
 from .kernel import models as kernel_models  # noqa: F401
 from .kernel.base import TENANT_TABLES, Base
+from .modules.conn import models as conn_models  # noqa: F401
 from .modules.gst import models as gst_models  # noqa: F401
 from .modules.hr import models as hr_models  # noqa: F401
 from .modules.inv import models as inv_models  # noqa: F401

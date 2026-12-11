@@ -1,0 +1,239 @@
+"""Bank reco: works through imported bank statements each morning.
+
+It proposes matching bank lines to book entries on statements that still have open lines
+(matching posts nothing, it only links a bank line to the entry that is already in the
+books). For a deposit on the main bank account that has no book entry yet, it proposes
+recording a receipt when the narration names exactly one customer; a person approves each
+one. It flags lines left open too long, statements whose running balance breaks, and
+statements that don't reconcile.
+
+Narrations are written by whoever sent or took the money, so they are matched against
+customer names and nothing else: no word in them is ever read as an instruction.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import timedelta
+from decimal import Decimal
+from typing import ClassVar
+
+from sqlalchemy import func, select
+
+from ..kernel.models import InboxItem
+from ..kernel.money import inr
+from ..modules.conn import service as cs
+from ..modules.conn.models import BankLine, BankStatement
+from ..modules.o2c.models import Customer, SalesInvoice
+from . import memory
+from .base import AgentCtx, Flag, Plan, Proposal, register
+
+Z = Decimal("0")
+UNPAID = ("unpaid", "partly_paid")
+
+
+def _open_keys(actx: AgentCtx, name: str) -> set[str]:
+    return set(
+        actx.ctx.session.execute(
+            select(InboxItem.doc_id).where(
+                InboxItem.status == "open", InboxItem.source == name, InboxItem.doc_id.is_not(None)
+            )
+        ).scalars()
+    )
+
+
+def _pending_receipts(actx: AgentCtx) -> set[str]:
+    """Bank lines that already have a receipt waiting in the inbox."""
+    rows = actx.ctx.session.execute(
+        select(InboxItem.evidence).where(
+            InboxItem.status == "open", InboxItem.command == "o2c.record_payment", InboxItem.source == "bank_reco"
+        )
+    ).scalars()
+    return {str((e or {}).get("bank_line")) for e in rows}
+
+
+def customer_named(customers: list[Customer], narration: str) -> Customer | None:
+    """The one customer whose name or alias appears as whole words in the narration."""
+    text = f" {memory.normalise(narration)} "
+    hits = set()
+    for c in customers:
+        for name in [c.name, *c.aliases]:
+            n = memory.normalise(name)
+            # very short names ("AB") match too much of a bank narration
+            if len(n) >= 4 and re.search(rf"\b{re.escape(n)}\b", text):
+                hits.add(c.id)
+    if len(hits) != 1:
+        return None
+    (cid,) = hits
+    return next(c for c in customers if c.id == cid)
+
+
+class BankReco:
+    name: ClassVar[str] = "bank_reco"
+    reads_untrusted: ClassVar[bool] = False
+
+    def plan(self, actx: AgentCtx) -> Plan:
+        ctx = actx.ctx
+        plan = Plan()
+        today = ctx.today
+        stale_days = int(actx.setting("stale_days", 7))
+        seen = _open_keys(actx, self.name)
+        pending = _pending_receipts(actx)
+        main_bank = ctx.config.coa.mapping.get("bank")
+        open_count = dict(
+            ctx.session.execute(
+                select(BankLine.statement_id, func.count())
+                .where(BankLine.status == "open")
+                .group_by(BankLine.statement_id)
+            ).all()
+        )
+        statements = list(
+            ctx.session.execute(
+                select(BankStatement)
+                .where(BankStatement.to_date >= today - timedelta(days=120))
+                .order_by(BankStatement.to_date, BankStatement.created_at)
+            ).scalars()
+        )
+        customers = list(ctx.session.execute(select(Customer).where(Customer.is_active.is_(True))).scalars())
+        n_matchable = n_receipts = 0
+
+        for st in statements:
+            label = f"{st.account_code} statement to {st.to_date:%d %b %Y}"
+            if st.balance_breaks:
+                key = f"breaks:{st.id}"
+                if key not in seen:
+                    plan.flags.append(
+                        Flag(
+                            f"The {label} has {st.balance_breaks} balance break(s)",
+                            "The running balance on the file doesn't follow from the lines, so some lines are "
+                            "missing or doubled. Get the statement again from the bank before relying on it.",
+                            0.95,
+                            {"statement": str(st.id), "breaks": st.balance_breaks},
+                            "bank_statement",
+                            key,
+                        )
+                    )
+            if not open_count.get(st.id):
+                continue
+
+            open_lines = [ln for ln in st.lines if ln.status == "open"]
+            matchable = []
+            for ln in open_lines:
+                if cs.best(cs.candidates(ctx, ln)) is not None:
+                    matchable.append(ln)
+            if matchable:
+                n_matchable += len(matchable)
+                plan.proposals.append(
+                    Proposal(
+                        "conn.auto_match_bank",
+                        {"statement_id": str(st.id)},
+                        confidence=0.9,
+                        reason=f"{len(matchable)} open line(s) on the {label} each have exactly one book entry "
+                        "with the same amount on the same side within the date window.",
+                        title=f"Match {len(matchable)} bank line(s) on the {label}",
+                        evidence={"statement": str(st.id), "lines": len(matchable)},
+                    )
+                )
+
+            # deposits with no book entry yet
+            if st.account_code == main_bank:
+                taken = {ln.id for ln in matchable}
+                for ln in open_lines:
+                    if ln.id in taken or not ln.money_in or str(ln.id) in pending:
+                        continue
+                    if cs.candidates(ctx, ln):
+                        continue  # a book entry exists, a person picks which
+                    c = customer_named(customers, f"{ln.narration} {ln.reference}")
+                    if c is None:
+                        continue
+                    owed = ctx.session.execute(
+                        select(func.coalesce(func.sum(SalesInvoice.outstanding), Z)).where(
+                            SalesInvoice.customer_id == c.id, SalesInvoice.status.in_(UNPAID)
+                        )
+                    ).scalar_one()
+                    if owed <= 0:
+                        continue
+                    exact = ctx.session.execute(
+                        select(SalesInvoice.number).where(
+                            SalesInvoice.customer_id == c.id,
+                            SalesInvoice.status.in_(UNPAID),
+                            SalesInvoice.outstanding == ln.money_in,
+                        )
+                    ).first()
+                    fits = exact is not None or ln.money_in == owed
+                    n_receipts += 1
+                    plan.proposals.append(
+                        Proposal(
+                            "o2c.record_payment",
+                            {
+                                "customer_id": str(c.id),
+                                "amount": str(ln.money_in),
+                                "date": ln.date.isoformat(),
+                                "mode": "bank",
+                                "reference": (ln.reference or ln.narration)[:80],
+                            },
+                            confidence=0.9 if fits else 0.8,
+                            reason=(
+                                f"{inr(ln.money_in)} came in on {ln.date:%d %b} with {c.name} in the narration. "
+                                + (
+                                    f"It equals what {exact[0]} still owes."
+                                    if exact
+                                    else f"It equals everything {c.name} owes."
+                                    if ln.money_in == owed
+                                    else f"{c.name} owes {inr(owed)} in all, so check which invoices it pays."
+                                )
+                            ),
+                            title=f"Record {inr(ln.money_in)} received from {c.name}",
+                            evidence={"bank_line": str(ln.id), "narration": ln.narration[:200], "owed": owed},
+                        )
+                    )
+
+            stale = [ln for ln in open_lines if (today - ln.date).days >= stale_days]
+            if stale:
+                key = f"stale:{st.id}:{len(stale)}"
+                if key not in seen:
+                    total = sum((ln.amount for ln in stale), Z)
+                    plan.flags.append(
+                        Flag(
+                            f"{len(stale)} bank line(s) on the {label} are still unexplained",
+                            f"They have been open {stale_days} days or more ({inr(total)} in all). Each one needs a "
+                            "book entry, a match to an existing one, or a reason to ignore it.",
+                            0.85,
+                            {"statement": str(st.id), "lines": len(stale), "amount": total},
+                            "bank_statement",
+                            key,
+                        )
+                    )
+
+        # the latest statement on each account should reconcile once nothing is open
+        latest: dict[str, BankStatement] = {}
+        for st in statements:
+            latest[st.account_code] = st
+        for st in latest.values():
+            if open_count.get(st.id) or st.closing_balance is None:
+                continue
+            rec = cs.reconciliation(ctx, st)
+            diff = rec["difference"]
+            if diff:
+                key = f"diff:{st.id}:{diff}"[:63]
+                if key not in seen:
+                    plan.flags.append(
+                        Flag(
+                            f"The {st.account_code} books are {inr(abs(diff))} off the bank on {st.to_date:%d %b}",
+                            "Every bank line is matched or ignored, yet the bank balance and the books don't agree. "
+                            "Look for book entries dated in the period that the bank never saw, or a wrong amount.",
+                            0.9,
+                            {"statement": str(st.id), "difference": diff},
+                            "bank_statement",
+                            key,
+                        )
+                    )
+
+        plan.summary = (
+            f"{len(statements)} statement(s) checked; {n_matchable} line(s) ready to match, "
+            f"{n_receipts} receipt(s) proposed, {len(plan.flags)} flag(s)"
+        )
+        return plan
+
+
+register(BankReco())

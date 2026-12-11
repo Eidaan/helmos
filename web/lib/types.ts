@@ -2188,3 +2188,194 @@ export interface ProjectInvoiceRef {
   before_gst: Money;
   [key: string]: unknown;
 }
+
+/* ------------------------------------------------------------------ banking and imports (connectors) */
+
+export type BankLineStatus = "open" | "matched" | "ignored";
+export type BankMatchHow = "auto" | "manual";
+export type DateOrder = "dmy" | "mdy";
+
+/** A bank or cash account that statements are imported into. */
+export interface BankAccount {
+  code: string;
+  name: string;
+  last_statement_to: ISODate | null;
+  last_closing_balance: Money | null;
+  open_lines: number;
+}
+
+export interface BankStatementSummary {
+  id: UUID;
+  account: string;
+  filename: string;
+  from: ISODate;
+  to: ISODate;
+  closing_balance: Money | null;
+  money_in: Money;
+  money_out: Money;
+  lines: number;
+  open: number;
+  matched: number;
+  ignored: number;
+  /** How many places the running balance did not follow from the line before. */
+  balance_breaks: number;
+  imported_at: ISODateTime;
+}
+
+/** A journal line that could explain a bank line, best first. */
+export interface BankCandidate {
+  journal_line_id: UUID;
+  entry_id: UUID;
+  number: string;
+  date: ISODate;
+  memo: string;
+  source_type: string | null;
+  /** Days between the bank line and the entry; older servers send days_apart. */
+  days?: number;
+  days_apart?: number;
+  score?: number;
+}
+
+export interface BankLine {
+  id: UUID;
+  line_no: number;
+  date: ISODate;
+  narration: string;
+  reference: string;
+  in: Money;
+  out: Money;
+  balance: Money | null;
+  status: BankLineStatus;
+  matched_how: BankMatchHow | null;
+  note: string;
+  entry: { entry_id: UUID; number: string; date: ISODate; memo: string } | null;
+  /** Only on open lines. */
+  candidates?: BankCandidate[];
+}
+
+export interface BookEntryNotInBank {
+  journal_line_id: UUID;
+  number: string;
+  date: ISODate;
+  memo: string;
+  in: Money;
+  out: Money;
+}
+
+export interface BankReconciliation {
+  as_of: ISODate;
+  book_balance: Money;
+  bank_balance: Money | null;
+  in_bank_not_in_books: { in: Money; out: Money };
+  in_books_not_in_bank: { in: Money; out: Money };
+  book_entries_not_in_bank: BookEntryNotInBank[];
+  difference: Money | null;
+  reconciled: boolean;
+}
+
+export interface BankStatementDetail {
+  id: UUID;
+  account: string;
+  filename: string;
+  from: ISODate;
+  to: ISODate;
+  opening_balance: Money | null;
+  closing_balance: Money | null;
+  money_in: Money;
+  money_out: Money;
+  balance_breaks: number;
+  activity?: AuditEvent[];
+  lines: BankLine[];
+  reconciliation: BankReconciliation;
+}
+
+export type ImportKind = "bank_statement" | "tally";
+
+export interface ImportRecord {
+  id: UUID;
+  kind: ImportKind | string;
+  filename: string;
+  summary: Record<string, unknown>;
+  at: ISODateTime;
+  by: string;
+}
+
+/** What conn.import_bank_statement returns. */
+export interface BankStatementImported {
+  id: UUID;
+  account: string;
+  from: ISODate;
+  to: ISODate;
+  lines: number;
+  already_imported: number;
+  money_in: Money;
+  money_out: Money;
+  closing_balance: Money | null;
+  /** Line numbers where the running balance breaks. */
+  balance_breaks: number[];
+  columns: Record<string, string>;
+}
+
+export interface BankAutoMatch {
+  id: UUID;
+  matched: number;
+  open: number;
+  matches: unknown[];
+}
+
+export interface TallyCustomer {
+  name: string;
+  gstin: string | null;
+  state_code: string | null;
+  email: string | null;
+  address: string | null;
+  aliases: string[];
+  opening: Money | null;
+  exists: boolean;
+  problem: string | null;
+}
+
+export interface TallyItem {
+  name: string;
+  sku: string;
+  unit: string | null;
+  hsn: string | null;
+  gst_rate: Decimal | null;
+  opening_qty: Decimal | null;
+  opening_rate: Money | null;
+  opening_value: Money | null;
+  exists: boolean;
+  problem: string | null;
+}
+
+export interface TallyLedger {
+  name: string;
+  group: string;
+  primary: string;
+  opening: Money | null;
+  /** Why the ledger is left out of the import, when it is. */
+  left_out?: string | null;
+  account?: string | null;
+  problem?: string | null;
+}
+
+export interface TallyPreview {
+  customers: TallyCustomer[];
+  items: TallyItem[];
+  ledgers: TallyLedger[];
+  opening_journal: { account: string; debit: Money; credit: Money }[];
+  ledgers_needing_an_account: string[];
+  warnings: string[];
+  counts: { customers_new: number; items_new: number; groups: number; ledgers: number };
+}
+
+/** What conn.import_tally returns. */
+export interface TallyImported {
+  /** How many customers and items were created. */
+  customers: number;
+  items: number;
+  skipped: string[];
+  opening_stock: { entry_id: UUID; number: string; lines: number } | null;
+  opening_journal: { status: string; number: string | null; inbox_item_id: UUID | null } | null;
+  warnings: string[];
+}
