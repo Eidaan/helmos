@@ -41,6 +41,7 @@ coa:
     - {code: "2430", name: Professional tax payable, type: liability, parent: "2000"}
     - {code: "2440", name: TDS on salaries payable, type: liability, parent: "2000"}
     - {code: "6210", name: Employer PF and ESI, type: expense, parent: "6000"}
+    - {code: "6700", name: Project expenses, type: expense, parent: "6000"}
   mapping:
     receivable: "1300"
     bank: "1200"
@@ -69,3 +70,4 @@ coa:
     esi_payable: "2420"
     pt_payable: "2430"
     tds_salary_payable: "2440"
+    project_expenses: "6700"

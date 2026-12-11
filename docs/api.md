@@ -69,6 +69,9 @@ GET /api/hr/employees?status=active|exited, /api/hr/employees/{code}   (leave ba
 GET /api/hr/leave?status=&employee=
 GET /api/hr/payroll-runs?include_cancelled=, /api/hr/payroll-runs/{id}   (read:pay.salaries)
 GET /api/hr/statutory                           (PF, ESI, PT and TDS by month: due, paid, left, due date; read:pay.statutory)
+GET /api/proj/overview                         (projects by status, hours waiting, ready to bill; costs only for pay viewers)
+GET /api/proj/projects?status=open|active|on_hold|completed|cancelled, /api/proj/projects/{code}
+GET /api/proj/time?status=&project=&employee=   (read:proj.time)
 GET /api/audit, /api/audit/verify, /api/config
 ```
 
@@ -98,13 +101,14 @@ POST /api/commands/agents.set_limits         {agent, action, max_amount?, min_co
 `setup.apply` replaces the company's overrides (keeping company details) and seeds any new
 accounts and warehouses. The pack cannot change once the books have a journal or stock
 entry. Overrides may only touch company, GST, approvals, agents (enabled, settings,
-description), inventory, fields and numbering, so a description can never grant roles or
+description), inventory, manufacturing, HR, projects, fields and numbering, so a description can never grant roles or
 autonomy.
 
 Pay is private. Without `read:pay.salaries`, employee reads leave out salaries and mask
 PAN, UAN and ESIC numbers, payroll routes answer 403, audit events of pay commands show
 `{"withheld": "pay data"}` in place of their payload, and the `payroll_prep` agent's runs
-and Inbox items are hidden.
+and Inbox items are hidden. Project reads follow the same line: cost rates, project cost,
+margin and cost budgets come back only for pay viewers.
 
 Each read needs a `read:` permission (for example `read:o2c.customers`); viewers get the
 reads only.

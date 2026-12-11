@@ -84,6 +84,11 @@ against salaries payable and the statutory payables, dated the last day of the m
 cancelling one reverses that entry. Salary structures and statutory payments are
 append-only; a salary changes by adding a structure with a new effective date.
 
+Projects link work to invoices rather than posting it: an approved hour, a finished
+milestone or a billable expense carries the invoice it was billed on, and counts as billed
+only while that invoice is not cancelled. Project expenses post to the project expenses
+account when recorded.
+
 ## Audit
 
 `audit_events` is an append-only hash chain: each event stores the hash of the previous

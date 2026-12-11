@@ -5,10 +5,11 @@ roles:
     permissions: ["*"]
   finance_head:
     description: Approves credit, large orders, journals and GST payments; owns the books.
-    permissions: ["o2c.*", "gl.*", "gst.*", "hr.*", "kernel.approve", "agents.run", "read:*", "read:pay.*"]
+    permissions: ["o2c.*", "gl.*", "gst.*", "hr.*", "proj.*", "kernel.approve", "agents.run", "read:*", "read:pay.*"]
   sales_manager:
     description: Runs the sales team and approves deep discounts.
     permissions:
+      - proj.log_time
       - o2c.create_customer
       - o2c.update_customer
       - o2c.create_item
@@ -24,6 +25,7 @@ roles:
   sales_exec:
     description: Creates customers, quotes, orders and deliveries.
     permissions:
+      - proj.log_time
       - o2c.create_customer
       - o2c.update_customer
       - o2c.create_quote
@@ -38,6 +40,7 @@ roles:
   accountant:
     description: Raises invoices, records receipts, posts journals and prepares GST payments.
     permissions:
+      - proj.log_time
       - o2c.create_invoice
       - o2c.submit_invoice
       - o2c.cancel_invoice
@@ -53,10 +56,13 @@ roles:
       - gst.import_gstr2b
       - gst.resolve_2b_line
       - gst.mark_return_filed
+      - proj.create_invoice
+      - proj.record_expense
       - read:*
   hr_manager:
     description: Keeps people records, salaries and leave, and prepares payroll for the finance head.
     permissions:
+      - proj.log_time
       - hr.create_employee
       - hr.update_employee
       - hr.exit_employee
@@ -67,6 +73,23 @@ roles:
       - agents.run
       - read:hr.*
       - read:pay.*
+      - read:agents.*
+  project_manager:
+    description: Runs projects, keeps their teams, rates and milestones, approves time and drafts project invoices.
+    permissions:
+      - proj.create_project
+      - proj.update_project
+      - proj.set_status
+      - proj.set_budget
+      - proj.*member
+      - proj.*milestone
+      - proj.*time
+      - proj.record_expense
+      - proj.create_invoice
+      - agents.run
+      - read:proj.*
+      - read:hr.employees
+      - read:o2c.customers
       - read:agents.*
   viewer:
     description: Read-only access.

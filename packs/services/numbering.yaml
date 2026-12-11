@@ -9,3 +9,5 @@ numbering:
   journal: "JV/{fy}/{seq:05d}"
   employee: "EMP-{seq:04d}"
   payroll_run: "PAY/{fy}/{seq:03d}"
+  project: "PRJ-{seq:04d}"
+  project_expense: "PEX/{fy}/{seq:05d}"

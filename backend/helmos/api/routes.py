@@ -46,6 +46,8 @@ from ..modules.mfg import queries as MQ
 from ..modules.mfg import service as mf
 from ..modules.o2c import queries as Q
 from ..modules.o2c.models import SalesInvoice, SalesOrder
+from ..modules.proj import queries as PQ
+from ..modules.proj import service as prj
 from ..modules.setup.commands import has_books
 from ..modules.setup.describe import plan_setup
 from .deps import RateLimiter, Req, client_ip, current
@@ -523,6 +525,50 @@ def hr_run(run_id: str, r: Req = Depends(current)) -> dict[str, Any]:
 def hr_statutory(r: Req = Depends(current)) -> dict[str, Any]:
     _hr(r, "read:pay.statutory")
     return HQ.statutory(r.ctx)
+
+
+# ------------------------------------------------------------------ project reads
+# Costs, cost rates and margins come from salaries, so they need read:pay.salaries too.
+
+
+def _proj(r: Req, permission: str) -> None:
+    r.require(permission)
+    prj.require_enabled(r.ctx)
+
+
+@router.get("/proj/overview", tags=["projects"])
+def proj_overview(r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:proj.projects")
+    return PQ.overview(r.ctx, pay=_sees_pay(r))
+
+
+@router.get("/proj/projects", tags=["projects"])
+def proj_projects(
+    status: Literal["open", "active", "on_hold", "completed", "cancelled"] | None = None,
+    r: Req = Depends(current),
+) -> list[dict[str, Any]]:
+    _proj(r, "read:proj.projects")
+    return PQ.list_projects(r.ctx, status=status, pay=_sees_pay(r))
+
+
+@router.get("/proj/projects/{code}", tags=["projects"])
+def proj_project(code: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _proj(r, "read:proj.projects")
+    d = PQ.project_detail(r.ctx, code, pay=_sees_pay(r))
+    d["activity"] = _doc_activity(r, d["id"])
+    return d
+
+
+@router.get("/proj/time", tags=["projects"])
+def proj_time(
+    status: Literal["submitted", "approved", "rejected"] | None = None,
+    project: str | None = Query(default=None, max_length=20),
+    employee: str | None = Query(default=None, max_length=20),
+    since: date | None = None,
+    r: Req = Depends(current),
+) -> list[dict[str, Any]]:
+    _proj(r, "read:proj.time")
+    return PQ.list_time(r.ctx, status=status, project=project, employee=employee, since=since, pay=_sees_pay(r))
 
 
 @router.get("/today", tags=["reports"])

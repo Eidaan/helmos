@@ -22,6 +22,9 @@ export function docHref(docType: string | null, docId: string | null): string | 
   if (docType === "work_order") return `/make/work-orders/${docId}`;
   if (docType === "payroll_run") return `/people/payroll/${docId}`;
   if (docType === "leave") return "/people/leave";
+  // Project pages are keyed by code, which an audit event does not carry.
+  if (docType === "project") return "/projects";
+  if (docType === "time_entry") return "/projects/time";
   const k = DOC_HREF[docType];
   return k ? `/sales/${k}/${docId}` : null;
 }
@@ -44,6 +47,19 @@ const COMMAND_LABEL: Record<string, string> = {
   "hr.pay_payroll_run": "Recorded payroll paid",
   "hr.cancel_payroll_run": "Cancelled payroll",
   "hr.pay_statutory": "Recorded a statutory payment",
+  "proj.create_project": "Opened a project",
+  "proj.update_project": "Updated a project",
+  "proj.set_status": "Changed a project's status",
+  "proj.set_budget": "Changed a project's budget",
+  "proj.add_member": "Added to a project team",
+  "proj.remove_member": "Took off a project team",
+  "proj.add_milestone": "Added a milestone",
+  "proj.complete_milestone": "Marked a milestone done",
+  "proj.log_time": "Logged time",
+  "proj.decide_time": "Decided time",
+  "proj.write_off_time": "Wrote off time",
+  "proj.record_expense": "Recorded a project expense",
+  "proj.create_invoice": "Drafted a project invoice",
 };
 
 /** A short sentence about what an audit event did. */
@@ -58,6 +74,11 @@ export function describe(e: AuditEvent): string {
   }
   // People commands name the person rather than a status.
   if (/^hr\.(create|update|exit)_employee$|^hr\.set_salary$/.test(e.command) && typeof result.name === "string") return `${verb}: ${result.name}`;
+  // Project commands name the project, or the milestone that was done.
+  if (e.command === "proj.complete_milestone" && typeof result.name === "string") return `${verb}: ${result.name}`;
+  if (/^proj\.(create_project|update_project|set_status|set_budget|add_member|remove_member|add_milestone)$/.test(e.command) && typeof result.code === "string") {
+    return `${verb}: ${result.code}${typeof result.status === "string" ? ` (${result.status.replace(/_/g, " ")})` : ""}`;
+  }
   const number = typeof result.number === "string" && !result.number.startsWith("DRAFT-") ? ` ${result.number}` : "";
   const status = typeof result.status === "string" ? ` (${result.status.replace(/_/g, " ")})` : "";
   return `${verb}${number}${status}`;

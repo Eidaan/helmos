@@ -18,8 +18,8 @@ Case shapes (YAML, under ``evals/``):
 
 A case may set ``today:`` (the date the agent wakes up on) and ``setup:``, a list of
 ``{command, payload}`` steps run before the agent, all rolled back afterwards. In a payload,
-``customer: <name>`` becomes the fixture's ``customer_id`` and ``$last`` the id the previous
-step returned.
+``customer: <name>`` becomes the fixture's ``customer_id`` (its code for ``proj.*`` steps)
+and ``$last``, alone or inside a list, the id the previous step returned.
 """
 
 from __future__ import annotations
@@ -42,6 +42,7 @@ from ..kernel import commands
 from ..kernel.context import SYSTEM, Ctx, agent_actor
 from ..kernel.models import AgentEvalResult
 from ..kernel.settings import load_config, update_overrides
+from ..modules.o2c.models import Customer
 from .base import AGENTS, AgentCtx, Trigger
 from .runtime import run_agent
 
@@ -102,13 +103,25 @@ def _trigger(case: dict[str, Any]) -> Trigger:
     return Trigger("email", text=e.get("body", ""), sender=e.get("from"), subject=e.get("subject"), ref=case["id"])
 
 
+def _sub(v: Any, last: str | None) -> Any:
+    if v == "$last":
+        return last
+    if isinstance(v, list):
+        return [last if x == "$last" else x for x in v]
+    return v
+
+
 def _setup(ctx: Ctx, steps: list[dict[str, Any]], customers: dict[str, str]) -> None:
     last: str | None = None
     for step in steps:
         payload = dict(step.get("payload", {}))
         if "customer" in payload:
-            payload["customer_id"] = customers[payload.pop("customer")]
-        payload = {k: (last if v == "$last" else v) for k, v in payload.items()}
+            cid = customers[payload.pop("customer")]
+            if step["command"].startswith("proj."):  # projects name their customer by code
+                payload["customer"] = ctx.session.get(Customer, uuid.UUID(cid)).code
+            else:
+                payload["customer_id"] = cid
+        payload = {k: _sub(v, last) for k, v in payload.items()}
         out = commands.execute(ctx, step["command"], payload, approvals=[_SETUP_APPROVER])
         if out.status != "done":
             raise RuntimeError(f"setup step {step['command']} did not run: {out.rules}")

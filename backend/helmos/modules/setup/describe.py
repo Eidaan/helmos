@@ -705,9 +705,9 @@ class _Planner:
 
     # ---------------------------------------------------------------- people
 
-    def people(self) -> None:
+    def people(self, pack: str) -> None:
         """Payroll is on in every pack; a one-person business, or one whose payroll is run
-        elsewhere, does without it."""
+        elsewhere, does without it (and so without projects, which cost time from salaries)."""
         alone = self.t.find(
             (
                 "no employees",
@@ -732,6 +732,50 @@ class _Planner:
         why = "There is nobody on the payroll" if alone else "Payroll is run outside Helmos"
         self.choose("hr.enabled", "Payroll", False, why, pos)
         self.choose("agents.payroll_prep.enabled", "Payroll prep agent", False, why, pos)
+        if load_pack_raw(pack).get("projects", {}).get("enabled"):
+            why = "Projects cost hours from salaries, and there is no payroll"
+            self.choose("projects.enabled", "Projects and timesheets", False, why, pos)
+            self.choose("agents.project_watch.enabled", "Project watch", False, why, pos)
+
+    # ---------------------------------------------------------------- projects
+
+    def projects(self, pack: str) -> None:
+        """A company that bills clients for project work or hours gets projects and timesheets,
+        as long as it keeps payroll (time is costed from salaries)."""
+        if load_pack_raw(pack).get("projects", {}).get("enabled"):
+            return
+        if self.over.get("hr", {}).get("enabled") is False:
+            return
+        hits = self.t.find(
+            (
+                "timesheet",
+                "timesheets",
+                "billable hours",
+                "bill by the hour",
+                "bill hourly",
+                "hourly billing",
+                "time and material",
+                "time and materials",
+                "client projects",
+                "project-based",
+                "fixed-price projects",
+                "milestone billing",
+                "installation projects",
+            )
+        )
+        if not hits:
+            return
+        pos = hits[0][1]
+        why = "Work is billed to clients by the project or by the hour"
+        self.choose("projects.enabled", "Projects and timesheets", True, why, pos)
+        self.choose(
+            "agents.project_watch.enabled",
+            "Project watch",
+            True,
+            "It drafts project invoices at month end and watches budgets",
+            pos,
+            0.8,
+        )
 
     # ---------------------------------------------------------------- agents
 
@@ -866,7 +910,8 @@ def plan_setup(text: str, current_pack: str | None = None) -> SetupPlan:
     p.fiscal_year()
     p.stock(pack)
     p.making(pack)
-    p.people()
+    p.people(pack)
+    p.projects(pack)
     p.agents(pack)
     p.approvals(pack)
     confs = [c.confidence for c in p.choices]
@@ -874,7 +919,18 @@ def plan_setup(text: str, current_pack: str | None = None) -> SetupPlan:
     return SetupPlan(pack, p.over, p.choices, p.questions, conf)
 
 
-ALLOWED_KEYS = {"company", "gst", "approvals", "agents", "inventory", "manufacturing", "hr", "fields", "numbering"}
+ALLOWED_KEYS = {
+    "company",
+    "gst",
+    "approvals",
+    "agents",
+    "inventory",
+    "manufacturing",
+    "hr",
+    "projects",
+    "fields",
+    "numbering",
+}
 AGENT_KEYS = {"enabled", "settings", "description"}
 
 

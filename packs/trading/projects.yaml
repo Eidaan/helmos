@@ -1,0 +1,10 @@
+# Client projects: teams with hourly rates, timesheets, milestones, project expenses,
+# billing through GST invoices, and budgets against what was spent. Needs HR on, because
+# teams and timesheets are kept against employees.
+projects:
+  enabled: false
+  hours_per_day: "8"      # with days_per_month, the standard hours that spread a salary into
+  days_per_month: "22"    # an hourly cost (salary plus employer PF and ESI)
+  max_hours_per_day: "16" # one person, across all projects
+  lock_after_days: 45     # time older than this cannot be logged
+  billing_sku: null       # the service item invoices use when a project names none

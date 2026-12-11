@@ -36,6 +36,7 @@ PACK_FILES = (
     "inventory.yaml",
     "manufacturing.yaml",
     "hr.yaml",
+    "projects.yaml",
 )
 
 
@@ -268,6 +269,24 @@ class HrConfig(_Strict):
     leave: dict[str, LeavePolicy] = Field(default_factory=dict)
 
 
+PROJECT_ACCOUNTS = ("project_expenses",)
+
+
+class ProjectsConfig(_Strict):
+    """Client projects: teams, timesheets, milestones, expenses, billing and profitability.
+
+    Labour cost is the person's monthly salary plus the employer's PF and ESI, spread over
+    ``hours_per_day`` times ``days_per_month`` hours. It is pay data, so only people who can
+    see pay see costs and margins."""
+
+    enabled: bool = False
+    hours_per_day: Decimal = Field(default=Decimal("8"), gt=0, le=24)
+    days_per_month: Decimal = Field(default=Decimal("22"), gt=0, le=31)
+    max_hours_per_day: Decimal = Field(default=Decimal("16"), gt=0, le=24)  # one person, all projects
+    lock_after_days: int = Field(default=45, ge=1, le=366)  # time older than this cannot be logged
+    billing_sku: str | None = None  # the service item invoices use when a project names none
+
+
 class CompanyConfig(_Strict):
     pack: PackInfo
     company: CompanyInfo = CompanyInfo()
@@ -282,6 +301,7 @@ class CompanyConfig(_Strict):
     inventory: InventoryConfig = InventoryConfig()
     manufacturing: ManufacturingConfig = ManufacturingConfig()
     hr: HrConfig = HrConfig()
+    projects: ProjectsConfig = ProjectsConfig()
 
     @model_validator(mode="after")
     def _inventory_accounts(self) -> CompanyConfig:
@@ -306,6 +326,12 @@ class CompanyConfig(_Strict):
                 raise ValueError(f"payroll is on but the chart of accounts maps no account for: {missing}")
             if "unpaid" in self.hr.leave and self.hr.leave["unpaid"].paid:
                 raise ValueError("unpaid leave cannot be paid")
+        if self.projects.enabled:
+            if not self.hr.enabled:
+                raise ValueError("projects need HR switched on: teams and timesheets are kept against employees")
+            missing = [k for k in PROJECT_ACCOUNTS if k not in self.coa.mapping]
+            if missing:
+                raise ValueError(f"projects are on but the chart of accounts maps no account for: {missing}")
         return self
 
     @field_validator("numbering")

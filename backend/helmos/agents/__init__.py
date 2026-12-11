@@ -10,6 +10,7 @@ from . import (  # noqa: F401  (registers)
     order_intake,
     payroll_prep,
     production_planner,
+    project_watch,
     promotion,
     setup_agent,
     stock_agents,

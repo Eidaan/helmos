@@ -47,6 +47,15 @@ import type {
   PayrollRunDetail,
   PayrollRunRef,
   PayrollRunSummary,
+  ProjectBilling,
+  ProjectDetail,
+  ProjectExpenseRef,
+  ProjectFilter,
+  ProjectInvoiceRef,
+  ProjectRef,
+  ProjectStatus,
+  ProjectsOverview,
+  ProjectSummary,
   SalaryIn,
   StatutoryKind,
   StatutoryPaymentRef,
@@ -107,6 +116,10 @@ import type {
   StockStatus,
   StockSummary,
   TdsReport,
+  TimeDecision,
+  TimeEntry,
+  TimeEntryRef,
+  TimeStatus,
   Today,
   TrialBalance,
   UUID,
@@ -336,6 +349,13 @@ export const listPayrollRuns = (opts: { include_cancelled?: boolean } = {}) =>
   get<PayrollRunSummary[]>("/hr/payroll-runs", { include_cancelled: opts.include_cancelled ? true : undefined });
 export const getPayrollRun = (id: string) => get<PayrollRunDetail>(`/hr/payroll-runs/${encodeURIComponent(id)}`);
 export const getStatutory = () => get<StatutoryReport>("/hr/statutory");
+
+/* ------------------------------------------------------------------ projects */
+
+export const getProjectsOverview = () => get<ProjectsOverview>("/proj/overview");
+export const listProjects = (opts: { status?: ProjectFilter } = {}) => get<ProjectSummary[]>("/proj/projects", opts);
+export const getProject = (code: string) => get<ProjectDetail>(`/proj/projects/${encodeURIComponent(code)}`);
+export const listTime = (opts: { status?: TimeStatus; project?: string; employee?: string; since?: string } = {}) => get<TimeEntry[]>("/proj/time", opts);
 
 /* ------------------------------------------------------------------ GST */
 
@@ -654,3 +674,54 @@ export const payPayrollRun = (payload: { run_id: string; paid_on?: string }) => 
 export const cancelPayrollRun = (payload: { run_id: string; reason: string }) => runCommand<PayrollRunRef>("hr.cancel_payroll_run", payload);
 export const payStatutory = (payload: { kind: StatutoryKind; period: string; amount: string; paid_on?: string; reference: string }) =>
   runCommand<StatutoryPaymentRef>("hr.pay_statutory", payload);
+
+/* ------------------------------------------------------------------ project commands */
+
+export interface ProjectMemberIn {
+  employee: string;
+  bill_rate?: string;
+  role?: string;
+}
+
+export interface MilestoneIn {
+  name: string;
+  due_date?: string;
+  amount?: string;
+}
+
+export interface ProjectIn {
+  code?: string;
+  name: string;
+  customer?: string;
+  billing: ProjectBilling;
+  start_date: string;
+  end_date?: string;
+  manager?: string;
+  item?: string;
+  contract_value?: string;
+  budget_hours?: string;
+  budget_cost?: string;
+  members?: ProjectMemberIn[];
+  milestones?: MilestoneIn[];
+  notes?: string;
+}
+
+export const createProject = (payload: ProjectIn) => runCommand<ProjectRef>("proj.create_project", { ...payload });
+export const setProjectStatus = (payload: { code: string; status: ProjectStatus; reason: string }) => runCommand<ProjectRef>("proj.set_status", payload);
+export const completeMilestone = (payload: { milestone_id: string; done_on?: string }) => runCommand<ProjectRef>("proj.complete_milestone", payload);
+/** Without employee the hours are the logger's own; billable defaults from the project's billing. */
+export const logTime = (payload: { code: string; date: string; hours: string; task?: string; billable?: boolean; employee?: string }) =>
+  runCommand<TimeEntryRef>("proj.log_time", payload);
+/** A rejection needs a note. */
+export const decideTime = (payload: { entry_ids: string[]; approve: boolean; note: string }) => runCommand<TimeDecision>("proj.decide_time", payload);
+export const recordProjectExpense = (payload: {
+  code: string;
+  date?: string;
+  description: string;
+  amount: string;
+  billable: boolean;
+  paid_from: "bank" | "cash";
+  reference?: string;
+}) => runCommand<ProjectExpenseRef>("proj.record_expense", payload);
+/** Drafts a GST invoice for what is ready to bill. Nothing posts until it is submitted. */
+export const createProjectInvoice = (payload: { code: string; upto?: string }) => runCommand<ProjectInvoiceRef>("proj.create_invoice", payload);

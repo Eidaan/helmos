@@ -135,6 +135,8 @@ cases:
         pack: services
         overrides.hr.enabled: "False"
         overrides.agents.payroll_prep.enabled: "False"
+        overrides.projects.enabled: "False"
+        overrides.agents.project_watch.enabled: "False"
 
   - id: team_keeps_payroll
     description: >
@@ -144,3 +146,22 @@ cases:
       setup:
         pack: trading
         overrides.hr: absent
+
+  - id: trader_with_installation_projects
+    description: >
+      Mansi Cool Systems trades air conditioners from our Pune warehouse and also takes on
+      installation projects for offices, billed on milestones. We keep timesheets for the
+      fitters. Turnover is about Rs 4 crore.
+    expect:
+      setup:
+        pack: trading
+        overrides.projects.enabled: "True"
+        overrides.agents.project_watch.enabled: "True"
+
+  - id: plain_trader_has_no_projects
+    description: >
+      Mansi Foods distributes packaged snacks from our Nagpur warehouse with a team of 14 people.
+    expect:
+      setup:
+        pack: trading
+        overrides.projects: absent

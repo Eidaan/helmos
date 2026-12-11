@@ -1,0 +1,108 @@
+# Project watch drafts an invoice for a client project once last month's approved hours,
+# finished milestones and billable expenses are worth billing, and flags budgets running
+# out, late milestones, projects past their end date and projects nobody is logging time
+# on. Cases switch projects on for the trading eval company, hire one person and add a
+# consulting item (SAC 9983, so it is a service, never stocked).
+agent: project_watch
+suite: project_watch_v1
+cases:
+  - id: last_month_hours_are_invoiced
+    today: "2026-07-03"
+    config: {projects: {enabled: true}}
+    setup:
+      - command: hr.create_employee
+        payload: {code: E1, name: Eidaan, join_date: "2026-01-01", salary: {basic: "30000", hra: "12000", special: "8000"}}
+      - {command: o2c.create_item, payload: {sku: SVC-CONSULT, name: Consulting, hsn: "998311", uom: HRS, rate: "2000", gst_rate: "18"}}
+      - command: proj.create_project
+        payload: {code: P1, name: Shop rebuild, customer: Konkan Retail LLP, start_date: "2026-06-01", item: SVC-CONSULT,
+                  members: [{employee: E1, bill_rate: "2000"}]}
+      - {command: proj.log_time, payload: {code: P1, employee: E1, date: "2026-06-10", hours: "6"}}
+      - {command: proj.decide_time, payload: {entry_ids: [$last], approve: true}}
+    expect: {proposes: proj.create_invoice, proposals: 1, first_payload: {code: P1, upto: "2026-06-30"}}
+
+  - id: small_amount_waits
+    today: "2026-07-03"
+    config: {projects: {enabled: true}}
+    setup:
+      - command: hr.create_employee
+        payload: {code: E1, name: Eidaan, join_date: "2026-01-01", salary: {basic: "30000"}}
+      - {command: o2c.create_item, payload: {sku: SVC-CONSULT, name: Consulting, hsn: "998311", uom: HRS, rate: "2000", gst_rate: "18"}}
+      - command: proj.create_project
+        payload: {code: P1, name: Shop rebuild, customer: Konkan Retail LLP, start_date: "2026-06-01", item: SVC-CONSULT,
+                  members: [{employee: E1, bill_rate: "2000"}]}
+      - {command: proj.log_time, payload: {code: P1, employee: E1, date: "2026-06-10", hours: "1"}}
+      - {command: proj.decide_time, payload: {entry_ids: [$last], approve: true}}
+    expect: {proposals: 0}
+
+  - id: this_month_waits_for_month_end
+    today: "2026-07-20"
+    config: {projects: {enabled: true}}
+    setup:
+      - command: hr.create_employee
+        payload: {code: E1, name: Eidaan, join_date: "2026-01-01", salary: {basic: "30000"}}
+      - {command: o2c.create_item, payload: {sku: SVC-CONSULT, name: Consulting, hsn: "998311", uom: HRS, rate: "2000", gst_rate: "18"}}
+      - command: proj.create_project
+        payload: {code: P1, name: Shop rebuild, customer: Konkan Retail LLP, start_date: "2026-07-01", item: SVC-CONSULT,
+                  members: [{employee: E1, bill_rate: "2000"}]}
+      - {command: proj.log_time, payload: {code: P1, employee: E1, date: "2026-07-14", hours: "8"}}
+      - {command: proj.decide_time, payload: {entry_ids: [$last], approve: true}}
+    expect: {proposals: 0}
+
+  - id: open_milestones_wait
+    today: "2026-07-03"
+    config: {projects: {enabled: true}}
+    setup:
+      - {command: o2c.create_item, payload: {sku: SVC-CONSULT, name: Consulting, hsn: "998311", uom: HRS, rate: "2000", gst_rate: "18"}}
+      - command: proj.create_project
+        payload: {code: P2, name: Store fit-out design, customer: Deccan Stores, billing: fixed, start_date: "2026-06-01",
+                  item: SVC-CONSULT, contract_value: "90000", milestones: [{name: Concept, amount: "30000"}, {name: Drawings, amount: "60000"}]}
+    expect: {proposals: 0, no_flags_matching: [is late]}
+
+  - id: budget_overrun_is_flagged
+    today: "2026-07-03"
+    config: {projects: {enabled: true}}
+    setup:
+      - command: hr.create_employee
+        payload: {code: E1, name: Eidaan, join_date: "2026-01-01", salary: {basic: "30000"}}
+      - {command: o2c.create_item, payload: {sku: SVC-CONSULT, name: Consulting, hsn: "998311", uom: HRS, rate: "2000", gst_rate: "18"}}
+      - command: proj.create_project
+        payload: {code: P1, name: Shop rebuild, customer: Konkan Retail LLP, start_date: "2026-06-01", item: SVC-CONSULT,
+                  budget_hours: "5", members: [{employee: E1, bill_rate: "2000"}]}
+      - {command: proj.log_time, payload: {code: P1, employee: E1, date: "2026-06-10", hours: "6"}}
+      - {command: proj.decide_time, payload: {entry_ids: [$last], approve: true}}
+    expect: {flags_include: [p1 has used 120.0% of its budget hours]}
+
+  - id: late_milestone_is_flagged
+    today: "2026-07-03"
+    config: {projects: {enabled: true}}
+    setup:
+      - {command: o2c.create_item, payload: {sku: SVC-CONSULT, name: Consulting, hsn: "998311", uom: HRS, rate: "2000", gst_rate: "18"}}
+      - command: proj.create_project
+        payload: {code: P2, name: Store fit-out design, customer: Deccan Stores, billing: fixed, start_date: "2026-06-01",
+                  end_date: "2026-08-31", item: SVC-CONSULT, contract_value: "90000",
+                  milestones: [{name: Concept, due_date: "2026-06-20", amount: "30000"}, {name: Drawings, due_date: "2026-08-15", amount: "60000"}]}
+    expect: {flags_include: [p2 milestone concept is late], no_flags_matching: [drawings], proposals: 0}
+
+  - id: past_end_date_is_flagged
+    today: "2026-07-03"
+    config: {projects: {enabled: true}}
+    setup:
+      - command: proj.create_project
+        payload: {code: OPS, name: Office move, billing: internal, start_date: "2026-05-01", end_date: "2026-06-15"}
+    expect: {flags_include: [ops is past its end date], proposals: 0}
+
+  - id: internal_time_is_never_invoiced
+    today: "2026-07-03"
+    config: {projects: {enabled: true}}
+    setup:
+      - command: hr.create_employee
+        payload: {code: E1, name: Eidaan, join_date: "2026-01-01", salary: {basic: "30000"}}
+      - command: proj.create_project
+        payload: {code: OPS, name: Office move, billing: internal, start_date: "2026-06-01", members: [{employee: E1}]}
+      - {command: proj.log_time, payload: {code: OPS, employee: E1, date: "2026-06-10", hours: "8"}}
+      - {command: proj.decide_time, payload: {entry_ids: [$last], approve: true}}
+    expect: {proposals: 0}
+
+  - id: projects_off_stays_quiet
+    today: "2026-07-03"
+    expect: {proposals: 0, no_flags_matching: [project, budget, milestone]}

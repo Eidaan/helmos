@@ -91,3 +91,14 @@ agents:
       prepare_from_day: 25
       due_warn_days: 5
       change_flag_pct: 10
+  project_watch:
+    description: Watches projects each morning. Drafts invoices for approved hours from past months and for finished milestones, and flags budgets running out, time waiting for approval, late milestones, projects past their end date and projects where nobody has logged time.
+    permissions: [proj.create_invoice, "read:*"]
+    actions:
+      proj.create_invoice: {autonomy: L2, daily_cap: 20, min_confidence: 0.8}
+    settings:
+      min_invoice: 5000
+      budget_warn_pct: 80
+      approve_after_days: 3
+      quiet_days: 14
+    enabled: false

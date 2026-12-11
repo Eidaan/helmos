@@ -46,6 +46,15 @@ Modules so far, built for Indian businesses:
   and the Inbox. A `payroll_prep` agent prepares the month's run and flags missing
   salaries, leave waiting for a decision, big changes against last month and dues coming
   up. Built from public Indian rules.
+- **Projects**: client projects billed on time and materials, a fixed price with milestones,
+  or kept internal, with team bill rates, budgets in hours and cost, and timesheets that a
+  manager approves (nobody approves their own time). Approved hours are costed from the
+  person's salary and the employer's PF and ESI, so cost and margin are pay data and only
+  pay viewers see them. One step drafts the GST invoice for approved hours, finished
+  milestones and billable expenses, and cancelling that invoice frees the work to bill
+  again. A `project_watch` agent drafts last month's project invoices and flags budgets
+  running out, late milestones, time waiting for approval and quiet projects. On in the
+  `services` pack.
 - **Configuration**: describe the company in a few sentences and Helmos proposes its setup
   (pack, GSTIN and state, e-invoicing by turnover, fiscal year, warehouses, valuation,
   expiry tracking, which agents run, the approval matrix), each choice with the words it

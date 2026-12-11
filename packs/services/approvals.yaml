@@ -64,3 +64,13 @@ approvals:
     when: "true"
     require_roles: [finance_head]
     message: Recording salaries as paid from the bank needs a finance head.
+  - id: project_budget_increase
+    command: proj.set_budget
+    when: change_pct > 20
+    require_roles: [finance_head]
+    message: Raising a project's budget or contract value by more than 20% needs a finance head.
+  - id: write_off_time
+    command: proj.write_off_time
+    when: value > 25000
+    require_roles: [finance_head]
+    message: Writing off billable time worth more than Rs 25,000 needs a finance head.

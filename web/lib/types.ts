@@ -1992,3 +1992,199 @@ export interface SalaryIn {
   special: string;
   other: string;
 }
+
+/* ------------------------------------------------------------------ projects */
+// Costs, cost rates and margins come from salaries, so they only arrive for people who can
+// see pay (read:pay.salaries). Fields marked optional below are missing for everyone else.
+
+export type ProjectStatus = "active" | "on_hold" | "completed" | "cancelled";
+export type ProjectFilter = "open" | ProjectStatus;
+export type ProjectBilling = "time_material" | "fixed" | "internal";
+export type TimeStatus = "submitted" | "approved" | "rejected";
+
+export interface ProjectCustomer {
+  id: UUID;
+  code: string;
+  name: string;
+}
+
+export interface ProjectSummary {
+  id: UUID;
+  code: string;
+  name: string;
+  customer: ProjectCustomer | null;
+  billing: ProjectBilling;
+  status: ProjectStatus;
+  start_date: ISODate;
+  end_date: ISODate | null;
+  /** Active and past its end date. */
+  overdue: boolean;
+  manager: PersonRef | null;
+  /** Fixed-price projects only. */
+  contract_value: Money | null;
+  budget_hours: Decimal;
+  late_milestones: number;
+  hours: Decimal;
+  hours_waiting: Decimal;
+  billed: Money;
+  unbilled: Money;
+  /** 0 to 100 and beyond; null without a budget. */
+  budget_hours_used_pct: Decimal | null;
+  contract_left: Money | null;
+  budget_cost?: Money;
+  cost?: Money;
+  margin?: Money;
+  margin_pct?: Decimal | null;
+  budget_cost_used_pct?: Decimal | null;
+}
+
+export interface ProjectMember {
+  code: string;
+  name: string;
+  role: string;
+  bill_rate: Money;
+  active: boolean;
+  /** Approved hours. */
+  hours: Decimal;
+  cost_rate?: Money | null;
+}
+
+export interface ProjectMilestone {
+  id: UUID;
+  line_no: number;
+  name: string;
+  due_date: ISODate | null;
+  amount: Money;
+  status: "open" | "done";
+  done_on: ISODate | null;
+  late: boolean;
+  invoice: { id: UUID; number: string } | null;
+}
+
+export interface TimeEntry {
+  id: UUID;
+  date: ISODate;
+  employee: PersonRef | null;
+  hours: Decimal;
+  task: string;
+  billable: boolean;
+  bill_rate: Money;
+  value: Money;
+  status: TimeStatus;
+  written_off: boolean;
+  decision_note: string | null;
+  invoice: { id: UUID; number: string; status: string } | null;
+  cost_rate?: Money | null;
+  cost?: Money | null;
+  /** On the time list only. */
+  project?: { code: string; name: string };
+}
+
+export interface ProjectExpense {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  description: string;
+  amount: Money;
+  billable: boolean;
+  employee: PersonRef | null;
+  reference: string;
+  invoice: { id: UUID; number: string } | null;
+}
+
+export interface ProjectInvoice {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  status: string;
+  total: Money;
+}
+
+export interface ProjectDetail extends ProjectSummary {
+  notes: string;
+  item: { sku: string; name: string; gst_rate: Decimal } | null;
+  closed_on: ISODate | null;
+  members: ProjectMember[];
+  milestones: ProjectMilestone[];
+  time: TimeEntry[];
+  expenses: ProjectExpense[];
+  ready_to_bill: { hours: Decimal; time: Money; milestones: Money; expenses: Money; total: Money };
+  written_off_hours: Decimal;
+  billable_hours: Decimal;
+  expense_cost: Money;
+  invoices: ProjectInvoice[];
+  labour_cost?: Money;
+  no_cost_hours?: Decimal;
+  activity?: AuditEvent[];
+}
+
+export type ProjectsOverview =
+  | { enabled: false; as_of: ISODate }
+  | {
+      enabled: true;
+      as_of: ISODate;
+      active: number;
+      on_hold: number;
+      hours_this_month: Decimal;
+      waiting_entries: number;
+      waiting_hours: Decimal;
+      unbilled: Money;
+      over_budget: { code: string; name: string; used_pct: Decimal }[];
+      late_milestones: { project: string; name: string; due_date: ISODate; amount: Money }[];
+      projects: ProjectSummary[];
+      cost?: Money;
+      margin?: Money;
+    };
+
+/** What the project commands return. */
+export interface ProjectRef {
+  id: UUID;
+  code: string;
+  name: string;
+  status: ProjectStatus;
+  billing: ProjectBilling;
+  members?: number;
+  milestones?: number;
+  note?: string;
+  was?: ProjectStatus;
+  milestone_id?: UUID;
+  amount?: Money;
+  ready_to_bill?: boolean;
+}
+
+export interface TimeEntryRef {
+  id: UUID;
+  project: string;
+  employee: string;
+  date: ISODate;
+  hours: Decimal;
+  billable: boolean;
+  status: TimeStatus;
+}
+
+export interface TimeDecision {
+  entries: number;
+  hours: Decimal;
+  status: TimeStatus;
+  note?: string;
+}
+
+export interface ProjectExpenseRef {
+  id: UUID;
+  number: string;
+  project: string;
+  amount: Money;
+  journal_entry: string;
+}
+
+export interface ProjectInvoiceRef {
+  id: UUID;
+  number?: string;
+  status?: string;
+  project: string;
+  hours: Decimal;
+  milestones: number;
+  expenses: number;
+  before_gst: Money;
+  [key: string]: unknown;
+}

@@ -142,6 +142,33 @@ submits and pays them. Pay is behind its own permissions, `read:pay.salaries` an
 `read:pay.statutory`: `read:*` does not reach them, only `*` or a pattern that starts
 with `read:pay` does.
 
+## Projects in a pack
+
+`projects.yaml` switches projects on (only the `services` pack has them on) and sets the
+working hours used for cost rates (8 a day, 22 days a month), the most hours a person may
+log in a day (16) and how many days back time may be logged (45). Projects need HR, since
+time is costed from salaries.
+
+A person's cost rate is their monthly cost (gross plus the employer's PF, admin and EDLI
+and ESI) divided by standard hours, taken from the salary in force on the day worked and
+fixed on the entry when it is approved. Labour cost is not posted again: salaries are
+already in the books through payroll, so project cost is a management view.
+
+| Posting | Debit | Credit |
+| --- | --- | --- |
+| Record a project expense | Project expenses | Bank or cash |
+| Draft a project invoice | (none until it is submitted, like any invoice) | |
+
+| Rule | When | Who approves |
+| --- | --- | --- |
+| `project_budget_increase` | raising a budget or contract by more than 20% | finance head |
+| `write_off_time` | writing off approved time worth more than Rs 25,000 | finance head |
+
+Rule variables: `change_pct` for `proj.set_budget` and `value` for `proj.write_off_time`.
+The `project_manager` role runs projects, approves time and drafts project invoices;
+most other roles may log their own time. Hours are billed by person and rate, one invoice
+line each, on the project's service item (a stock item is refused when inventory is on).
+
 ## GST in a pack
 
 `gst.yaml` sets the slabs and, under `einvoice`, whether e-invoicing is on, the `mode`
