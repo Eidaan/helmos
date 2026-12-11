@@ -184,7 +184,7 @@ def test_configuration_reads(api, company, stock):
     assert plan["pack"] == "retail" and plan["pack_locked"] is True  # the stock fixture booked opening stock
     pack = next(c for c in plan["choices"] if c["key"] == "pack")
     assert pack["current"] == "trading" and pack["changes"] is True
-    assert {p["name"] for p in plan["packs"]} == {"trading", "retail", "services"}
+    assert {p["name"] for p in plan["packs"]} == {"trading", "retail", "manufacturing", "services"}
     assert api.post("/api/setup/preview", headers=h, json={"text": "too short"}).status_code == 422
     assert api.post("/api/setup/preview", headers=api.login("sales_exec"), json={"text": text}).status_code == 403
 

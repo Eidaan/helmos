@@ -5,6 +5,7 @@ from .kernel.base import TENANT_TABLES, Base
 from .modules.gst import models as gst_models  # noqa: F401
 from .modules.inv import models as inv_models  # noqa: F401
 from .modules.ledger import models as ledger_models  # noqa: F401
+from .modules.mfg import models as mfg_models  # noqa: F401
 from .modules.o2c import models as o2c_models  # noqa: F401
 
 __all__ = ["TENANT_TABLES", "Base"]

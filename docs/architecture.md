@@ -73,6 +73,12 @@ append-only: corrections are reversals, never updates. GST is computed per line 
 slab: CGST and SGST when the customer's state matches the company's, IGST otherwise, with
 rounding to the rupee shown as a round-off line. GSTINs are validated with their checksum.
 
+Production follows the same rule. Materials issued to a work order move from inventory to
+work in progress; finished goods leave it at their share of the material cost plus the
+BOM's conversion cost; closing posts what is left as a production variance. The production
+log is append-only, and `/api/mfg/wip` checks that the work-in-progress account equals the
+open work orders, as the close checks do for receivables, output GST and stock.
+
 ## Audit
 
 `audit_events` is an append-only hash chain: each event stores the hash of the previous

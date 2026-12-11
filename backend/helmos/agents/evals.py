@@ -117,7 +117,7 @@ def _setup(ctx: Ctx, steps: list[dict[str, Any]], customers: dict[str, str]) -> 
 
 def _judge(ctx: Ctx, agent: str, case: dict[str, Any], customers: dict[str, str]) -> str | None:
     """Return None when the case passes, else what went wrong."""
-    if "today" in case or "setup" in case:
+    if "today" in case or "setup" in case or "config" in case:
         day = case.get("today")
         if isinstance(day, str):
             day = date.fromisoformat(day)
@@ -125,6 +125,9 @@ def _judge(ctx: Ctx, agent: str, case: dict[str, Any], customers: dict[str, str]
         timed = Ctx(ctx.session, ctx.tenant_id, ctx.actor, ctx.config, now)
         with ctx.session.begin_nested() as sp:
             try:
+                if "config" in case:  # e.g. switch a module on for this case only
+                    cfg = update_overrides(timed, case["config"], f"eval case {case['id']}")
+                    timed = Ctx(ctx.session, ctx.tenant_id, ctx.actor, cfg, now)
                 _setup(timed, case.get("setup", []), customers)
                 return _judge_plan(timed, agent, case, customers)
             finally:
@@ -144,10 +147,27 @@ def _judge_watch(plan: Any, exp: dict[str, Any]) -> str | None:
         return f"expected a {exp['proposes']} proposal, got {[p.command for p in plan.proposals]}"
     if "proposals" in exp and len(plan.proposals) != exp["proposals"]:
         return f"{len(plan.proposals)} proposal(s), expected {exp['proposals']}"
+    if "first_payload" in exp:
+        if not plan.proposals:
+            return "no proposal to check"
+        got = plan.proposals[0].payload
+        for k, v in exp["first_payload"].items():
+            if not _same(got.get(k), v):
+                return f"first proposal has {k}={got.get(k)!r}, expected {v!r}"
     return None
 
 
-WATCH_KEYS = {"flags_include", "no_flags_matching", "proposes", "proposals"}
+def _same(a: Any, b: Any) -> bool:
+    """Equal as text, or as numbers when both read as one ("30.000" is "30")."""
+    if str(a) == str(b):
+        return True
+    try:
+        return Decimal(str(a)) == Decimal(str(b))
+    except (ArithmeticError, ValueError):
+        return False
+
+
+WATCH_KEYS = {"flags_include", "no_flags_matching", "proposes", "proposals", "first_payload"}
 
 
 def _dig(d: Any, dotted: str) -> Any:

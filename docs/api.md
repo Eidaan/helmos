@@ -52,6 +52,11 @@ GET /api/inventory/items/{sku_or_id}/ledger?warehouse=&start=&end=
 GET /api/inventory/batches?within_days=
 GET /api/inventory/entries?kind=&status=, /api/inventory/entries/{id}
 GET /api/inventory/valuation                    (account 1400 against the stock ledger)
+GET /api/mfg/overview                          (work orders by status, late, made and variance this month, the plan)
+GET /api/mfg/boms?item=&include_inactive=, /api/mfg/boms/{code}   (cost roll-up, margin, where used)
+GET /api/mfg/work-orders?status=open|draft|...&item=, /api/mfg/work-orders/{id}
+GET /api/mfg/plan?horizon_days=                 (what to make for open orders and reorder levels, what is short)
+GET /api/mfg/wip                                (work-in-progress account against open work orders)
 GET /api/gst/overview                          (returns due, e-invoice counts, 2B and TDS at a glance)
 GET /api/gst/einvoices?status=&days=, /api/gst/einvoices/{invoice_id}
 GET /api/gst/gstr1?period=YYYY-MM               (section totals, ledger check, invoices without an IRN)

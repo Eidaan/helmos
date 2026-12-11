@@ -1,0 +1,89 @@
+# Autonomy per agent, per action:
+#   L0 off · L1 suggest (flag only) · L2 draft (a person submits)
+#   L3 act with approval (internal commits inside limits; the rest goes to the Agent Inbox)
+#   L4 autonomous within limits (also external effects such as sending mail), daily caps apply
+# An agent moves up a level only when its eval score clears the promotion bar.
+agents:
+  order_intake:
+    description: Reads customer order emails and turns them into sales orders.
+    permissions: [o2c.create_sales_order, o2c.submit_sales_order, read:o2c.*]
+    actions:
+      o2c.create_sales_order: {autonomy: L3, max_amount: 200000, min_confidence: 0.85, daily_cap: 200}
+      o2c.submit_sales_order: {autonomy: L2, max_amount: 200000, min_confidence: 0.9}
+  quote_drafter:
+    description: Drafts quotes from customer enquiries using price lists and past terms.
+    permissions: [o2c.create_quote, o2c.send_quote, read:o2c.*]
+    actions:
+      o2c.create_quote: {autonomy: L3, max_amount: 300000, min_confidence: 0.8}
+      o2c.send_quote: {autonomy: L2}
+  collections:
+    description: Finds overdue invoices and drafts polite payment reminders.
+    permissions: [o2c.send_reminder, read:o2c.*]
+    actions:
+      o2c.send_reminder: {autonomy: L2, daily_cap: 50, min_confidence: 0.7}
+    settings:
+      overdue_after_days: 1
+      min_outstanding: 1000
+      cooldown_days: 7
+  credit_guard:
+    description: Watches exposure against credit limits and suggests credit holds.
+    permissions: [o2c.set_credit_hold, read:o2c.*]
+    actions:
+      o2c.set_credit_hold: {autonomy: L1}
+    settings:
+      exposure_ratio_alert: 0.9
+      overdue_days_alert: 60
+  ask:
+    description: Answers questions about sales and receivables. Read-only.
+    permissions: ["read:*"]
+    actions: {}
+  books_watch:
+    description: Checks the books each day and suggests closing last month once it is clean.
+    permissions: [gl.lock_period, "read:*"]
+    actions:
+      gl.lock_period: {autonomy: L1}
+    settings:
+      lookback_days: 30
+      round_amount_threshold: 50000
+      backdate_days: 7
+      close_after_day: 7
+  reorder_planner:
+    description: Watches stock against reorder levels; drafts a transfer when another warehouse can spare it, otherwise flags what to order.
+    permissions: [inv.create_stock_entry, "read:*"]
+    actions:
+      inv.create_stock_entry: {autonomy: L2, daily_cap: 50, min_confidence: 0.8}
+    settings:
+      usage_days: 30
+      default_lead_time_days: 14
+      buffer_days: 7
+  expiry_watcher:
+    description: Watches batch expiry dates; warns when a batch will not sell in time and drafts a write-off once it has expired.
+    permissions: [inv.create_stock_entry, "read:*"]
+    actions:
+      inv.create_stock_entry: {autonomy: L2, daily_cap: 50, min_confidence: 0.8}
+    settings:
+      warn_days: 45
+      usage_days: 30
+  gst_watch:
+    description: Prepares e-invoice JSON for B2B invoices and sends each to a person before it goes to the IRP; watches GSTR-2B for credit at risk and flags returns that are due.
+    permissions: [gst.prepare_einvoice, gst.generate_irn, gst.resolve_2b_line, "read:*"]
+    actions:
+      gst.prepare_einvoice: {autonomy: L2, daily_cap: 200, min_confidence: 0.8}
+      gst.generate_irn: {autonomy: L2, daily_cap: 200, min_confidence: 0.8}
+      gst.resolve_2b_line: {autonomy: L2, daily_cap: 100, min_confidence: 0.8}
+    settings:
+      lookback_days: 45
+      irp_warn_days: 5
+      return_warn_days: 5
+  setup:
+    description: Reads a plain description of the company and drafts its setup (pack, GST, stock locations, approval limits) for an administrator to approve.
+    permissions: [setup.apply]
+    actions:
+      setup.apply: {autonomy: L2, daily_cap: 10, min_confidence: 0.5}
+  production_planner:
+    description: Plans production each morning. Drafts work orders for open sales orders that stock cannot cover, and flags component shortages, late work orders and finished ones left open.
+    permissions: [mfg.create_work_order, "read:*"]
+    actions:
+      mfg.create_work_order: {autonomy: L2, daily_cap: 30, min_confidence: 0.8}
+    settings:
+      horizon_days: 14

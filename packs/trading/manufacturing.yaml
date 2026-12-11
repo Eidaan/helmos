@@ -1,0 +1,4 @@
+# Kit assembly and light manufacturing: bills of materials and work orders.
+# Off for a trading company; switch it on to assemble kits or gift boxes from stock.
+manufacturing:
+  enabled: false

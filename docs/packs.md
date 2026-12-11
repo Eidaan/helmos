@@ -1,8 +1,10 @@
 # Industry packs
 
 A pack is a folder of YAML that gives a new company sensible defaults for its industry.
-Helmos ships three: `trading` (goods from stock on credit), `services` and `retail`
-(stores paid at the counter, members, brand and MRP on items, no order or quote agents).
+Helmos ships four: `trading` (goods from stock on credit), `services`, `retail`
+(stores paid at the counter, members, brand and MRP on items, no order or quote agents)
+and `manufacturing` (trading plus raw material and finished goods stores, work orders on,
+a production manager role and the production planner).
 
 | File | Configures |
 | --- | --- |
@@ -78,6 +80,30 @@ keeps inventory off.
 Rule variables for `inv.submit_stock_entry`: `kind`, `purpose`, `value`, `write_off_value`,
 `gain_value`, `lines`. The `storekeeper` role receives, moves and counts stock and ships
 deliveries.
+
+## Manufacturing in a pack
+
+`manufacturing.yaml` switches work orders on and names the warehouses materials are issued
+from and finished goods go into (the default warehouse when left out), whether finishing
+backflushes the components still due, and how far above the BOM a line may be issued
+(`over_issue_pct`, 10 by default). It needs inventory on and `wip`, `conversion_absorbed`
+and `production_variance` mapped in `coa.yaml`. A trader can switch it on to assemble kits
+or gift boxes; setup does that when a description says goods are assembled from stock.
+
+| Posting | Debit | Credit |
+| --- | --- | --- |
+| Issue materials | Work in progress | Inventory |
+| Return materials | Inventory | Work in progress (at the issued rate) |
+| Finish goods | Inventory | Work in progress (material share), conversion costs absorbed |
+| Close with material left | Production variance | Work in progress |
+
+| Rule | When | Who approves |
+| --- | --- | --- |
+| `production_variance` | closing a work order with a variance above Rs 25,000 either way | finance head |
+
+Rule variables for `mfg.close_work_order`: `variance`, `qty_short`. Issuing has `value`.
+The `storekeeper` role issues, returns and books finished goods; the `production_manager`
+role in the manufacturing pack keeps BOMs and plans and releases work orders.
 
 ## GST in a pack
 

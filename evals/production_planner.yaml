@@ -1,0 +1,79 @@
+# The production planner reads open sales orders against stock and open work orders. It
+# drafts a work order when an order cannot be covered, and flags components the stores
+# cannot cover, late work orders and finished ones still to close. Cases switch
+# manufacturing on for the trading eval company and add a gift box made from its stock.
+agent: production_planner
+suite: production_planner_v1
+cases:
+  - id: open_order_needs_making
+    today: "2026-03-12"
+    config: {manufacturing: {enabled: true}}
+    setup:
+      - {command: o2c.create_item, payload: {sku: GIFT-BOX, name: Tea and mug gift box, hsn: "0902", rate: "520", gst_rate: "5"}}
+      - command: mfg.create_bom
+        payload: {sku: GIFT-BOX, conversion_cost: "40", lines: [{sku: TEA-500, qty: "1"}, {sku: MUG-01, qty: "1"}]}
+      - command: o2c.create_sales_order
+        payload: {customer: Konkan Retail LLP, delivery_date: "2026-03-20", lines: [{sku: GIFT-BOX, qty: "30"}]}
+      - {command: o2c.submit_sales_order, payload: {sales_order_id: $last}}
+    expect: {proposes: mfg.create_work_order, proposals: 1, first_payload: {sku: GIFT-BOX, qty: "30", due_date: "2026-03-19"}}
+
+  - id: stock_covers_the_order
+    today: "2026-03-12"
+    config: {manufacturing: {enabled: true}}
+    setup:
+      - {command: o2c.create_item, payload: {sku: GIFT-BOX, name: Tea and mug gift box, hsn: "0902", rate: "520", gst_rate: "5"}}
+      - command: mfg.create_bom
+        payload: {sku: GIFT-BOX, lines: [{sku: TEA-500, qty: "1"}, {sku: MUG-01, qty: "1"}]}
+      - command: inv.create_stock_entry
+        payload: {kind: receipt, date: "2026-03-01", lines: [{sku: GIFT-BOX, qty: "50", rate: "300"}]}
+      - {command: inv.submit_stock_entry, payload: {entry_id: $last}}
+      - command: o2c.create_sales_order
+        payload: {customer: Konkan Retail LLP, delivery_date: "2026-03-20", lines: [{sku: GIFT-BOX, qty: "30"}]}
+      - {command: o2c.submit_sales_order, payload: {sales_order_id: $last}}
+    expect: {proposals: 0}
+
+  - id: work_order_already_raised
+    today: "2026-03-12"
+    config: {manufacturing: {enabled: true}}
+    setup:
+      - {command: o2c.create_item, payload: {sku: GIFT-BOX, name: Tea and mug gift box, hsn: "0902", rate: "520", gst_rate: "5"}}
+      - command: mfg.create_bom
+        payload: {sku: GIFT-BOX, lines: [{sku: TEA-500, qty: "1"}, {sku: MUG-01, qty: "1"}]}
+      - command: o2c.create_sales_order
+        payload: {customer: Konkan Retail LLP, delivery_date: "2026-03-20", lines: [{sku: GIFT-BOX, qty: "30"}]}
+      - {command: o2c.submit_sales_order, payload: {sales_order_id: $last}}
+      - {command: mfg.create_work_order, payload: {sku: GIFT-BOX, qty: "30", sales_order_id: $last}}
+    expect: {proposals: 0}
+
+  - id: below_reorder_level_makes_for_stock
+    today: "2026-03-12"
+    config: {manufacturing: {enabled: true}}
+    setup:
+      - {command: o2c.create_item, payload: {sku: GIFT-BOX, name: Tea and mug gift box, hsn: "0902", rate: "520", gst_rate: "5"}}
+      - command: mfg.create_bom
+        payload: {sku: GIFT-BOX, lines: [{sku: TEA-500, qty: "1"}, {sku: MUG-01, qty: "1"}]}
+      - {command: inv.set_item_stock, payload: {sku: GIFT-BOX, reorder_level: "20", reorder_qty: "60"}}
+    expect: {proposes: mfg.create_work_order, first_payload: {sku: GIFT-BOX, qty: "60"}}
+
+  - id: short_component_is_flagged
+    today: "2026-03-12"
+    config: {manufacturing: {enabled: true}}
+    setup:
+      - {command: o2c.create_item, payload: {sku: GIFT-BOX, name: Tea and mug gift box, hsn: "0902", rate: "520", gst_rate: "5"}}
+      - command: mfg.create_bom
+        payload: {sku: GIFT-BOX, lines: [{sku: TEA-500, qty: "1"}, {sku: MUG-01, qty: "1"}]}
+      - {command: mfg.create_work_order, payload: {sku: GIFT-BOX, qty: "3000"}}
+    expect: {flags_include: [order 1000 nos of mug-01], no_flags_matching: [tea-500], proposals: 0}
+
+  - id: late_work_order_is_flagged
+    today: "2026-03-12"
+    config: {manufacturing: {enabled: true}}
+    setup:
+      - {command: o2c.create_item, payload: {sku: GIFT-BOX, name: Tea and mug gift box, hsn: "0902", rate: "520", gst_rate: "5"}}
+      - command: mfg.create_bom
+        payload: {sku: GIFT-BOX, lines: [{sku: TEA-500, qty: "1"}, {sku: MUG-01, qty: "1"}]}
+      - {command: mfg.create_work_order, payload: {sku: GIFT-BOX, qty: "10", date: "2026-03-01", due_date: "2026-03-05"}}
+    expect: {flags_include: [7 days late], proposals: 0}
+
+  - id: manufacturing_off_stays_quiet
+    expect: {proposals: 0, no_flags_matching: [order, late]}

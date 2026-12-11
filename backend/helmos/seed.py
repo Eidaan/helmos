@@ -24,7 +24,7 @@ from .kernel import commands
 from .kernel.commands import Approval
 from .kernel.context import Ctx
 from .kernel.identity import load_user_actor
-from .kernel.settings import load_config
+from .kernel.settings import load_config, update_overrides
 from .modules.inv import service as stock
 from .modules.inv.models import StockEntry, StockEntryLine
 from .modules.o2c.gst import gstin_check_char
@@ -444,6 +444,51 @@ def _at(ctx: Ctx, on: date, hour: int = 6) -> Ctx:
     return Ctx(ctx.session, ctx.tenant_id, ctx.actor, ctx.config, datetime.combine(on, time(hour), tzinfo=UTC))
 
 
+def _make(s: Session, tenant_id: Any, uid: dict[str, Any], today: date, hotel: str) -> None:
+    """Gift boxes are packed in-house from tea and infusers, so the demo has work orders.
+
+    One batch was packed and closed this morning (stock moves post in date order, so it
+    comes after the rest of the history). A hotel has ordered more than are on the shelf,
+    which leaves the production planner something to draft.
+    """
+    admin = _ctx(s, tenant_id, uid["asha"])
+    update_overrides(
+        admin,
+        {"manufacturing": {"enabled": True}, "agents": {"production_planner": {"enabled": True}}},
+        "Gift boxes are packed in-house",
+    )
+    admin = _ctx(s, tenant_id, uid["asha"])
+    _do(
+        admin,
+        "mfg.create_bom",
+        {
+            "sku": "GIFT-BOX",
+            "conversion_cost": "45",
+            "notes": "Packing, ribbon and labour for one box",
+            "lines": [{"sku": "TEA-250", "qty": "2"}, {"sku": "INF-01", "qty": "1"}],
+        },
+    )
+    on = today
+    then = _at(admin, on)
+    wo = _do(then, "mfg.create_work_order", {"sku": "GIFT-BOX", "qty": "12", "date": on.isoformat()})
+    _do(then, "mfg.release_work_order", {"work_order_id": wo["id"]})
+    _do(then, "mfg.complete_work_order", {"work_order_id": wo["id"], "qty": "12"})
+    _do(then, "mfg.close_work_order", {"work_order_id": wo["id"], "reason": "Batch packed and checked"})
+
+    so = _do(
+        _at(admin, today - timedelta(days=1)),
+        "o2c.create_sales_order",
+        {
+            "customer_id": hotel,
+            "date": (today - timedelta(days=1)).isoformat(),
+            "delivery_date": (today + timedelta(days=10)).isoformat(),
+            "customer_ref": "Diwali guest kits",
+            "lines": [{"sku": "GIFT-BOX", "qty": "80"}],
+        },
+    )
+    _do(_at(admin, today - timedelta(days=1)), "o2c.submit_sales_order", {"sales_order_id": so["id"]})
+
+
 def _gst(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None:
     """The purchase register, last month's GSTR-2B with a few real-life differences, and returns filed."""
     acct = _ctx(s, tenant_id, uid["farah"])
@@ -797,6 +842,7 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
 
     _books(s, p.tenant_id, uid, today)
     _gst(s, p.tenant_id, uid, today)
+    _make(s, p.tenant_id, uid, today, cust["Narmada Hotels and Resorts"])
 
     # Let the agents do a morning's work so the inbox has something real in it.
     ops = _ctx(s, p.tenant_id, uid["neha"])
@@ -808,6 +854,7 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
     run_agent(ops, "reorder_planner", Trigger("schedule"))
     run_agent(ops, "expiry_watcher", Trigger("schedule"))
     run_agent(ops, "gst_watch", Trigger("schedule"))
+    run_agent(ops, "production_planner", Trigger("schedule"))
     # A dry run at a higher level, so the Trust page shows what L4 would have done.
     run_agent(ops, "collections", Trigger("schedule"), shadow=True, levels={"o2c.send_reminder": "L4"})
     ev.store(admin, ev.run_suites())

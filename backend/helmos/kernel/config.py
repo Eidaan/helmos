@@ -34,6 +34,7 @@ PACK_FILES = (
     "fields.yaml",
     "gst.yaml",
     "inventory.yaml",
+    "manufacturing.yaml",
 )
 
 
@@ -152,6 +153,7 @@ class CoaConfig(_Strict):
 
 
 INVENTORY_ACCOUNTS = ("inventory", "cogs", "stock_adjustment", "grni", "opening_balance")
+MANUFACTURING_ACCOUNTS = ("wip", "conversion_absorbed", "production_variance")
 
 
 class WarehouseDef(_Strict):
@@ -178,6 +180,16 @@ class InventoryConfig(_Strict):
         return self
 
 
+class ManufacturingConfig(_Strict):
+    """Making goods from components with bills of materials and work orders. Needs inventory."""
+
+    enabled: bool = False
+    materials_warehouse: str | None = None  # where components are issued from by default
+    finished_warehouse: str | None = None  # where finished goods are received by default
+    backflush: bool = True  # completing a work order issues whatever its output still needs
+    over_issue_pct: Decimal = Field(default=Decimal("10"), ge=0, le=100)  # issue above the BOM, as a share
+
+
 class CompanyConfig(_Strict):
     pack: PackInfo
     company: CompanyInfo = CompanyInfo()
@@ -190,6 +202,7 @@ class CompanyConfig(_Strict):
     coa: CoaConfig
     fields: dict[str, dict[str, Any]] = Field(default_factory=dict)
     inventory: InventoryConfig = InventoryConfig()
+    manufacturing: ManufacturingConfig = ManufacturingConfig()
 
     @model_validator(mode="after")
     def _inventory_accounts(self) -> CompanyConfig:
@@ -197,6 +210,17 @@ class CompanyConfig(_Strict):
             missing = [k for k in INVENTORY_ACCOUNTS if k not in self.coa.mapping]
             if missing:
                 raise ValueError(f"inventory is on but the chart of accounts maps no account for: {missing}")
+        m = self.manufacturing
+        if m.enabled:
+            if not self.inventory.enabled:
+                raise ValueError("manufacturing needs inventory switched on")
+            missing = [k for k in MANUFACTURING_ACCOUNTS if k not in self.coa.mapping]
+            if missing:
+                raise ValueError(f"manufacturing is on but the chart of accounts maps no account for: {missing}")
+            codes = {w.code for w in self.inventory.warehouses}
+            for label, code in (("materials", m.materials_warehouse), ("finished", m.finished_warehouse)):
+                if code and code not in codes:
+                    raise ValueError(f"the {label} warehouse {code} is not in the warehouse list")
         return self
 
     @field_validator("numbering")

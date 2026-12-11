@@ -8,3 +8,5 @@ numbering:
   payment: "RC/{fy}/{seq:05d}"
   journal: "JV/{fy}/{seq:05d}"
   stock_entry: "SE/{fy}/{seq:05d}"
+  bom: "BOM-{seq:04d}"
+  work_order: "WO/{fy}/{seq:05d}"

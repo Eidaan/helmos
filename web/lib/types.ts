@@ -1470,3 +1470,257 @@ export interface AgentEvals {
   suites: EvalSuite[];
   history: EvalHistoryRow[];
 }
+
+/* ------------------------------------------------------------------ manufacturing */
+
+export type WorkOrderStatus = "draft" | "released" | "in_progress" | "completed" | "closed" | "cancelled";
+/** What the work order list filters by: "open" is draft, released and in progress together. */
+export type WorkOrderFilter = "open" | WorkOrderStatus;
+
+export interface MfgItemRef {
+  sku: string;
+  name: string;
+  uom: string;
+}
+
+export interface BomSummary {
+  id: UUID;
+  code: string;
+  item: MfgItemRef;
+  output_qty: Decimal;
+  /** Number of component lines. */
+  components: number;
+  /** Labour and overhead for one batch of output_qty. */
+  conversion_cost: Money;
+  /** Null when a component has no cost yet. */
+  unit_cost: Money | null;
+  /** SKUs of components with no cost: never in stock and no BOM of their own. */
+  missing_costs: string[];
+  is_default: boolean;
+  is_active: boolean;
+  /** Work orders raised on this BOM, cancelled ones left out. */
+  work_orders: number;
+}
+
+export interface BomLine {
+  line_no: number;
+  sku: string;
+  name: string;
+  uom: string;
+  qty: Decimal;
+  scrap_pct: Decimal;
+  /** The component is itself made here from a default BOM. */
+  has_bom: boolean;
+}
+
+/** Where a cost in the roll-up came from: stock on hand, the component's own BOM, or nowhere. */
+export type CostSource = "stock" | "bom" | "none";
+
+export interface CostNode {
+  sku: string;
+  name: string;
+  /** Quantity for one batch of the parent, scrap included. */
+  qty: Decimal;
+  unit_cost: Money | null;
+  cost: Money | null;
+  source: CostSource | string;
+  children: CostNode[];
+}
+
+export interface BomDetail {
+  id: UUID;
+  code: string;
+  item: MfgItemRef & { rate: Money };
+  output_qty: Decimal;
+  conversion_cost: Money;
+  is_default: boolean;
+  is_active: boolean;
+  notes: string;
+  created_by: string;
+  created_at: ISODateTime;
+  lines: BomLine[];
+  cost: {
+    material_per_unit: Money;
+    conversion_per_unit: Money;
+    unit_cost: Money | null;
+    selling_price: Money;
+    /** Percent, e.g. "32.5". Null without a cost or a price. */
+    margin_pct: Decimal | null;
+    missing: string[];
+    tree: CostNode[];
+  };
+  where_used: { code: string; sku: string; is_default: boolean }[];
+}
+
+export interface WorkOrderSummary {
+  id: UUID;
+  number: string;
+  item: MfgItemRef;
+  qty: Decimal;
+  qty_done: Decimal;
+  status: WorkOrderStatus;
+  date: ISODate;
+  due_date: ISODate | null;
+  late: boolean;
+  /** Sales order number, when made for one. */
+  sales_order: string | null;
+  wip: Money;
+  finished_value: Money;
+  variance: Money;
+}
+
+export interface WorkOrderMaterial {
+  sku: string;
+  name: string;
+  uom: string;
+  required_qty: Decimal;
+  issued_qty: Decimal;
+  issued_value: Money;
+  left_qty: Decimal;
+  /** Available in the materials warehouse. */
+  available: Decimal;
+  has_batch: boolean;
+}
+
+export interface WorkOrderShortage {
+  sku: string;
+  name: string;
+  needed: Decimal;
+  available: Decimal;
+  short: Decimal;
+}
+
+export type ProductionLogKind = "issue" | "return" | "finish" | "close";
+
+export interface ProductionLogRow {
+  kind: ProductionLogKind | string;
+  date: ISODate;
+  sku: string | null;
+  qty: Decimal | null;
+  value: Money;
+  batch_no: string | null;
+  journal_entry_id: UUID | null;
+  note: string;
+  by: string;
+  at: ISODateTime;
+}
+
+export interface WorkOrderCost {
+  planned_material: Money;
+  planned_conversion: Money;
+  planned_total: Money;
+  material_issued: Money;
+  material_absorbed: Money;
+  conversion_absorbed: Money;
+  wip: Money;
+  variance: Money;
+  unit_cost: Money | null;
+}
+
+export interface WorkOrderDetail extends WorkOrderSummary {
+  bom: string | null;
+  materials_warehouse: string | null;
+  finished_warehouse: string | null;
+  sales_order_id: UUID | null;
+  customer: string | null;
+  notes: string;
+  created_by: string;
+  created_at: ISODateTime;
+  closed_at: ISODateTime | null;
+  has_batch: boolean;
+  materials: WorkOrderMaterial[];
+  shortages: WorkOrderShortage[];
+  cost: WorkOrderCost;
+  log: ProductionLogRow[];
+  activity: AuditEvent[];
+}
+
+export interface PlanMake {
+  /** order: short for an open sales order; stock: below the reorder level. */
+  kind: "order" | "stock";
+  item_id: UUID;
+  sku: string;
+  name: string;
+  uom: string;
+  qty: Decimal;
+  bom: string;
+  sales_order_id: UUID | null;
+  sales_order: string | null;
+  customer: string | null;
+  due_date: ISODate | null;
+  ordered?: Decimal;
+  covered?: Decimal;
+  on_hand?: Decimal;
+  reorder_level?: Decimal;
+}
+
+export interface PlanBuy {
+  sku: string;
+  name: string;
+  uom: string;
+  /** Still to issue to open work orders. */
+  needed_open: Decimal;
+  /** What the suggested work orders would need. */
+  needed_planned: Decimal;
+  on_hand: Decimal;
+  short: Decimal;
+  /** Short against open work orders alone. */
+  short_now: Decimal;
+  lead_time_days: number | null;
+  made_here: boolean;
+}
+
+export interface MfgPlan {
+  as_of: ISODate;
+  horizon_days: number;
+  make: PlanMake[];
+  buy: PlanBuy[];
+}
+
+export interface WipCheck {
+  account: string | null;
+  ledger: Money;
+  work_orders: Money;
+  difference: Money;
+}
+
+export interface MfgOverview {
+  as_of: ISODate;
+  enabled: boolean;
+  work_orders: Record<"draft" | "released" | "in_progress" | "completed" | "closed", number>;
+  late: number;
+  finished_this_month: { value: Money; receipts: number };
+  variance_this_month: Money;
+  wip: WipCheck;
+  to_make: number;
+  to_buy: number;
+  boms: number;
+}
+
+/** What the work order commands return. */
+export interface WorkOrderRef {
+  id?: UUID;
+  number: string;
+  status?: WorkOrderStatus;
+  item?: string;
+  qty?: Decimal;
+  qty_done?: Decimal;
+  bom?: string;
+  shortages?: WorkOrderShortage[];
+  issued_value?: Money;
+  returned_value?: Money;
+  value?: Money;
+  unit_cost?: Money;
+  variance?: Money;
+  wip?: Money;
+}
+
+export interface BomRef {
+  id?: UUID;
+  code: string;
+  item?: string;
+  is_default: boolean;
+  is_active?: boolean;
+  unit_cost?: Money | null;
+  missing_costs?: string[];
+}

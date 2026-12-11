@@ -27,6 +27,16 @@ import type {
   AuthMe,
   BalanceSheet,
   BatchList,
+  BomDetail,
+  BomRef,
+  BomSummary,
+  MfgOverview,
+  MfgPlan,
+  WipCheck,
+  WorkOrderDetail,
+  WorkOrderFilter,
+  WorkOrderRef,
+  WorkOrderSummary,
   CloseStatus,
   CommandOutcome,
   CommandSpec,
@@ -291,6 +301,17 @@ export const listStockEntries = (opts: { kind?: StockEntryKind; status?: StockEn
 export const getStockEntry = (id: string) => get<StockEntryDetail>(`/inventory/entries/${id}`);
 export const getValuationCheck = () => get<ValuationCheck>("/inventory/valuation");
 
+/* ------------------------------------------------------------------ manufacturing */
+
+export const getMfgOverview = () => get<MfgOverview>("/mfg/overview");
+export const listBoms = (opts: { item?: string; include_inactive?: boolean } = {}) =>
+  get<BomSummary[]>("/mfg/boms", { item: opts.item, include_inactive: opts.include_inactive ? true : undefined });
+export const getBom = (code: string) => get<BomDetail>(`/mfg/boms/${encodeURIComponent(code)}`);
+export const listWorkOrders = (opts: { status?: WorkOrderFilter; item?: string; limit?: number } = {}) => get<WorkOrderSummary[]>("/mfg/work-orders", opts);
+export const getWorkOrder = (id: string) => get<WorkOrderDetail>(`/mfg/work-orders/${encodeURIComponent(id)}`);
+export const getMfgPlan = (horizonDays?: number) => get<MfgPlan>("/mfg/plan", { horizon_days: horizonDays });
+export const getWipCheck = () => get<WipCheck>("/mfg/wip");
+
 /* ------------------------------------------------------------------ GST */
 
 export const getGstOverview = () => get<GstOverview>("/gst/overview");
@@ -437,6 +458,59 @@ export const createStockEntry = (payload: {
 export const submitStockEntry = (entryId: string) => runCommand<StockEntryRef>("inv.submit_stock_entry", { entry_id: entryId });
 
 export const cancelStockEntry = (payload: { entry_id: string; reason: string }) => runCommand<StockEntryRef>("inv.cancel_stock_entry", payload);
+
+/* ------------------------------------------------------------------ manufacturing commands */
+
+export interface BomLineIn {
+  sku: string;
+  qty: string;
+  scrap_pct?: string;
+}
+
+export const createBom = (payload: {
+  sku: string;
+  code?: string;
+  output_qty?: string;
+  conversion_cost?: string;
+  lines: BomLineIn[];
+  make_default?: boolean;
+  notes?: string;
+}) => runCommand<BomRef>("mfg.create_bom", payload);
+
+export const setBomStatus = (payload: { code: string; is_default?: boolean; is_active?: boolean; reason: string }) =>
+  runCommand<BomRef>("mfg.set_bom_status", payload);
+
+export const createWorkOrder = (payload: {
+  sku: string;
+  qty: string;
+  bom?: string;
+  date?: string;
+  due_date?: string;
+  sales_order_id?: string;
+  notes?: string;
+}) => runCommand<WorkOrderRef>("mfg.create_work_order", payload);
+
+export const releaseWorkOrder = (workOrderId: string) => runCommand<WorkOrderRef>("mfg.release_work_order", { work_order_id: workOrderId });
+
+export interface MaterialQtyIn {
+  sku: string;
+  qty: string;
+  batch_no?: string;
+}
+
+/** Leave lines out to issue everything the order still needs. */
+export const issueMaterials = (payload: { work_order_id: string; lines?: MaterialQtyIn[]; date?: string }) =>
+  runCommand<WorkOrderRef>("mfg.issue_materials", payload);
+
+export const returnMaterials = (payload: { work_order_id: string; lines: MaterialQtyIn[]; date?: string }) =>
+  runCommand<WorkOrderRef>("mfg.return_materials", payload);
+
+export const completeWorkOrder = (payload: { work_order_id: string; qty: string; date?: string; batch_no?: string; mfg_date?: string; expiry_date?: string }) =>
+  runCommand<WorkOrderRef>("mfg.complete_work_order", payload);
+
+export const closeWorkOrder = (payload: { work_order_id: string; reason: string; date?: string }) => runCommand<WorkOrderRef>("mfg.close_work_order", payload);
+
+export const cancelWorkOrder = (payload: { work_order_id: string; reason: string }) => runCommand<WorkOrderRef>("mfg.cancel_work_order", payload);
 
 /* ------------------------------------------------------------------ GST commands */
 

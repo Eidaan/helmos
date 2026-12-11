@@ -87,3 +87,8 @@ approvals:
     when: action == 'accept_difference' and difference > 1000
     require_roles: [finance_head]
     message: Claiming credit despite a GSTR-2B difference above Rs 1,000 needs a finance head.
+  - id: production_variance
+    command: mfg.close_work_order
+    when: variance > 25000 or variance < -25000
+    require_roles: [finance_head]
+    message: Closing a work order with a cost variance above Rs 25,000 needs a finance head.

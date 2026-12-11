@@ -1,0 +1,8 @@
+# Components wait in STORES; finished goods are received into FG and shipped from there.
+inventory:
+  enabled: true
+  valuation: moving_average
+  warehouses:
+    - {code: STORES, name: Raw material stores}
+    - {code: FG, name: Finished goods}
+  default_warehouse: FG

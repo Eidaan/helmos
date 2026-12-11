@@ -21,9 +21,27 @@ from ...kernel.config import deep_merge, load_pack_raw
 from ..o2c.gst import GSTIN_RE, STATE_CODES, valid_gstin
 
 EINVOICE_LIMIT = Decimal("50000000")  # Rs 5 crore
-PACKS = ("trading", "retail", "services")
+PACKS = ("trading", "retail", "manufacturing", "services")
 
 _WORDS = {
+    "manufacturing": {
+        2: (
+            "manufacturer",
+            "manufacturers",
+            "manufacturing",
+            "manufacture",
+            "manufactures",
+            "factory",
+            "factories",
+            "fabrication",
+            "assembly line",
+            "production unit",
+            "shop floor",
+            "mill",
+            "mills",
+        ),
+        1: ("raw material", "raw materials", "components", "machines", "machining", "production", "job work"),
+    },
     "retail": {
         2: (
             "retail",
@@ -346,7 +364,8 @@ class _Planner:
         if not scores:
             pack = self.current_pack or "trading"
             self.questions.append(
-                "What does the company sell, and to whom? I could not tell trading, retail or services apart, "
+                "What does the company sell, and to whom? I could not tell trading, retail, manufacturing or "
+                "services apart, "
                 f"so I kept the {pack} pack."
             )
             self.choices.append(
@@ -361,6 +380,7 @@ class _Planner:
         labels = {
             "trading": "goods bought and sold in bulk",
             "retail": "shops selling to walk-in buyers",
+            "manufacturing": "a company that makes the goods it sells",
             "services": "billing clients for work done",
         }
         self.choices.append(
@@ -546,6 +566,19 @@ class _Planner:
                 pos,
                 0.7,
             )
+            if pack == "manufacturing":
+                for key, label in (
+                    ("materials_warehouse", "Materials issued from"),
+                    ("finished_warehouse", "Goods made into"),
+                ):
+                    self.choose(
+                        f"manufacturing.{key}",
+                        label,
+                        whs[0]["code"],
+                        f"The pack's stores and finished-goods locations give way to the {noun}s named",
+                        pos,
+                        0.6,
+                    )
         if m := re.search(r"\bfifo\b|first in,? first out", self.t.low):
             self.choose(
                 "inventory.valuation", "Stock valuation", "fifo", "Stock is valued first in, first out", m.start(), 0.9
@@ -629,6 +662,46 @@ class _Planner:
                     self.questions.append(f"Which towns are the {n} {m.group(2)} in? I set up one location for now.")
                     return [], m.start()
         return places, pos
+
+    # ---------------------------------------------------------------- making
+
+    def making(self, pack: str) -> None:
+        """A trader or shop that assembles kits or hampers from its own stock gets work orders."""
+        raw = load_pack_raw(pack)
+        if pack == "manufacturing" or raw.get("manufacturing", {}).get("enabled"):
+            return
+        stocked = raw.get("inventory", {}).get("enabled") or self.over.get("inventory", {}).get("enabled")
+        hits = self.t.find(
+            (
+                "assemble",
+                "assembles",
+                "assembling",
+                "kits",
+                "kitting",
+                "hampers",
+                "gift boxes",
+                "combo packs",
+                "bill of materials",
+                "bom",
+                "repack",
+                "repacks",
+                "repacking",
+            )
+        )
+        if not hits or not stocked:
+            return
+        pos = hits[0][1]
+        self.choose(
+            "manufacturing.enabled", "Work orders", True, "Goods are put together from stock before they are sold", pos
+        )
+        self.choose(
+            "agents.production_planner.enabled",
+            "Production planner",
+            True,
+            "It drafts work orders for orders that stock cannot cover",
+            pos,
+            0.8,
+        )
 
     # ---------------------------------------------------------------- agents
 
@@ -762,6 +835,7 @@ def plan_setup(text: str, current_pack: str | None = None) -> SetupPlan:
     p.turnover(pack)
     p.fiscal_year()
     p.stock(pack)
+    p.making(pack)
     p.agents(pack)
     p.approvals(pack)
     confs = [c.confidence for c in p.choices]
@@ -769,7 +843,7 @@ def plan_setup(text: str, current_pack: str | None = None) -> SetupPlan:
     return SetupPlan(pack, p.over, p.choices, p.questions, conf)
 
 
-ALLOWED_KEYS = {"company", "gst", "approvals", "agents", "inventory", "fields", "numbering"}
+ALLOWED_KEYS = {"company", "gst", "approvals", "agents", "inventory", "manufacturing", "fields", "numbering"}
 AGENT_KEYS = {"enabled", "settings", "description"}
 
 

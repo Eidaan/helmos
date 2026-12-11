@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { BookOpen, Bot, Boxes, ChevronsUpDown, Gauge, Inbox, Landmark, LayoutDashboard, LogOut, Menu, Monitor, Moon, ReceiptIndianRupee, Search, ShieldCheck, SlidersHorizontal, Sun, X } from "lucide-react";
+import { BookOpen, Bot, Boxes, ChevronsUpDown, Factory, Gauge, Inbox, Landmark, LayoutDashboard, LogOut, Menu, Monitor, Moon, ReceiptIndianRupee, Search, ShieldCheck, SlidersHorizontal, Sun, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ElementType, type ReactNode } from "react";
@@ -38,6 +38,7 @@ const NAV: NavItem[] = [
   { href: "/books", label: "Books", icon: BookOpen, key: "b" },
   { href: "/gst", label: "GST", icon: Landmark, key: "x", anyOf: ["read:gst.returns", "read:gst.einvoices", "read:gst.purchases"] },
   { href: "/stock", label: "Stock", icon: Boxes, key: "k", anyOf: ["read:inventory.stock", "read:inventory.ledger", "read:inventory.entries"] },
+  { href: "/make", label: "Make", icon: Factory, key: "m", anyOf: ["read:mfg.work_orders", "read:mfg.boms", "read:mfg.plan"] },
   { href: "/agents", label: "Agents", icon: Bot, key: "a" },
   { href: "/trust", label: "Trust", icon: Gauge, key: "r", anyOf: ["read:agents.list"] },
   { href: "/setup", label: "Setup", icon: SlidersHorizontal, key: "c", anyOf: ["read:settings.config"] },

@@ -13,6 +13,7 @@ from helmos.modules.gl import queries as GQ
 from helmos.modules.gst import queries as GSTQ
 from helmos.modules.inv import queries as IQ
 from helmos.modules.ledger import service as gl
+from helmos.modules.mfg import queries as MQ
 from helmos.modules.o2c import queries
 from helmos.seed import seed_demo
 
@@ -58,6 +59,10 @@ def test_demo_seed_builds_a_believable_company() -> None:
         assert any(i.command == "gst.resolve_2b_line" for i in pending)
         assert GSTQ.gstr1(ctx, "2026-11")["check"]["difference"] == 0
         assert GSTQ.tds(ctx, "2026-27")["total"] > 0
+        # Making: one batch of gift boxes closed, and a draft for the hotel's order.
+        assert MQ.wip_check(ctx)["difference"] == 0
+        assert [w["status"] for w in MQ.list_work_orders(ctx)] == ["draft", "closed"]
+        assert MQ.list_work_orders(ctx, status="draft")[0]["sales_order"]
     finally:
         s.rollback()
         s.close()

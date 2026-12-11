@@ -5,7 +5,7 @@ roles:
     permissions: ["*"]
   finance_head:
     description: Approves credit, large orders, journals, GST payments and stock write-offs; owns the books.
-    permissions: ["o2c.*", "gl.*", "gst.*", "inv.*", "kernel.approve", "agents.run", "read:*"]
+    permissions: ["o2c.*", "gl.*", "gst.*", "inv.*", "mfg.*", "kernel.approve", "agents.run", "read:*"]
   sales_manager:
     description: Runs the sales team and approves deep discounts.
     permissions:
@@ -46,6 +46,10 @@ roles:
       - inv.create_stock_entry
       - inv.submit_stock_entry
       - inv.cancel_stock_entry
+      - mfg.issue_materials
+      - mfg.return_materials
+      - mfg.complete_work_order
+      - read:mfg.*
       - o2c.create_delivery
       - o2c.submit_delivery
       - read:o2c.*

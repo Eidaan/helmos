@@ -80,3 +80,11 @@ agents:
     permissions: [setup.apply]
     actions:
       setup.apply: {autonomy: L2, daily_cap: 10, min_confidence: 0.5}
+  production_planner:
+    description: Plans production each morning. Drafts work orders for open sales orders that stock cannot cover, and flags component shortages, late work orders and finished ones left open.
+    permissions: [mfg.create_work_order, "read:*"]
+    actions:
+      mfg.create_work_order: {autonomy: L2, daily_cap: 30, min_confidence: 0.8}
+    settings:
+      horizon_days: 14
+    enabled: false

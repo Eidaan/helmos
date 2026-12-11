@@ -40,6 +40,8 @@ from ..modules.gst import queries as GSTQ
 from ..modules.inv import queries as IQ
 from ..modules.inv import service as stock
 from ..modules.ledger import service as gl
+from ..modules.mfg import queries as MQ
+from ..modules.mfg import service as mf
 from ..modules.o2c import queries as Q
 from ..modules.o2c.models import SalesInvoice, SalesOrder
 from ..modules.setup.commands import has_books
@@ -295,6 +297,7 @@ def gl_close(r: Req = Depends(current)) -> dict[str, Any]:
             "receivables": GQ.receivables_check(r.ctx),
             "output_gst": GQ.output_gst_check(r.ctx),
             **({"inventory": IQ.valuation_check(r.ctx)} if stock.enabled(r.ctx) else {}),
+            **({"wip": MQ.wip_check(r.ctx)} if mf.enabled(r.ctx) else {}),
         },
     }
 
@@ -370,6 +373,67 @@ def inv_entry(entry_id: str, r: Req = Depends(current)) -> dict[str, Any]:
 def inv_valuation(r: Req = Depends(current)) -> dict[str, Any]:
     _inv(r, "read:inventory.stock")
     return IQ.valuation_check(r.ctx)
+
+
+# ------------------------------------------------------------------ manufacturing reads
+
+
+def _mfg(r: Req, permission: str) -> None:
+    r.require(permission)
+    mf.require_enabled(r.ctx)
+
+
+@router.get("/mfg/overview", tags=["manufacturing"])
+def mfg_overview(r: Req = Depends(current)) -> dict[str, Any]:
+    _mfg(r, "read:mfg.work_orders")
+    return MQ.overview(r.ctx)
+
+
+@router.get("/mfg/boms", tags=["manufacturing"])
+def mfg_boms(
+    item: str | None = Query(default=None, max_length=60),
+    include_inactive: bool = False,
+    r: Req = Depends(current),
+) -> list[dict[str, Any]]:
+    _mfg(r, "read:mfg.boms")
+    return MQ.list_boms(r.ctx, item=item, include_inactive=include_inactive)
+
+
+@router.get("/mfg/boms/{code}", tags=["manufacturing"])
+def mfg_bom(code: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _mfg(r, "read:mfg.boms")
+    return MQ.bom_detail(r.ctx, code)
+
+
+@router.get("/mfg/work-orders", tags=["manufacturing"])
+def mfg_work_orders(
+    status: Literal["open", "draft", "released", "in_progress", "completed", "closed", "cancelled"] | None = None,
+    item: str | None = Query(default=None, max_length=60),
+    limit: int = Query(default=200, ge=1, le=500),
+    r: Req = Depends(current),
+) -> list[dict[str, Any]]:
+    _mfg(r, "read:mfg.work_orders")
+    return MQ.list_work_orders(r.ctx, status=status, item=item, limit=limit)
+
+
+@router.get("/mfg/work-orders/{wo_id}", tags=["manufacturing"])
+def mfg_work_order(wo_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _mfg(r, "read:mfg.work_orders")
+    d = MQ.get_work_order(r.ctx, _uuid(wo_id))
+    d["activity"] = _doc_activity(r, wo_id)
+    return d
+
+
+@router.get("/mfg/plan", tags=["manufacturing"])
+def mfg_plan(horizon_days: int = Query(default=30, ge=1, le=365), r: Req = Depends(current)) -> dict[str, Any]:
+    _mfg(r, "read:mfg.plan")
+    return MQ.plan(r.ctx, horizon_days=horizon_days)
+
+
+@router.get("/mfg/wip", tags=["manufacturing"])
+def mfg_wip(r: Req = Depends(current)) -> dict[str, Any]:
+    _mfg(r, "read:mfg.work_orders")
+    return MQ.wip_check(r.ctx)
 
 
 @router.get("/today", tags=["reports"])

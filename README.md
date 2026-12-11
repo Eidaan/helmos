@@ -29,11 +29,18 @@ Modules so far, built for Indian businesses:
   side), return due dates, and TDS deducted by customers on receipts. A `gst_watch` agent
   prepares e-invoices, sends reporting to the IRP to a person, and flags missing details,
   closing IRP windows, input credit at risk and returns due. Built from public GST rules.
+- **Manufacturing**: bills of materials with scrap and conversion cost, a cost roll-up
+  through sub-assemblies with margin against the selling price, and work orders that issue
+  materials into work in progress, return what was not used, finish goods at their real
+  cost (with backflush) and close with the variance posted. Work in progress in the ledger
+  always equals the open work orders. A `production_planner` drafts work orders for sales
+  orders that stock cannot cover and flags short components, late orders and finished ones
+  still to close. Off for traders until switched on; a `manufacturing` pack has it on.
 - **Configuration**: describe the company in a few sentences and Helmos proposes its setup
   (pack, GSTIN and state, e-invoicing by turnover, fiscal year, warehouses, valuation,
   expiry tracking, which agents run, the approval matrix), each choice with the words it
-  came from and the questions it could not answer. Three packs: trading, services and
-  retail. Approval rules, custom fields and agent limits are edited as audited commands.
+  came from and the questions it could not answer. Four packs: trading, retail,
+  manufacturing and services. Approval rules, custom fields and agent limits are edited as audited commands.
   Shadow runs show what an agent would do at a higher level without doing it, and the
   Trust page shows each agent's actions, approval and override rates, eval trend and cost.
 

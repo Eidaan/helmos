@@ -1,0 +1,5 @@
+company:
+  legal_name: New manufacturing company
+  state_code: "27"
+  currency: INR
+  fiscal_year_start_month: 4

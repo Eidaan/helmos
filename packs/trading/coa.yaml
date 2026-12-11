@@ -35,6 +35,9 @@ coa:
     - {code: "2350", name: Goods received not invoiced, type: liability, parent: "2000"}
     - {code: "3900", name: Opening balances, type: equity}
     - {code: "5100", name: Stock adjustments, type: expense}
+    - {code: "1450", name: Work in progress, type: asset, parent: "1400"}
+    - {code: "5200", name: Production variance, type: expense}
+    - {code: "5300", name: Conversion costs absorbed, type: expense}
   mapping:
     receivable: "1300"
     bank: "1200"
@@ -56,3 +59,6 @@ coa:
     stock_adjustment: "5100"
     grni: "2350"
     opening_balance: "3900"
+    wip: "1450"
+    conversion_absorbed: "5300"
+    production_variance: "5200"

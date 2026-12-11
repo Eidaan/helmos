@@ -16,6 +16,7 @@ each proposal.
 | `reorder_planner` | stock against reorder levels and recent sales (scheduled) | a draft `inv.create_stock_entry` transfer when another warehouse can spare the stock, otherwise a flag with the quantity to order, days of cover and lead time |
 | `expiry_watcher` | batch expiry dates against recent sales (scheduled) | a flag when a batch will not sell before its date, and a draft write-off for stock already past it |
 | `gst_watch` | B2B invoices, the latest GSTR-2B and return dates (scheduled) | `gst.prepare_einvoice` (runs on its own, nothing is sent), `gst.generate_irn` (always waits for a person), `gst.resolve_2b_line` to confirm a probable 2B match; flags for missing e-invoice details, IRP windows closing or missed, credit at risk, 2B differences and returns due |
+| `production_planner` | open sales orders against stock and open work orders (scheduled) | a draft `mfg.create_work_order` for each order stock cannot cover, or to bring an item back to its reorder level (a draft moves nothing); flags for components the stores cannot cover, late work orders and finished ones still to close |
 | `setup` | a plain description of the company | `setup.apply` with the pack and overrides it implies, each choice with the quoted words behind it and the questions it could not answer (always waits for an administrator) |
 | `ask` | a question in plain words | nothing; answers about customers, ageing and sales (read-only) |
 

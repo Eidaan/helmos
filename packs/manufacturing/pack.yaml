@@ -1,0 +1,8 @@
+pack:
+  name: manufacturing
+  version: "0.1.0"
+  industry: Small manufacturing
+  description: >
+    Defaults for a small manufacturer: components bought into a stores, made into finished
+    goods on work orders against bills of materials, and sold from stock on credit.
+    All sample data is synthetic.

@@ -1,0 +1,64 @@
+# Chart of accounts template, grouped along Schedule III lines.
+coa:
+  accounts:
+    - {code: "1000", name: Current assets, type: asset}
+    - {code: "1100", name: Cash in hand, type: asset, parent: "1000"}
+    - {code: "1200", name: Bank accounts, type: asset, parent: "1000"}
+    - {code: "1300", name: Trade receivables, type: asset, parent: "1000"}
+    - {code: "1400", name: Inventories, type: asset, parent: "1000"}
+    - {code: "2000", name: Current liabilities, type: liability}
+    - {code: "2100", name: Trade payables, type: liability, parent: "2000"}
+    - {code: "2200", name: Output CGST, type: liability, parent: "2000"}
+    - {code: "2210", name: Output SGST, type: liability, parent: "2000"}
+    - {code: "2220", name: Output IGST, type: liability, parent: "2000"}
+    - {code: "3000", name: Owners capital, type: equity}
+    - {code: "4000", name: Revenue from sale of goods, type: income}
+    - {code: "5000", name: Cost of goods sold, type: expense}
+    - {code: "5900", name: Rounding off, type: expense}
+    - {code: "1500", name: Input CGST, type: asset, parent: "1000"}
+    - {code: "1510", name: Input SGST, type: asset, parent: "1000"}
+    - {code: "1520", name: Input IGST, type: asset, parent: "1000"}
+    - {code: "1600", name: TDS receivable, type: asset, parent: "1000"}
+    - {code: "1800", name: Property plant and equipment, type: asset}
+    - {code: "1900", name: Suspense, type: asset}
+    - {code: "2300", name: Expenses payable, type: liability, parent: "2000"}
+    - {code: "3100", name: Retained earnings, type: equity}
+    - {code: "4900", name: Other income, type: income}
+    - {code: "6000", name: Operating expenses, type: expense}
+    - {code: "6100", name: Rent, type: expense, parent: "6000"}
+    - {code: "6200", name: Salaries and wages, type: expense, parent: "6000"}
+    - {code: "6300", name: Power and utilities, type: expense, parent: "6000"}
+    - {code: "6400", name: Bank charges, type: expense, parent: "6000"}
+    - {code: "6500", name: Freight outward, type: expense, parent: "6000"}
+    - {code: "6600", name: Professional fees, type: expense, parent: "6000"}
+    - {code: "6900", name: Miscellaneous expenses, type: expense, parent: "6000"}
+    - {code: "2350", name: Goods received not invoiced, type: liability, parent: "2000"}
+    - {code: "3900", name: Opening balances, type: equity}
+    - {code: "5100", name: Stock adjustments, type: expense}
+    - {code: "1450", name: Work in progress, type: asset, parent: "1400"}
+    - {code: "5200", name: Production variance, type: expense}
+    - {code: "5300", name: Conversion costs absorbed, type: expense}
+  mapping:
+    receivable: "1300"
+    bank: "1200"
+    cash: "1100"
+    sales: "4000"
+    cgst_out: "2200"
+    sgst_out: "2210"
+    igst_out: "2220"
+    round_off: "5900"
+    cgst_in: "1500"
+    sgst_in: "1510"
+    igst_in: "1520"
+    tds_receivable: "1600"
+    suspense: "1900"
+    capital: "3000"
+    retained_earnings: "3100"
+    inventory: "1400"
+    cogs: "5000"
+    stock_adjustment: "5100"
+    grni: "2350"
+    opening_balance: "3900"
+    wip: "1450"
+    conversion_absorbed: "5300"
+    production_variance: "5200"

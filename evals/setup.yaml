@@ -105,3 +105,23 @@ cases:
         overrides.promotion: absent
         overrides.approvals: absent
         overrides.agents.order_intake: absent
+
+  - id: factory_gets_the_manufacturing_pack
+    description: >
+      Eidaan Components Pvt Ltd makes steel fasteners at our factory in Pune. We buy raw materials
+      and sell to dealers across Maharashtra. Turnover is Rs 12 crore.
+    expect:
+      setup:
+        pack: manufacturing
+        overrides.company.state_code: "27"
+        overrides.manufacturing: absent
+
+  - id: trader_assembling_hampers_gets_work_orders
+    description: >
+      Mansi Hampers is a trading company in Mumbai. We buy tea, coffee and mugs in bulk and assemble
+      gift hampers for corporate clients. Turnover is about Rs 3 crore.
+    expect:
+      setup:
+        pack: trading
+        overrides.manufacturing.enabled: "True"
+        overrides.agents.production_planner.enabled: "True"
