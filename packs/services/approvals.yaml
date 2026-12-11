@@ -74,3 +74,48 @@ approvals:
     when: value > 25000
     require_roles: [finance_head]
     message: Writing off billable time worth more than Rs 25,000 needs a finance head.
+  - id: large_purchase_order
+    command: p2p.submit_purchase_order
+    when: grand_total > 500000
+    require_roles: [finance_head]
+    message: Purchase orders above Rs 5,00,000 need a finance head.
+  - id: supplier_bank_change
+    command: p2p.set_supplier_bank
+    when: "true"
+    require_roles: [finance_head]
+    message: Changing where a supplier is paid needs a finance head, who checks it with the supplier on a known phone number.
+  - id: bill_match_exception
+    command: p2p.submit_bill
+    when: exceptions > 0
+    require_roles: [finance_head]
+    message: The bill does not match its order or what was received.
+  - id: bill_without_order
+    command: p2p.submit_bill
+    when: not has_order and grand_total > 50000
+    require_roles: [finance_head]
+    message: Bills above Rs 50,000 with no purchase order need a finance head.
+  - id: cancel_supplier_bill
+    command: p2p.cancel_bill
+    when: "true"
+    require_roles: [finance_head]
+    message: Cancelling a booked supplier bill needs a finance head.
+  - id: large_supplier_payment
+    command: p2p.record_payment
+    when: amount > 100000
+    require_roles: [finance_head]
+    message: Supplier payments above Rs 1,00,000 need a finance head.
+  - id: payment_after_bank_change
+    command: p2p.record_payment
+    when: bank_changed_recently
+    require_roles: [finance_head]
+    message: The supplier's bank account changed recently; confirm with the supplier before paying.
+  - id: payment_run
+    command: p2p.pay_bills
+    when: amount > 100000 or bank_changed_recently
+    require_roles: [finance_head]
+    message: Payment runs above Rs 1,00,000, or to a supplier whose bank account changed recently, need a finance head.
+  - id: deposit_supplier_tds
+    command: p2p.deposit_tds
+    when: "true"
+    require_roles: [finance_head]
+    message: Paying TDS to the government needs a finance head.

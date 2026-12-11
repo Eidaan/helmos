@@ -1,9 +1,9 @@
 """Inventory agents: the reorder planner and the expiry watcher.
 
-Both read the stock ledger and propose at most a draft stock entry. A draft moves nothing:
-a storekeeper checks it and submits it, and write-offs above the approval limit still wait
-for the finance head. Neither agent ever buys anything; ordering from a supplier stays a
-person's decision until purchasing exists.
+Both read the stock ledger and propose drafts only. A draft moves nothing: a storekeeper
+checks it and submits it, and write-offs above the approval limit still wait for the finance
+head. When purchasing is on and the item was bought before, the reorder planner drafts a
+purchase order to the last supplier at the last rate; placing it stays a person's decision.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from ..modules.inv import queries as IQ
 from ..modules.inv.models import StockBin, StockEntry, StockEntryLine, Warehouse
 from ..modules.inv.service import fmt_qty
 from ..modules.o2c.models import Item
+from ..modules.p2p.models import PurchaseOrder, PurchaseOrderLine
 from .base import AgentCtx, Flag, Plan, Proposal, register
 
 Z = Decimal("0")
@@ -30,6 +31,31 @@ def _open_flags(actx: AgentCtx, name: str) -> set[str]:
         actx.ctx.session.execute(
             select(InboxItem.doc_id).where(
                 InboxItem.status == "open", InboxItem.source == name, InboxItem.doc_id.is_not(None)
+            )
+        ).scalars()
+    )
+
+
+def _last_bought(actx: AgentCtx, item_id: uuid.UUID) -> tuple[PurchaseOrder, PurchaseOrderLine] | None:
+    row = actx.ctx.session.execute(
+        select(PurchaseOrder, PurchaseOrderLine)
+        .join(PurchaseOrderLine, PurchaseOrderLine.po_id == PurchaseOrder.id)
+        .where(PurchaseOrderLine.item_id == item_id, PurchaseOrder.status.not_in(("draft", "cancelled")))
+        .order_by(PurchaseOrder.date.desc(), PurchaseOrder.number.desc())
+        .limit(1)
+    ).first()
+    return (row[0], row[1]) if row else None
+
+
+def _on_order(actx: AgentCtx) -> set[uuid.UUID]:
+    """Items on a draft or open purchase order that has not all arrived."""
+    return set(
+        actx.ctx.session.execute(
+            select(PurchaseOrderLine.item_id)
+            .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderLine.po_id)
+            .where(
+                PurchaseOrder.status.in_(("draft", "open", "partly_received")),
+                PurchaseOrderLine.received_qty < PurchaseOrderLine.qty,
             )
         ).scalars()
     )
@@ -77,6 +103,8 @@ class ReorderPlanner:
             ).scalars()
         )
         per_wh_use = {wid: IQ.shipped(ctx, days=usage_days, warehouse_id=wid) for wid in whs}
+        buying = ctx.config.purchasing.enabled
+        on_order = _on_order(actx) if buying else set()
 
         for it in items:
             held = bins.get(it.id, {})
@@ -145,6 +173,30 @@ class ReorderPlanner:
                         )
                     )
                     pending.add((it.id, wid))
+                elif buying and it.id in on_order:
+                    continue  # already on a purchase order that has not all arrived
+                elif buying and (last := _last_bought(actx, it.id)) is not None:
+                    po, pl = last
+                    plan.proposals.append(
+                        Proposal(
+                            "p2p.create_purchase_order",
+                            {
+                                "supplier_id": str(po.supplier_id),
+                                "warehouse": wh.code,
+                                "notes": f"Reorder: {it.sku} down to {fmt_qty(qty)} {it.uom} in {wh.code}",
+                                "source": "agent",
+                                "lines": [{"sku": it.sku, "qty": str(want), "rate": str(pl.rate)}],
+                            },
+                            confidence=0.85 if it.reorder_level is not None else 0.7,
+                            reason=(
+                                f"{it.sku} is down to {fmt_qty(qty)} {it.uom} in {wh.code} ({cover_txt}). "
+                                f"Last bought on {po.number} at {_money(pl.rate)} a unit."
+                            ),
+                            title=f"Draft a purchase order for {fmt_qty(want)} {it.uom} of {it.sku}",
+                            evidence=ev | {"suggested_qty": want, "last_order": po.number, "last_rate": pl.rate},
+                        )
+                    )
+                    on_order.add(it.id)
                 else:
                     when = ""
                     if cover is not None and cover <= lead:
@@ -161,7 +213,7 @@ class ReorderPlanner:
                         )
                     )
                     seen.add(key)
-        plan.summary = f"{len(plan.proposals)} transfer(s) drafted, {len(plan.flags)} item(s) to reorder"
+        plan.summary = f"{len(plan.proposals)} draft(s), {len(plan.flags)} item(s) to reorder"
         return plan
 
 

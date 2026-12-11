@@ -9,6 +9,7 @@ from . import (  # noqa: F401  (registers)
     gst_watch,
     memory,
     order_intake,
+    payables,
     payroll_prep,
     production_planner,
     project_watch,

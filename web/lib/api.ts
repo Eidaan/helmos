@@ -135,6 +135,27 @@ import type {
   ValidationIssue,
   ValuationCheck,
   Warehouse,
+  GoodsReceiptRef,
+  Payables,
+  PayBillsResult,
+  PurchaseBillCancelled,
+  PurchaseBillDetail,
+  PurchaseBillFilter,
+  PurchaseBillRef,
+  PurchaseBillSummary,
+  PurchaseOrderDetail,
+  PurchaseOrderFilter,
+  PurchaseOrderRef,
+  PurchaseOrderSummary,
+  SupplierBankChanged,
+  SupplierCreated,
+  SupplierDetail,
+  SupplierPayment,
+  SupplierPaymentMode,
+  SupplierPaymentRef,
+  SupplierSummary,
+  SupplierTdsReport,
+  TdsDeposited,
 } from "./types";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
@@ -770,3 +791,114 @@ export interface TallyImportIn {
 }
 
 export const importTally = (payload: TallyImportIn) => runCommand<TallyImported>("conn.import_tally", { ...payload });
+
+/* ------------------------------------------------------------------ procure to pay */
+
+export const listSuppliers = (q?: string) => get<SupplierSummary[]>("/p2p/suppliers", { q });
+/** Bank details come back masked; nothing here can show a full account number. */
+export const getSupplier = (id: string) => get<SupplierDetail>(`/p2p/suppliers/${encodeURIComponent(id)}`);
+export const listPurchaseOrders = (opts: { status?: PurchaseOrderFilter; supplier_id?: string } = {}) => get<PurchaseOrderSummary[]>("/p2p/purchase-orders", opts);
+export const getPurchaseOrder = (id: string) => get<PurchaseOrderDetail>(`/p2p/purchase-orders/${encodeURIComponent(id)}`);
+export const listPurchaseBills = (opts: { status?: PurchaseBillFilter; supplier_id?: string } = {}) => get<PurchaseBillSummary[]>("/p2p/bills", opts);
+export const getPurchaseBill = (id: string) => get<PurchaseBillDetail>(`/p2p/bills/${encodeURIComponent(id)}`);
+export const getPayables = (withinDays?: number) => get<Payables>("/p2p/payables", { within_days: withinDays });
+export const listSupplierPayments = (opts: { supplier_id?: string } = {}) => get<SupplierPayment[]>("/p2p/payments", opts);
+export const getSupplierTds = () => get<SupplierTdsReport>("/p2p/tds");
+
+/* ------------------------------------------------------------------ procure to pay commands */
+
+export interface SupplierIn {
+  name: string;
+  gstin?: string;
+  state_code?: string;
+  pan?: string;
+  email?: string;
+  phone?: string;
+  address?: string;
+  payment_terms_days?: number;
+  msme?: boolean;
+  udyam_no?: string;
+  tds_section?: string;
+}
+
+export const createSupplier = (payload: SupplierIn) => runCommand<SupplierCreated>("p2p.create_supplier", { ...payload });
+
+/** Always needs a finance head. The account number goes to the server and is never shown back in full. */
+export const setSupplierBank = (payload: { supplier_id: string; bank_name: string; account_number: string; ifsc: string; reason: string; confirmed_how: string }) =>
+  runCommand<SupplierBankChanged>("p2p.set_supplier_bank", payload);
+
+export interface PurchaseOrderLineIn {
+  item_id?: string;
+  sku?: string;
+  qty: string;
+  rate: string;
+  description?: string;
+}
+
+export const createPurchaseOrder = (payload: {
+  supplier_id: string;
+  date?: string;
+  expected_date?: string;
+  warehouse?: string;
+  notes?: string;
+  lines: PurchaseOrderLineIn[];
+}) => runCommand<PurchaseOrderRef>("p2p.create_purchase_order", payload);
+
+export const submitPurchaseOrder = (poId: string) => runCommand<PurchaseOrderRef>("p2p.submit_purchase_order", { po_id: poId });
+export const closePurchaseOrder = (payload: { po_id: string; reason: string }) => runCommand<PurchaseOrderRef>("p2p.close_purchase_order", payload);
+export const cancelPurchaseOrder = (payload: { po_id: string; reason: string }) => runCommand<PurchaseOrderRef>("p2p.cancel_purchase_order", payload);
+
+export interface ReceiveLineIn {
+  po_line_id: string;
+  qty: string;
+  batch_no?: string;
+}
+
+export const receiveGoods = (payload: { po_id: string; date?: string; warehouse?: string; supplier_challan?: string; lines: ReceiveLineIn[] }) =>
+  runCommand<GoodsReceiptRef>("p2p.receive_goods", payload);
+
+/** One of po_line_id, sku or account; an expense (account) line needs its gst_rate. */
+export interface BillLineIn {
+  po_line_id?: string;
+  sku?: string;
+  account?: string;
+  description?: string;
+  hsn?: string;
+  qty?: string;
+  rate: string;
+  gst_rate?: string;
+}
+
+export const createPurchaseBill = (payload: {
+  supplier_id: string;
+  supplier_invoice_no: string;
+  supplier_invoice_date: string;
+  date?: string;
+  po_id?: string;
+  reverse_charge?: boolean;
+  itc_eligible?: boolean;
+  tds_section?: string;
+  stated_total?: string;
+  notes?: string;
+  lines: BillLineIn[];
+}) => runCommand<PurchaseBillRef>("p2p.create_bill", payload);
+
+export const submitPurchaseBill = (billId: string) => runCommand<PurchaseBillRef>("p2p.submit_bill", { bill_id: billId });
+export const cancelPurchaseBill = (payload: { bill_id: string; reason: string }) => runCommand<PurchaseBillCancelled>("p2p.cancel_bill", payload);
+
+/** Records money already paid. Helmos does not move money. */
+export const recordSupplierPayment = (payload: {
+  supplier_id: string;
+  amount: string;
+  date?: string;
+  mode: SupplierPaymentMode;
+  reference?: string;
+  allocations?: { bill_id: string; amount: string }[];
+}) => runCommand<SupplierPaymentRef>("p2p.record_payment", payload);
+
+/** Each bill paid in full, one payment per supplier, into the account on the supplier master. */
+export const payBills = (payload: { bill_ids: string[]; date?: string; mode: Exclude<SupplierPaymentMode, "cash">; reference?: string }) =>
+  runCommand<PayBillsResult>("p2p.pay_bills", payload);
+
+export const depositTds = (payload: { period: string; date?: string; challan: string; mode: "bank" | "neft" | "rtgs" | "imps" | "upi" }) =>
+  runCommand<TdsDeposited>("p2p.deposit_tds", payload);

@@ -5,7 +5,7 @@ roles:
     permissions: ["*"]
   finance_head:
     description: Approves credit, large orders, journals and GST payments; owns the books.
-    permissions: ["o2c.*", "gl.*", "gst.*", "hr.*", "proj.*", "conn.*", "kernel.approve", "agents.run", "read:*", "read:pay.*"]
+    permissions: ["o2c.*", "gl.*", "gst.*", "hr.*", "proj.*", "conn.*", "p2p.*", "kernel.approve", "agents.run", "read:*", "read:pay.*"]
   sales_manager:
     description: Runs the sales team and approves deep discounts.
     permissions:
@@ -53,6 +53,13 @@ roles:
       - conn.match_bank_line
       - conn.unmatch_bank_line
       - conn.ignore_bank_line
+      - p2p.create_supplier
+      - p2p.update_supplier
+      - p2p.create_bill
+      - p2p.submit_bill
+      - p2p.record_payment
+      - p2p.pay_bills
+      - p2p.deposit_tds
       - gl.settle_gst
       - gst.prepare_einvoice
       - gst.generate_irn
@@ -95,6 +102,24 @@ roles:
       - read:proj.*
       - read:hr.employees
       - read:o2c.customers
+      - read:agents.*
+  purchaser:
+    description: Keeps suppliers, raises purchase orders and books supplier bills against them.
+    permissions:
+      - proj.log_time
+      - p2p.create_supplier
+      - p2p.update_supplier
+      - p2p.create_purchase_order
+      - p2p.submit_purchase_order
+      - p2p.close_purchase_order
+      - p2p.cancel_purchase_order
+      - p2p.create_bill
+      - agents.run
+      - read:p2p.suppliers
+      - read:p2p.orders
+      - read:p2p.bills
+      - read:inventory.*
+      - read:o2c.items
       - read:agents.*
   viewer:
     description: Read-only access.

@@ -95,6 +95,15 @@ by line with a fingerprint (date, amounts, balance, narration, reference and how
 the same line repeats), so an overlapping statement adds only the new lines and the same
 file can't come in twice.
 
+Purchasing posts the mirror of sales. Goods received go into stock at the order rate
+against goods received not invoiced; the supplier's bill clears that account at the order
+rate, and any difference within the tolerance goes to price variance. Input GST is
+claimed, or booked as not claimable, and reverse charge books the GST payable. TDS is
+credited to TDS payable and the supplier is credited with the rest. Helmos never moves
+money: a payment is the record of a transfer made at the bank, and needs the supplier's
+bank details on record. A bill can be cancelled only before it is paid, before its TDS is
+deposited and before it is matched in GSTR-2B.
+
 ## Audit
 
 `audit_events` is an append-only hash chain: each event stores the hash of the previous

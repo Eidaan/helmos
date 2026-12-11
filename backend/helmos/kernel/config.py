@@ -37,6 +37,7 @@ PACK_FILES = (
     "manufacturing.yaml",
     "hr.yaml",
     "projects.yaml",
+    "purchasing.yaml",
 )
 
 
@@ -287,6 +288,39 @@ class ProjectsConfig(_Strict):
     billing_sku: str | None = None  # the service item invoices use when a project names none
 
 
+PURCHASING_ACCOUNTS = ("payable", "purchases", "price_variance", "tds_payable", "rcm_payable", "gst_not_claimable")
+
+
+class TdsSection(_Strict):
+    """One section of tax deducted at source on payments to suppliers.
+
+    ``single`` is the limit for one bill and ``annual`` the limit for a supplier's bills in a
+    financial year; crossing either makes the tax due. With ``excess_only`` (purchase of
+    goods) the tax is due only on the part of the year's purchases above ``annual``."""
+
+    label: str
+    rate: Decimal = Field(ge=0, le=100)
+    rate_individual: Decimal | None = Field(default=None, ge=0, le=100)  # PAN of a person or HUF
+    single: Decimal | None = Field(default=None, ge=0)
+    annual: Decimal | None = Field(default=None, ge=0)
+    excess_only: bool = False
+    enabled: bool = True
+
+
+class PurchasingConfig(_Strict):
+    """Suppliers, purchase orders, goods receipts, supplier bills with three-way match,
+    TDS on bills, supplier payments and MSME payment limits."""
+
+    enabled: bool = False
+    price_tolerance_pct: Decimal = Field(default=Decimal("2"), ge=0, le=100)  # bill rate vs order rate
+    qty_tolerance_pct: Decimal = Field(default=Decimal("0"), ge=0, le=100)  # receipt above the order
+    msme_max_days: int = Field(default=45, ge=1, le=365)  # MSMED Act: pay registered micro and small units in time
+    bank_cooling_days: int = Field(default=30, ge=0, le=365)  # payments soon after a bank change need a second look
+    no_pan_rate: Decimal = Field(default=Decimal("20"), ge=0, le=100)
+    tds: dict[str, TdsSection] = Field(default_factory=dict)
+    tds_due_day: int = Field(default=7, ge=1, le=28)  # deposit by this day of the next month (March: 30 April)
+
+
 class CompanyConfig(_Strict):
     pack: PackInfo
     company: CompanyInfo = CompanyInfo()
@@ -302,6 +336,7 @@ class CompanyConfig(_Strict):
     manufacturing: ManufacturingConfig = ManufacturingConfig()
     hr: HrConfig = HrConfig()
     projects: ProjectsConfig = ProjectsConfig()
+    purchasing: PurchasingConfig = PurchasingConfig()
 
     @model_validator(mode="after")
     def _inventory_accounts(self) -> CompanyConfig:
@@ -332,6 +367,10 @@ class CompanyConfig(_Strict):
             missing = [k for k in PROJECT_ACCOUNTS if k not in self.coa.mapping]
             if missing:
                 raise ValueError(f"projects are on but the chart of accounts maps no account for: {missing}")
+        if self.purchasing.enabled:
+            missing = [k for k in PURCHASING_ACCOUNTS if k not in self.coa.mapping]
+            if missing:
+                raise ValueError(f"purchasing is on but the chart of accounts maps no account for: {missing}")
         return self
 
     @field_validator("numbering")

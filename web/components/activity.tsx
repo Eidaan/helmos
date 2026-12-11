@@ -26,6 +26,11 @@ export function docHref(docType: string | null, docId: string | null): string | 
   if (docType === "project") return "/projects";
   if (docType === "time_entry") return "/projects/time";
   if (docType === "bank_statement") return `/banking/${docId}`;
+  if (docType === "supplier") return `/buy/suppliers/${docId}`;
+  if (docType === "purchase_order") return `/buy/orders/${docId}`;
+  if (docType === "purchase_bill") return `/buy/bills/${docId}`;
+  if (docType === "supplier_payment") return "/buy/payments";
+  if (docType === "tds_deposit") return "/buy/tds";
   const k = DOC_HREF[docType];
   return k ? `/sales/${k}/${docId}` : null;
 }
@@ -67,6 +72,20 @@ const COMMAND_LABEL: Record<string, string> = {
   "conn.unmatch_bank_line": "Reopened a bank line",
   "conn.ignore_bank_line": "Ignored a bank line",
   "conn.import_tally": "Imported Tally masters",
+  "p2p.create_supplier": "Added a supplier",
+  "p2p.update_supplier": "Updated a supplier",
+  "p2p.set_supplier_bank": "Changed a supplier's bank details",
+  "p2p.create_purchase_order": "Drafted a purchase order",
+  "p2p.submit_purchase_order": "Placed a purchase order",
+  "p2p.close_purchase_order": "Closed a purchase order",
+  "p2p.cancel_purchase_order": "Cancelled a purchase order",
+  "p2p.receive_goods": "Received goods",
+  "p2p.create_bill": "Drafted a supplier bill",
+  "p2p.submit_bill": "Booked a supplier bill",
+  "p2p.cancel_bill": "Cancelled a supplier bill",
+  "p2p.record_payment": "Recorded a supplier payment",
+  "p2p.pay_bills": "Paid supplier bills",
+  "p2p.deposit_tds": "Deposited TDS",
   "mcp.proposed": "Made an assistant proposal",
 };
 

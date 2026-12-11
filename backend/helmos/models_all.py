@@ -9,6 +9,7 @@ from .modules.inv import models as inv_models  # noqa: F401
 from .modules.ledger import models as ledger_models  # noqa: F401
 from .modules.mfg import models as mfg_models  # noqa: F401
 from .modules.o2c import models as o2c_models  # noqa: F401
+from .modules.p2p import models as p2p_models  # noqa: F401
 from .modules.proj import models as proj_models  # noqa: F401
 
 __all__ = ["TENANT_TABLES", "Base"]

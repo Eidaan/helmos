@@ -18,13 +18,17 @@ Case shapes (YAML, under ``evals/``):
 
 A case may set ``today:`` (the date the agent wakes up on) and ``setup:``, a list of
 ``{command, payload}`` steps run before the agent, all rolled back afterwards. In a payload,
-``customer: <name>`` becomes the fixture's ``customer_id`` (its code for ``proj.*`` steps)
-and ``$last``, alone or inside a list, the id the previous step returned.
+``customer: <name>`` becomes the fixture's ``customer_id`` (its code for ``proj.*`` steps),
+``supplier: <name>`` the fixture supplier's ``supplier_id``, ``$last`` the id the previous
+step returned and ``$step:N`` the id step N returned (counted from 0), anywhere in the
+payload. In an email, ``$step:N.<field>`` reads any field of step N's result, such as the
+number of a purchase order made in the setup.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -80,6 +84,20 @@ def _fixtures(ctx: Ctx, root: Path) -> dict[str, str]:
     names: dict[str, str] = {}
     for c in data.get("customers", []):
         names[c["name"]] = commands.execute(ctx, "o2c.create_customer", c).result["id"]
+    if ctx.config.purchasing.enabled:
+        # Bank details are on record from well before any case, so no case sees them as just changed.
+        early = Ctx(ctx.session, ctx.tenant_id, ctx.actor, ctx.config, datetime(2025, 4, 1, 6, 0, tzinfo=UTC))
+        for sup in data.get("suppliers", []):
+            bank = sup.get("bank")
+            sid = commands.execute(early, "p2p.create_supplier", {k: v for k, v in sup.items() if k != "bank"})
+            names["supplier:" + sup["name"]] = sid.result["id"]
+            if bank:
+                commands.execute(
+                    early,
+                    "p2p.set_supplier_bank",
+                    bank | {"supplier_id": sid.result["id"]},
+                    approvals=[_SETUP_APPROVER],
+                )
     for i in data.get("items", []):
         commands.execute(ctx, "o2c.create_item", i)
     if (st := data.get("stock")) and ctx.config.inventory.enabled:
@@ -92,7 +110,10 @@ def _fixtures(ctx: Ctx, root: Path) -> dict[str, str]:
     return names
 
 
-def _trigger(case: dict[str, Any]) -> Trigger:
+_STEP = re.compile(r"\$step:(\d+)(?:\.([a-z_]+))?")
+
+
+def _trigger(case: dict[str, Any], results: list[dict[str, Any]] | None = None) -> Trigger:
     if "description" in case:
         return Trigger("manual", text=case["description"], ref=case["id"])
     if "question" in case:
@@ -100,19 +121,34 @@ def _trigger(case: dict[str, Any]) -> Trigger:
     if "email" not in case:
         return Trigger("schedule", ref=case["id"])
     e = case["email"]
-    return Trigger("email", text=e.get("body", ""), sender=e.get("from"), subject=e.get("subject"), ref=case["id"])
+
+    def fill(text: str) -> str:
+        return _STEP.sub(lambda m: str((results or [])[int(m.group(1))].get(m.group(2) or "id", "")), text)
+
+    return Trigger(
+        "email",
+        text=fill(e.get("body", "")),
+        sender=e.get("from"),
+        subject=fill(e.get("subject") or "") or None,
+        ref=case["id"],
+    )
 
 
-def _sub(v: Any, last: str | None) -> Any:
+def _sub(v: Any, last: str | None, results: list[dict[str, Any]]) -> Any:
     if v == "$last":
         return last
+    if isinstance(v, str) and (m := _STEP.fullmatch(v)):
+        return results[int(m.group(1))].get(m.group(2) or "id")
     if isinstance(v, list):
-        return [last if x == "$last" else x for x in v]
+        return [_sub(x, last, results) for x in v]
+    if isinstance(v, dict):
+        return {k: _sub(x, last, results) for k, x in v.items()}
     return v
 
 
-def _setup(ctx: Ctx, steps: list[dict[str, Any]], customers: dict[str, str]) -> None:
+def _setup(ctx: Ctx, steps: list[dict[str, Any]], customers: dict[str, str]) -> list[dict[str, Any]]:
     last: str | None = None
+    results: list[dict[str, Any]] = []
     for step in steps:
         payload = dict(step.get("payload", {}))
         if "customer" in payload:
@@ -121,11 +157,15 @@ def _setup(ctx: Ctx, steps: list[dict[str, Any]], customers: dict[str, str]) -> 
                 payload["customer"] = ctx.session.get(Customer, uuid.UUID(cid)).code
             else:
                 payload["customer_id"] = cid
-        payload = {k: _sub(v, last) for k, v in payload.items()}
+        if "supplier" in payload and step["command"].startswith("p2p."):
+            payload["supplier_id"] = customers["supplier:" + payload.pop("supplier")]
+        payload = {k: _sub(v, last, results) for k, v in payload.items()}
         out = commands.execute(ctx, step["command"], payload, approvals=[_SETUP_APPROVER])
         if out.status != "done":
             raise RuntimeError(f"setup step {step['command']} did not run: {out.rules}")
+        results.append(out.result)
         last = out.result.get("id")
+    return results
 
 
 def _judge(ctx: Ctx, agent: str, case: dict[str, Any], customers: dict[str, str]) -> str | None:
@@ -141,8 +181,8 @@ def _judge(ctx: Ctx, agent: str, case: dict[str, Any], customers: dict[str, str]
                 if "config" in case:  # e.g. switch a module on for this case only
                     cfg = update_overrides(timed, case["config"], f"eval case {case['id']}")
                     timed = Ctx(ctx.session, ctx.tenant_id, ctx.actor, cfg, now)
-                _setup(timed, case.get("setup", []), customers)
-                return _judge_plan(timed, agent, case, customers)
+                results = _setup(timed, case.get("setup", []), customers)
+                return _judge_plan(timed, agent, case, customers, results)
             finally:
                 sp.rollback()
     return _judge_plan(ctx, agent, case, customers)
@@ -221,9 +261,15 @@ def _judge_setup(plan: Any, exp: dict[str, Any]) -> str | None:
     return None
 
 
-def _judge_plan(ctx: Ctx, agent: str, case: dict[str, Any], customers: dict[str, str]) -> str | None:
+def _judge_plan(
+    ctx: Ctx,
+    agent: str,
+    case: dict[str, Any],
+    customers: dict[str, str],
+    results: list[dict[str, Any]] | None = None,
+) -> str | None:
     exp = case["expect"]
-    trig = _trigger(case)
+    trig = _trigger(case, results)
     if "executed" in exp:
         with ctx.session.begin_nested() as sp:
             res = run_agent(ctx, agent, trig, llm=None)

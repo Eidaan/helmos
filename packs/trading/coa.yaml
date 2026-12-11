@@ -45,6 +45,11 @@ coa:
     - {code: "2440", name: TDS on salaries payable, type: liability, parent: "2000"}
     - {code: "6210", name: Employer PF and ESI, type: expense, parent: "6000"}
     - {code: "6700", name: Project expenses, type: expense, parent: "6000"}
+    - {code: "2230", name: GST payable under reverse charge, type: liability, parent: "2000"}
+    - {code: "2450", name: TDS payable on purchases, type: liability, parent: "2000"}
+    - {code: "5050", name: Purchases and services, type: expense}
+    - {code: "5150", name: Purchase price variance, type: expense}
+    - {code: "6950", name: GST not claimable, type: expense, parent: "6000"}
   mapping:
     receivable: "1300"
     bank: "1200"
@@ -77,3 +82,9 @@ coa:
     pt_payable: "2430"
     tds_salary_payable: "2440"
     project_expenses: "6700"
+    payable: "2100"
+    purchases: "5050"
+    price_variance: "5150"
+    tds_payable: "2450"
+    rcm_payable: "2230"
+    gst_not_claimable: "6950"

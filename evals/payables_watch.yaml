@@ -1,0 +1,70 @@
+# The payables watch proposes a payment run for bills falling due (recorded after the bank
+# transfer is made) and flags what needs a person: MSME bills near the 45-day limit, goods
+# received but not billed, late orders, TDS falling due and recently changed bank details.
+agent: payables_watch
+suite: payables_watch_v1
+cases:
+  - id: due_bill_goes_in_the_payment_run
+    today: "2026-08-07"
+    setup:
+      - {command: p2p.create_purchase_order, payload: {supplier: Assam Leaf Co, date: "2026-07-01", lines: [{sku: TEA-500, qty: "100", rate: "150"}]}}
+      - {command: p2p.submit_purchase_order, payload: {po_id: $last}}
+      - {command: p2p.receive_goods, payload: {po_id: "$step:0", date: "2026-07-08", lines: [{sku: TEA-500, qty: "100"}]}}
+      - {command: p2p.create_bill, payload: {supplier: Assam Leaf Co, po_id: "$step:0", supplier_invoice_no: ALC-701, supplier_invoice_date: "2026-07-10", date: "2026-07-10", lines: [{sku: TEA-500, qty: "100", rate: "150"}]}}
+      - {command: p2p.submit_bill, payload: {bill_id: $last}}
+    expect: {proposes: p2p.pay_bills, proposals: 1, no_flags_matching: [msme]}
+
+  - id: nothing_due_yet
+    today: "2026-07-15"
+    setup:
+      - {command: p2p.create_purchase_order, payload: {supplier: Assam Leaf Co, date: "2026-07-01", lines: [{sku: TEA-500, qty: "100", rate: "150"}]}}
+      - {command: p2p.submit_purchase_order, payload: {po_id: $last}}
+      - {command: p2p.receive_goods, payload: {po_id: "$step:0", date: "2026-07-08", lines: [{sku: TEA-500, qty: "100"}]}}
+      - {command: p2p.create_bill, payload: {supplier: Assam Leaf Co, po_id: "$step:0", supplier_invoice_no: ALC-702, supplier_invoice_date: "2026-07-10", date: "2026-07-10", lines: [{sku: TEA-500, qty: "100", rate: "150"}]}}
+      - {command: p2p.submit_bill, payload: {bill_id: $last}}
+    expect: {proposals: 0, no_flags_matching: [msme, hold]}
+
+  - id: msme_bill_near_the_limit
+    today: "2026-08-20"
+    setup:
+      - {command: p2p.create_purchase_order, payload: {supplier: Mysore Tinware, date: "2026-07-01", lines: [{sku: MUG-01, qty: "200", rate: "100"}]}}
+      - {command: p2p.submit_purchase_order, payload: {po_id: $last}}
+      - {command: p2p.receive_goods, payload: {po_id: "$step:0", date: "2026-07-10", lines: [{sku: MUG-01, qty: "200"}]}}
+      - {command: p2p.create_bill, payload: {supplier: Mysore Tinware, po_id: "$step:0", supplier_invoice_no: MT-77, supplier_invoice_date: "2026-07-10", date: "2026-07-10", lines: [{sku: MUG-01, qty: "200", rate: "100"}]}}
+      - {command: p2p.submit_bill, payload: {bill_id: $last}}
+    expect: {flags_include: [msme, "4 days"]}
+
+  - id: goods_received_never_billed
+    today: "2026-08-25"
+    setup:
+      - {command: p2p.create_purchase_order, payload: {supplier: Assam Leaf Co, date: "2026-07-01", lines: [{sku: KETTLE-2L, qty: "20", rate: "900"}]}}
+      - {command: p2p.submit_purchase_order, payload: {po_id: $last}}
+      - {command: p2p.receive_goods, payload: {po_id: "$step:0", date: "2026-07-05", lines: [{sku: KETTLE-2L, qty: "20"}]}}
+    expect: {flags_include: [no bill yet], proposals: 0}
+
+  - id: late_purchase_order
+    today: "2026-07-25"
+    setup:
+      - {command: p2p.create_purchase_order, payload: {supplier: Assam Leaf Co, date: "2026-07-01", expected_date: "2026-07-15", lines: [{sku: COF-200, qty: "50", rate: "110"}]}}
+      - {command: p2p.submit_purchase_order, payload: {po_id: $last}}
+    expect: {flags_include: [10 days late]}
+
+  - id: recent_bank_change_holds_the_payment
+    today: "2026-08-07"
+    setup:
+      - {command: p2p.create_purchase_order, payload: {supplier: Assam Leaf Co, date: "2026-07-01", lines: [{sku: TEA-500, qty: "100", rate: "150"}]}}
+      - {command: p2p.submit_purchase_order, payload: {po_id: $last}}
+      - {command: p2p.receive_goods, payload: {po_id: "$step:0", date: "2026-07-08", lines: [{sku: TEA-500, qty: "100"}]}}
+      - {command: p2p.create_bill, payload: {supplier: Assam Leaf Co, po_id: "$step:0", supplier_invoice_no: ALC-703, supplier_invoice_date: "2026-07-10", date: "2026-07-10", lines: [{sku: TEA-500, qty: "100", rate: "150"}]}}
+      - {command: p2p.submit_bill, payload: {bill_id: $last}}
+      - command: p2p.set_supplier_bank
+        payload: {supplier: Assam Leaf Co, bank_name: HDFC Bank, account_number: "50100022223333", ifsc: HDFC0001234,
+                  reason: Supplier wrote to say they moved banks, confirmed_how: Called the number we already had}
+    expect: {flags_include: [hold assam leaf], proposals: 0}
+
+  - id: tds_falls_due
+    today: "2026-08-05"
+    setup:
+      - {command: p2p.create_bill, payload: {supplier: Nashik Freight Lines, supplier_invoice_no: NFL-31, supplier_invoice_date: "2026-07-20", date: "2026-07-20", lines: [{account: "6500", description: Freight, rate: "45000", gst_rate: "0"}]}}
+      - {command: p2p.submit_bill, payload: {bill_id: $last}}
+    expect: {flags_include: [tds, "2026-08-07"]}

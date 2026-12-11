@@ -1,0 +1,418 @@
+"""Procure-to-Pay reads. Supplier bank accounts are only ever shown masked."""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import func, select
+
+from ...kernel.context import Ctx
+from ...kernel.errors import NotFound
+from ..o2c.models import Item
+from . import service as ps
+from .models import (
+    GoodsReceipt,
+    PurchaseBill,
+    PurchaseOrder,
+    PurchaseOrderLine,
+    Supplier,
+    SupplierPayment,
+    TdsDeposit,
+)
+
+Z = Decimal("0")
+BUCKETS = (("not_due", None), ("1_30", 30), ("31_60", 60), ("61_90", 90), ("over_90", None))
+
+
+def _sup(s: Supplier | None) -> dict[str, Any] | None:
+    return {"id": str(s.id), "code": s.code, "name": s.name, "msme": s.msme} if s else None
+
+
+def _suppliers(ctx: Ctx, ids: set[uuid.UUID]) -> dict[uuid.UUID, Supplier]:
+    if not ids:
+        return {}
+    return {s.id: s for s in ctx.session.execute(select(Supplier).where(Supplier.id.in_(ids))).scalars()}
+
+
+def supplier_row(ctx: Ctx, s: Supplier) -> dict[str, Any]:
+    days = ps.bank_changed_days(ctx, s)
+    return {
+        "id": str(s.id),
+        "code": s.code,
+        "name": s.name,
+        "gstin": s.gstin,
+        "state_code": s.state_code,
+        "pan": s.pan,
+        "email": s.email,
+        "phone": s.phone,
+        "payment_terms_days": s.payment_terms_days,
+        "msme": s.msme,
+        "udyam_no": s.udyam_no,
+        "tds_section": s.tds_section,
+        "paid_to": ps.paid_to(s),
+        "bank_changed_on": s.bank_changed_at.date() if s.bank_changed_at else None,
+        "bank_changed_recently": ps.recently_changed(ctx, s),
+        "bank_changed_days": days,
+        "is_active": s.is_active,
+    }
+
+
+def list_suppliers(ctx: Ctx, *, q: str | None = None) -> list[dict[str, Any]]:
+    stmt = select(Supplier).order_by(Supplier.name)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(Supplier.name.ilike(like) | Supplier.code.ilike(like) | Supplier.gstin.ilike(like))
+    rows = list(ctx.session.execute(stmt).scalars())
+    owed = dict(
+        ctx.session.execute(
+            select(PurchaseBill.supplier_id, func.sum(PurchaseBill.outstanding))
+            .where(PurchaseBill.status.in_(ps.OPEN_BILL))
+            .group_by(PurchaseBill.supplier_id)
+        ).all()
+    )
+    return [supplier_row(ctx, s) | {"outstanding": owed.get(s.id, Z)} for s in rows]
+
+
+def supplier_detail(ctx: Ctx, sid: uuid.UUID) -> dict[str, Any]:
+    s = ctx.session.get(Supplier, sid)
+    if s is None:
+        raise NotFound("supplier not found")
+    out = supplier_row(ctx, s)
+    out["address"] = s.address
+    out["aliases"] = s.aliases
+    out["bank_history"] = s.extra.get("bank_history", [])
+    out["bills"] = list_bills(ctx, supplier_id=sid)[:50]
+    out["orders"] = list_orders(ctx, supplier_id=sid)[:50]
+    return out
+
+
+# ------------------------------------------------------------------ orders
+
+
+def _order_row(po: PurchaseOrder, sups: dict[uuid.UUID, Supplier], today: dt.date) -> dict[str, Any]:
+    ordered = sum((ln.qty for ln in po.lines), Z)
+    received = sum((ln.received_qty for ln in po.lines), Z)
+    return {
+        "id": str(po.id),
+        "number": po.number,
+        "date": po.date,
+        "status": po.status,
+        "supplier": _sup(sups.get(po.supplier_id)),
+        "expected_date": po.expected_date,
+        "late": po.status in ("open", "partly_received") and po.expected_date is not None and po.expected_date < today,
+        "grand_total": po.grand_total,
+        "received_pct": (received / ordered * 100).quantize(Decimal("1")) if ordered else Z,
+        "source": po.source,
+    }
+
+
+def list_orders(ctx: Ctx, *, status: str | None = None, supplier_id: uuid.UUID | None = None) -> list[dict[str, Any]]:
+    stmt = select(PurchaseOrder).order_by(PurchaseOrder.date.desc(), PurchaseOrder.number.desc())
+    if status == "open":
+        stmt = stmt.where(PurchaseOrder.status.in_(("open", "partly_received", "received")))
+    elif status:
+        stmt = stmt.where(PurchaseOrder.status == status)
+    if supplier_id:
+        stmt = stmt.where(PurchaseOrder.supplier_id == supplier_id)
+    rows = list(ctx.session.execute(stmt.limit(500)).scalars())
+    sups = _suppliers(ctx, {p.supplier_id for p in rows})
+    return [_order_row(p, sups, ctx.today) for p in rows]
+
+
+def order_detail(ctx: Ctx, po_id: uuid.UUID) -> dict[str, Any]:
+    po = ctx.session.get(PurchaseOrder, po_id)
+    if po is None:
+        raise NotFound("purchase order not found")
+    sups = _suppliers(ctx, {po.supplier_id})
+    items = {
+        i.id: i for i in ctx.session.execute(select(Item).where(Item.id.in_({ln.item_id for ln in po.lines}))).scalars()
+    }
+    out = _order_row(po, sups, ctx.today)
+    out |= {
+        "notes": po.notes,
+        "subtotal": po.subtotal,
+        "cgst": po.cgst,
+        "sgst": po.sgst,
+        "igst": po.igst,
+        "round_off": po.round_off,
+        "created_by": po.created_by,
+        "lines": [
+            {
+                "id": str(ln.id),
+                "line_no": ln.line_no,
+                "sku": items[ln.item_id].sku if ln.item_id in items else None,
+                "description": ln.description,
+                "hsn": ln.hsn,
+                "qty": ln.qty,
+                "rate": ln.rate,
+                "gst_rate": ln.gst_rate,
+                "taxable": ln.taxable,
+                "received_qty": ln.received_qty,
+                "billed_qty": ln.billed_qty,
+                "stocked": bool(
+                    ctx.config.inventory.enabled and ln.item_id in items and items[ln.item_id].is_stock_item
+                ),
+            }
+            for ln in po.lines
+        ],
+        "receipts": [
+            {"id": str(g.id), "number": g.number, "date": g.date, "value": g.value, "challan": g.supplier_challan}
+            for g in ctx.session.execute(
+                select(GoodsReceipt).where(GoodsReceipt.po_id == po.id).order_by(GoodsReceipt.date)
+            ).scalars()
+        ],
+        "bills": [
+            {"id": str(b.id), "number": b.number, "invoice": b.supplier_invoice_no, "status": b.status}
+            for b in ctx.session.execute(
+                select(PurchaseBill).where(PurchaseBill.po_id == po.id).order_by(PurchaseBill.date)
+            ).scalars()
+        ],
+    }
+    return out
+
+
+def received_not_billed(ctx: Ctx, *, older_than_days: int = 0) -> list[dict[str, Any]]:
+    """Goods received against an order that no bill covers yet, oldest receipt first."""
+    rows = ctx.session.execute(
+        select(PurchaseOrderLine, PurchaseOrder)
+        .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderLine.po_id)
+        .where(
+            PurchaseOrderLine.received_qty > PurchaseOrderLine.billed_qty,
+            PurchaseOrder.status.in_(("open", "partly_received", "received", "closed")),
+        )
+    ).all()
+    out = []
+    for pl, po in rows:
+        last = ctx.session.execute(
+            select(func.max(GoodsReceipt.date)).where(GoodsReceipt.po_id == po.id)
+        ).scalar_one_or_none()
+        if last is None or (ctx.today - last).days < older_than_days:
+            continue
+        out.append(
+            {
+                "po_id": str(po.id),
+                "po": po.number,
+                "supplier_id": str(po.supplier_id),
+                "po_line_id": str(pl.id),
+                "description": pl.description,
+                "qty": pl.received_qty - pl.billed_qty,
+                "rate": pl.rate,
+                "value": pl.received_value - pl.billed_value,
+                "received_on": last,
+                "days": (ctx.today - last).days,
+            }
+        )
+    return sorted(out, key=lambda r: r["received_on"])
+
+
+# ------------------------------------------------------------------ bills
+
+
+def _bill_row(b: PurchaseBill, sups: dict[uuid.UUID, Supplier], today: dt.date) -> dict[str, Any]:
+    s = sups.get(b.supplier_id)
+    open_ = b.status in ps.OPEN_BILL
+    return {
+        "id": str(b.id),
+        "number": b.number,
+        "supplier": _sup(s),
+        "supplier_invoice_no": b.supplier_invoice_no,
+        "supplier_invoice_date": b.supplier_invoice_date,
+        "date": b.date,
+        "due_date": b.due_date,
+        "overdue_days": (today - b.due_date).days if open_ and b.due_date < today else 0,
+        "status": b.status,
+        "grand_total": b.grand_total,
+        "tds_amount": b.tds_amount,
+        "payable": b.payable,
+        "outstanding": b.outstanding,
+        "match": b.match.get("status"),
+        "exceptions": len(b.match.get("exceptions", [])),
+        "reverse_charge": b.reverse_charge,
+        "source": b.source,
+    }
+
+
+def list_bills(ctx: Ctx, *, status: str | None = None, supplier_id: uuid.UUID | None = None) -> list[dict[str, Any]]:
+    stmt = select(PurchaseBill).order_by(PurchaseBill.date.desc(), PurchaseBill.number.desc())
+    if status == "open":
+        stmt = stmt.where(PurchaseBill.status.in_(ps.OPEN_BILL))
+    elif status:
+        stmt = stmt.where(PurchaseBill.status == status)
+    if supplier_id:
+        stmt = stmt.where(PurchaseBill.supplier_id == supplier_id)
+    rows = list(ctx.session.execute(stmt.limit(500)).scalars())
+    sups = _suppliers(ctx, {b.supplier_id for b in rows})
+    return [_bill_row(b, sups, ctx.today) for b in rows]
+
+
+def bill_detail(ctx: Ctx, bill_id: uuid.UUID) -> dict[str, Any]:
+    b = ctx.session.get(PurchaseBill, bill_id)
+    if b is None:
+        raise NotFound("bill not found")
+    sups = _suppliers(ctx, {b.supplier_id})
+    po = ctx.session.get(PurchaseOrder, b.po_id) if b.po_id else None
+    out = _bill_row(b, sups, ctx.today)
+    out |= {
+        "order": {"id": str(po.id), "number": po.number} if po else None,
+        "subtotal": b.subtotal,
+        "cgst": b.cgst,
+        "sgst": b.sgst,
+        "igst": b.igst,
+        "round_off": b.round_off,
+        "itc_eligible": b.itc_eligible,
+        "tds": {"section": b.tds_section, "rate": b.tds_rate, "base": b.tds_base, "note": b.tds_note}
+        if b.tds_section
+        else None,
+        "tds_paid": b.tds_deposit_id is not None,
+        "match_detail": b.match,
+        "msme_deadline": b.due_date if sups.get(b.supplier_id) and sups[b.supplier_id].msme else None,
+        "notes": b.notes,
+        "created_by": b.created_by,
+        "lines": [
+            {
+                "line_no": ln.line_no,
+                "description": ln.description,
+                "account": ln.account_code,
+                "on_order": ln.po_line_id is not None,
+                "hsn": ln.hsn,
+                "qty": ln.qty,
+                "rate": ln.rate,
+                "gst_rate": ln.gst_rate,
+                "taxable": ln.taxable,
+                "tax": ln.cgst + ln.sgst + ln.igst,
+            }
+            for ln in b.lines
+        ],
+    }
+    return out
+
+
+# ------------------------------------------------------------------ payables
+
+
+def _bucket(days: int) -> str:
+    if days <= 0:
+        return "not_due"
+    if days <= 30:
+        return "1_30"
+    if days <= 60:
+        return "31_60"
+    if days <= 90:
+        return "61_90"
+    return "over_90"
+
+
+def payables(ctx: Ctx, *, within_days: int = 7) -> dict[str, Any]:
+    """What is owed to suppliers, by how late it is, and what falls due soon."""
+    rows = list(
+        ctx.session.execute(
+            select(PurchaseBill)
+            .where(PurchaseBill.status.in_(ps.OPEN_BILL))
+            .order_by(PurchaseBill.due_date, PurchaseBill.number)
+        ).scalars()
+    )
+    sups = _suppliers(ctx, {b.supplier_id for b in rows})
+    totals = {k: Z for k, _ in BUCKETS}
+    by_supplier: dict[uuid.UUID, dict[str, Any]] = {}
+    soon = ctx.today + dt.timedelta(days=within_days)
+    due_soon, msme_at_risk = [], []
+    for b in rows:
+        late = (ctx.today - b.due_date).days
+        k = _bucket(late)
+        totals[k] += b.outstanding
+        s = sups[b.supplier_id]
+        row = by_supplier.setdefault(
+            s.id, {"supplier": _sup(s), "outstanding": Z, "overdue": Z, "bills": 0, **{b2: Z for b2, _ in BUCKETS}}
+        )
+        row["outstanding"] += b.outstanding
+        row[k] += b.outstanding
+        row["bills"] += 1
+        if late > 0:
+            row["overdue"] += b.outstanding
+        if b.due_date <= soon:
+            due_soon.append(_bill_row(b, sups, ctx.today))
+        if s.msme and (b.due_date - ctx.today).days <= within_days:
+            msme_at_risk.append(_bill_row(b, sups, ctx.today) | {"days_left": (b.due_date - ctx.today).days})
+    return {
+        "as_of": ctx.today,
+        "total": sum(totals.values(), Z),
+        "buckets": totals,
+        "suppliers": sorted(by_supplier.values(), key=lambda r: -r["outstanding"]),
+        "due_soon": due_soon,
+        "msme_at_risk": msme_at_risk,
+        "received_not_billed": received_not_billed(ctx),
+    }
+
+
+def list_payments(ctx: Ctx, *, supplier_id: uuid.UUID | None = None) -> list[dict[str, Any]]:
+    stmt = select(SupplierPayment).order_by(SupplierPayment.date.desc(), SupplierPayment.number.desc())
+    if supplier_id:
+        stmt = stmt.where(SupplierPayment.supplier_id == supplier_id)
+    rows = list(ctx.session.execute(stmt.limit(500)).scalars())
+    sups = _suppliers(ctx, {p.supplier_id for p in rows})
+    return [
+        {
+            "id": str(p.id),
+            "number": p.number,
+            "date": p.date,
+            "supplier": _sup(sups.get(p.supplier_id)),
+            "amount": p.amount,
+            "unallocated": p.unallocated,
+            "mode": p.mode,
+            "reference": p.reference,
+            "paid_to": p.paid_to,
+            "bills": len(p.allocations),
+        }
+        for p in rows
+    ]
+
+
+# ------------------------------------------------------------------ TDS
+
+
+def tds(ctx: Ctx) -> dict[str, Any]:
+    """TDS deducted from suppliers by month, what is still to be paid, and when it is due."""
+    bills = list(
+        ctx.session.execute(
+            select(PurchaseBill).where(
+                PurchaseBill.tds_amount > 0, PurchaseBill.status.in_(("unpaid", "partly_paid", "paid"))
+            )
+        ).scalars()
+    )
+    months: dict[str, dict[str, Any]] = {}
+    for b in bills:
+        period = b.date.strftime("%Y-%m")
+        m = months.setdefault(period, {"period": period, "deducted": Z, "unpaid": Z, "bills": 0, "by_section": {}})
+        m["deducted"] += b.tds_amount
+        m["bills"] += 1
+        assert b.tds_section is not None
+        m["by_section"][b.tds_section] = m["by_section"].get(b.tds_section, Z) + b.tds_amount
+        if b.tds_deposit_id is None:
+            m["unpaid"] += b.tds_amount
+    for m in months.values():
+        due = ps.tds_due(ctx, m["period"])
+        m["due"] = due
+        m["late"] = m["unpaid"] > 0 and due < ctx.today
+    deposits = [
+        {
+            "id": str(d.id),
+            "number": d.number,
+            "period": d.period,
+            "date": d.date,
+            "amount": d.amount,
+            "challan": d.challan,
+            "by_section": d.by_section,
+            "late": d.date > ps.tds_due(ctx, d.period),
+        }
+        for d in ctx.session.execute(select(TdsDeposit).order_by(TdsDeposit.date.desc())).scalars()
+    ]
+    return {
+        "months": sorted(months.values(), key=lambda m: m["period"], reverse=True),
+        "deposits": deposits,
+        "sections": {
+            k: {"label": v.label, "rate": v.rate, "enabled": v.enabled} for k, v in ctx.config.purchasing.tds.items()
+        },
+    }

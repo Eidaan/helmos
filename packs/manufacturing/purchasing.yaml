@@ -1,0 +1,20 @@
+# Buying: suppliers, purchase orders, goods receipts, supplier bills matched to the order
+# and the receipt, TDS on bills, supplier payments and MSME payment limits.
+# TDS sections use the familiar section names; rates and limits here follow the public
+# rules for 2025-26. Check them against the law in force for your year before relying on
+# them, since tax rates are pack settings, not code.
+purchasing:
+  enabled: true
+  price_tolerance_pct: "2"    # a bill may charge this much above the order rate
+  qty_tolerance_pct: "0"      # a receipt may exceed the ordered quantity by this much
+  msme_max_days: 45           # registered micro and small suppliers are paid within this
+  bank_cooling_days: 30       # payments this soon after a bank change need a finance head
+  no_pan_rate: "20"           # supplier with no PAN on record
+  tds_due_day: 7              # deposit by the 7th of the next month (March: 30 April)
+  tds:
+    "194C": {label: Contractors, rate: "2", rate_individual: "1", single: "30000", annual: "100000"}
+    "194J": {label: Professional and technical fees, rate: "10", annual: "50000"}
+    "194H": {label: Commission or brokerage, rate: "2", annual: "20000"}
+    "194I": {label: Rent of land or building, rate: "10", single: "50000"}
+    # Purchase of goods: only for buyers whose turnover last year was above Rs 10 crore.
+    "194Q": {label: Purchase of goods, rate: "0.1", annual: "5000000", excess_only: true, enabled: false}

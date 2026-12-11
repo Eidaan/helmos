@@ -55,6 +55,17 @@ Modules so far, built for Indian businesses:
   again. A `project_watch` agent drafts last month's project invoices and flags budgets
   running out, late milestones, time waiting for approval and quiet projects. On in the
   `services` pack.
+- **Purchasing**: suppliers with GSTIN and PAN checks, purchase orders, goods received at
+  the order rate into goods received not invoiced, and supplier bills matched three ways
+  against the order and the receipt (quantity, price within a tolerance, GST rate, the
+  supplier's stated total). A bill that doesn't match, or has no order, waits for a finance
+  head. TDS is deducted on bills by section and tracked to its deposit date, MSME bills are
+  watched against the 45-day limit, and reverse charge books the GST payable. Bank details
+  change only with a finance head, and payments soon after a change need one too. Helmos
+  records payments made at the bank; it never moves money. A `payables_watch` agent drafts
+  the payment run and flags what needs a person, `bill_intake` drafts bills from supplier
+  emails (and never acts on bank details in them), and `reorder_planner` now drafts the
+  purchase order for items bought before.
 - **Connectors**: bank statement CSVs from any Indian bank (one or two amount columns,
   Dr/Cr, newest first, lakh commas) are imported once, line by line, and matched to the
   book entries they are; matching never posts. The reconciliation statement explains any

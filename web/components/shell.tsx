@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { Banknote, BookOpen, Bot, Boxes, ChevronsUpDown, Factory, FolderKanban, Gauge, Inbox, Landmark, LayoutDashboard, LogOut, Menu, Monitor, Moon, ReceiptIndianRupee, Search, ShieldCheck, SlidersHorizontal, Sun, Users, X } from "lucide-react";
+import { Banknote, BookOpen, Bot, Boxes, ChevronsUpDown, Factory, FolderKanban, Gauge, Inbox, Landmark, LayoutDashboard, LogOut, Menu, Monitor, Moon, ReceiptIndianRupee, Search, ShieldCheck, ShoppingCart, SlidersHorizontal, Sun, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ElementType, type ReactNode } from "react";
@@ -35,6 +35,7 @@ const NAV: NavItem[] = [
   { href: "/", label: "Inbox", icon: Inbox, key: "i" },
   { href: "/today", label: "Today", icon: LayoutDashboard, key: "t" },
   { href: "/sales", label: "Sales", icon: ReceiptIndianRupee, key: "s" },
+  { href: "/buy", label: "Buy", icon: ShoppingCart, key: "y", anyOf: ["read:p2p.orders", "read:p2p.bills", "read:p2p.suppliers"] },
   { href: "/books", label: "Books", icon: BookOpen, key: "b" },
   { href: "/banking", label: "Banking", icon: Banknote, key: "n", anyOf: ["read:conn.bank"] },
   { href: "/gst", label: "GST", icon: Landmark, key: "x", anyOf: ["read:gst.returns", "read:gst.einvoices", "read:gst.purchases"] },

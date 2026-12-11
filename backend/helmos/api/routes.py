@@ -48,6 +48,8 @@ from ..modules.mfg import queries as MQ
 from ..modules.mfg import service as mf
 from ..modules.o2c import queries as Q
 from ..modules.o2c.models import SalesInvoice, SalesOrder
+from ..modules.p2p import queries as BQ
+from ..modules.p2p import service as p2p
 from ..modules.proj import queries as PQ
 from ..modules.proj import service as prj
 from ..modules.setup.commands import has_books
@@ -571,6 +573,85 @@ def proj_time(
 ) -> list[dict[str, Any]]:
     _proj(r, "read:proj.time")
     return PQ.list_time(r.ctx, status=status, project=project, employee=employee, since=since, pay=_sees_pay(r))
+
+
+# ------------------------------------------------------------------ procure-to-pay reads
+# Supplier bank accounts are always masked; nothing here can show a full account number.
+
+
+def _buy(r: Req, permission: str) -> None:
+    r.require(permission)
+    p2p.require_enabled(r.ctx)
+
+
+@router.get("/p2p/suppliers", tags=["purchasing"])
+def p2p_suppliers(
+    q: str | None = Query(default=None, max_length=80), r: Req = Depends(current)
+) -> list[dict[str, Any]]:
+    _buy(r, "read:p2p.suppliers")
+    return BQ.list_suppliers(r.ctx, q=q)
+
+
+@router.get("/p2p/suppliers/{sid}", tags=["purchasing"])
+def p2p_supplier(sid: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _buy(r, "read:p2p.suppliers")
+    d = BQ.supplier_detail(r.ctx, _uuid(sid))
+    d["activity"] = _doc_activity(r, sid)
+    return d
+
+
+@router.get("/p2p/purchase-orders", tags=["purchasing"])
+def p2p_orders(
+    status: Literal["open", "draft", "partly_received", "received", "closed", "cancelled"] | None = None,
+    supplier_id: str | None = None,
+    r: Req = Depends(current),
+) -> list[dict[str, Any]]:
+    _buy(r, "read:p2p.orders")
+    return BQ.list_orders(r.ctx, status=status, supplier_id=_uuid(supplier_id) if supplier_id else None)
+
+
+@router.get("/p2p/purchase-orders/{po_id}", tags=["purchasing"])
+def p2p_order(po_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _buy(r, "read:p2p.orders")
+    d = BQ.order_detail(r.ctx, _uuid(po_id))
+    d["activity"] = _doc_activity(r, po_id)
+    return d
+
+
+@router.get("/p2p/bills", tags=["purchasing"])
+def p2p_bills(
+    status: Literal["open", "draft", "unpaid", "partly_paid", "paid", "cancelled"] | None = None,
+    supplier_id: str | None = None,
+    r: Req = Depends(current),
+) -> list[dict[str, Any]]:
+    _buy(r, "read:p2p.bills")
+    return BQ.list_bills(r.ctx, status=status, supplier_id=_uuid(supplier_id) if supplier_id else None)
+
+
+@router.get("/p2p/bills/{bill_id}", tags=["purchasing"])
+def p2p_bill(bill_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _buy(r, "read:p2p.bills")
+    d = BQ.bill_detail(r.ctx, _uuid(bill_id))
+    d["activity"] = _doc_activity(r, bill_id)
+    return d
+
+
+@router.get("/p2p/payables", tags=["purchasing"])
+def p2p_payables(within_days: int = Query(default=7, ge=0, le=90), r: Req = Depends(current)) -> dict[str, Any]:
+    _buy(r, "read:p2p.bills")
+    return BQ.payables(r.ctx, within_days=within_days)
+
+
+@router.get("/p2p/payments", tags=["purchasing"])
+def p2p_payments(supplier_id: str | None = None, r: Req = Depends(current)) -> list[dict[str, Any]]:
+    _buy(r, "read:p2p.payments")
+    return BQ.list_payments(r.ctx, supplier_id=_uuid(supplier_id) if supplier_id else None)
+
+
+@router.get("/p2p/tds", tags=["purchasing"])
+def p2p_tds(r: Req = Depends(current)) -> dict[str, Any]:
+    _buy(r, "read:p2p.tds")
+    return BQ.tds(r.ctx)
 
 
 # ------------------------------------------------------------------ connectors

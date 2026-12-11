@@ -47,3 +47,12 @@ cases:
         payload: {customer: Konkan Retail LLP, date: "2026-03-02", lines: [{sku: TEA-500, qty: "40"}]}
       - {command: o2c.submit_invoice, payload: {invoice_id: $last}}
     expect: {proposals: 0, no_flags_matching: [reorder]}
+
+  - id: bought_before_so_draft_a_purchase_order
+    today: "2026-07-20"
+    setup:
+      - {command: p2p.create_purchase_order, payload: {supplier: Assam Leaf Co, date: "2026-07-01", lines: [{sku: KETTLE-2L, qty: "10", rate: "880"}]}}
+      - {command: p2p.submit_purchase_order, payload: {po_id: $last}}
+      - {command: p2p.receive_goods, payload: {po_id: "$step:0", date: "2026-07-05", lines: [{sku: KETTLE-2L, qty: "10"}]}}
+      - {command: inv.set_item_stock, payload: {sku: KETTLE-2L, reorder_level: "600", reorder_qty: "300"}}
+    expect: {proposes: p2p.create_purchase_order, no_flags_matching: [reorder kettle-2l]}

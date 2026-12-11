@@ -182,6 +182,29 @@ balances to the `opening_balance` account.
 The `accountant` role imports and matches statements; the finance head also imports from
 Tally. The `bank_reco` agent is on in every pack.
 
+## Purchasing in a pack
+
+`purchasing.yaml` sets the price and quantity tolerances for matching, `msme_max_days`
+(45), `bank_cooling_days` (payments this soon after a bank change need a finance head),
+the TDS rate for suppliers with no PAN, the TDS deposit day and the TDS sections with
+their rates and limits. The rates follow the public rules for 2025-26; check them
+against the law in force for your year, since they are pack settings, not code.
+
+| Rule | When | Who approves |
+| --- | --- | --- |
+| `large_purchase_order` | an order above Rs 5,00,000 | finance head |
+| `supplier_bank_change` | any change to where a supplier is paid | finance head |
+| `bill_match_exception` | a bill that doesn't match its order or receipt | finance head |
+| `bill_without_order` | a bill with no order above Rs 50,000 | finance head |
+| `cancel_supplier_bill` | cancelling a submitted bill | finance head |
+| `large_supplier_payment` | a payment above Rs 1,00,000 | finance head |
+| `payment_after_bank_change` | a payment within the cooling days of a bank change | finance head |
+| `payment_run` | a run above Rs 1,00,000 or with a recent bank change | finance head |
+| `deposit_supplier_tds` | recording a TDS deposit | finance head |
+
+The `purchaser` role creates suppliers, orders and bills; the storekeeper receives goods;
+the accountant books bills, payments and TDS deposits; finance heads get `p2p.*`.
+
 ## GST in a pack
 
 `gst.yaml` sets the slabs and, under `einvoice`, whether e-invoicing is on, the `mode`

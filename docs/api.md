@@ -76,6 +76,11 @@ GET /api/conn/accounts                        (bank and cash accounts, last stat
 GET /api/conn/bank/statements?account=, /api/conn/bank/statements/{id}   (lines, candidates, reconciliation)
 GET /api/conn/imports                          (every file imported; read:conn.imports)
 POST /api/conn/tally/preview {content, accounts}   (what a Tally import would do; needs conn.import_tally)
+GET /api/p2p/suppliers, /api/p2p/suppliers/{id}   (outstanding; bank details always masked, change history)
+GET /api/p2p/purchase-orders, /api/p2p/purchase-orders/{id}   (lines ordered, received, billed; receipts; bills)
+GET /api/p2p/bills, /api/p2p/bills/{id}         (three-way match status and exceptions, TDS, payable, due date)
+GET /api/p2p/payables                          (ageing buckets, due soon, MSME bills at risk, received not billed)
+GET /api/p2p/payments, /api/p2p/tds             (TDS by month and section: deducted, deposited, due, late)
 GET /api/audit, /api/audit/verify, /api/config
 ```
 

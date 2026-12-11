@@ -48,10 +48,11 @@ agents:
       backdate_days: 7
       close_after_day: 7
   reorder_planner:
-    description: Watches stock against reorder levels; drafts a transfer when another warehouse can spare it, otherwise flags what to order.
-    permissions: [inv.create_stock_entry, "read:*"]
+    description: Watches stock against reorder levels; drafts a transfer when another warehouse can spare it, a purchase order to the last supplier when purchasing is on, otherwise flags what to order.
+    permissions: [inv.create_stock_entry, p2p.create_purchase_order, "read:*"]
     actions:
       inv.create_stock_entry: {autonomy: L2, daily_cap: 50, min_confidence: 0.8}
+      p2p.create_purchase_order: {autonomy: L2, daily_cap: 30, min_confidence: 0.8}
     settings:
       usage_days: 30
       default_lead_time_days: 14
@@ -115,4 +116,22 @@ agents:
       o2c.record_payment: {autonomy: L1, daily_cap: 30, min_confidence: 0.8}
     settings:
       stale_days: 7
+    enabled: true
+  payables_watch:
+    description: Watches what is owed to suppliers each morning. Proposes a payment run for bills falling due (to record after the bank transfer is made), and flags MSME bills near their 45-day limit, TDS falling due, goods received but never billed, late purchase orders, possible duplicate bills and recent changes to supplier bank details.
+    permissions: [p2p.pay_bills, "read:*"]
+    actions:
+      p2p.pay_bills: {autonomy: L1, daily_cap: 5, min_confidence: 0.8}
+    settings:
+      pay_within_days: 3
+      msme_warn_days: 7
+      unbilled_after_days: 30
+      tds_warn_days: 3
+    enabled: true
+  bill_intake:
+    description: Reads supplier bill emails, matches the supplier by GSTIN or sender and our purchase order by its number, and drafts the bill for what was received at the order's rates. Never changes supplier bank details; flags any email that asks to pay a new account.
+    permissions: [p2p.create_bill, p2p.submit_bill, read:p2p.*]
+    actions:
+      p2p.create_bill: {autonomy: L3, max_amount: 500000, min_confidence: 0.85, daily_cap: 100}
+      p2p.submit_bill: {autonomy: L2, max_amount: 500000, min_confidence: 0.9}
     enabled: true

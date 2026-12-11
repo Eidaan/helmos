@@ -12,6 +12,16 @@ customers:
   - {name: Malabar Fresh Mart, state_code: "32", gstin: 32AADCM7788N1ZS, billing_address: "Market Lane, Kochi",
      email: orders@malabarfresh.example, aliases: [Malabar Mart]}
   - {name: Sahyadri Provisions, state_code: "27"}
+# Suppliers. Bank details are set well before any case, so none reads as just changed.
+suppliers:
+  - {name: Assam Leaf Co, gstin: 27AAFCA5678Q1ZU, email: bills@assamleaf.example, payment_terms_days: 30,
+     bank: {bank_name: Kotak Mahindra Bank, account_number: "912000454321", ifsc: KKBK0000958,
+            reason: Supplier onboarding, confirmed_how: Called the number on their first order}}
+  - {name: Mysore Tinware, gstin: 29AAGFM2468L1ZR, email: accounts@mysoretin.example, payment_terms_days: 60,
+     udyam_no: UDYAM-KR-03-0012345,
+     bank: {bank_name: Canara Bank, account_number: "0412101008765", ifsc: CNRB0000412,
+            reason: Supplier onboarding, confirmed_how: Called the number on their first order}}
+  - {name: Nashik Freight Lines, state_code: "27", pan: AABCN1357P, tds_section: 194C, payment_terms_days: 15}
 items:
   - {sku: TEA-500, name: Assam tea 500 g, hsn: "0902", rate: "240", gst_rate: "5"}
   - {sku: TEA-250, name: Assam tea 250 g, hsn: "0902", rate: "130", gst_rate: "5"}

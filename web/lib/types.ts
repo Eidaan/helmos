@@ -2379,3 +2379,325 @@ export interface TallyImported {
   opening_journal: { status: string; number: string | null; inbox_item_id: UUID | null } | null;
   warnings: string[];
 }
+
+/* ------------------------------------------------------------------ procure to pay */
+
+export interface SupplierRef {
+  id: UUID;
+  code: string;
+  name: string;
+  msme: boolean;
+}
+
+interface SupplierBase {
+  id: UUID;
+  code: string;
+  name: string;
+  gstin: string | null;
+  state_code: string | null;
+  pan: string | null;
+  email: string | null;
+  phone: string | null;
+  payment_terms_days: number;
+  msme: boolean;
+  udyam_no: string | null;
+  tds_section: string | null;
+  /** Bank name, the account masked to its last four digits, and the IFSC. Empty when none is on record. */
+  paid_to: string;
+  bank_changed_on: ISODate | null;
+  /** Changed inside the cooling period: payments now need a second look. */
+  bank_changed_recently: boolean;
+  bank_changed_days: number | null;
+  is_active: boolean;
+}
+
+export interface SupplierSummary extends SupplierBase {
+  outstanding: Money;
+}
+
+export interface SupplierDetail extends SupplierBase {
+  address: string;
+  aliases: string[];
+  /** One sentence per change, newest last. Account numbers inside are masked. */
+  bank_history: string[];
+  bills: PurchaseBillSummary[];
+  orders: PurchaseOrderSummary[];
+  activity?: AuditEvent[];
+}
+
+export type PurchaseOrderStatus = "draft" | "open" | "partly_received" | "received" | "closed" | "cancelled";
+export type PurchaseOrderFilter = "open" | Exclude<PurchaseOrderStatus, "open">;
+
+export interface PurchaseOrderSummary {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  status: PurchaseOrderStatus;
+  supplier: SupplierRef | null;
+  expected_date: ISODate | null;
+  late: boolean;
+  grand_total: Money;
+  /** Share of the ordered quantity received, 0 to 100. */
+  received_pct: Decimal;
+  source: string;
+}
+
+export interface PurchaseOrderLine {
+  id: UUID;
+  line_no: number;
+  sku: string | null;
+  description: string;
+  hsn: string;
+  qty: Decimal;
+  rate: Decimal;
+  gst_rate: Decimal;
+  taxable: Money;
+  received_qty: Decimal;
+  billed_qty: Decimal;
+  /** A stock item while inventory is on: it has to be received before it is billed. */
+  stocked: boolean;
+}
+
+export interface PurchaseOrderDetail extends PurchaseOrderSummary {
+  notes: string;
+  subtotal: Money;
+  cgst: Money;
+  sgst: Money;
+  igst: Money;
+  round_off: Money;
+  created_by: string;
+  lines: PurchaseOrderLine[];
+  receipts: { id: UUID; number: string; date: ISODate; value: Money; challan: string }[];
+  bills: { id: UUID; number: string; invoice: string; status: PurchaseBillStatus }[];
+  activity?: AuditEvent[];
+}
+
+export type PurchaseBillStatus = "draft" | "unpaid" | "partly_paid" | "paid" | "cancelled";
+export type PurchaseBillFilter = "open" | PurchaseBillStatus;
+export type BillMatchStatus = "matched" | "exceptions" | "no_order";
+export type MatchExceptionKind = "not_on_order" | "no_receipt" | "qty" | "price" | "gst_rate" | "total";
+
+export interface MatchException {
+  /** The bill line, or null for the bill as a whole. */
+  line: number | null;
+  kind: MatchExceptionKind | string;
+  text: string;
+  billed?: Decimal;
+  billable?: Decimal;
+  order_rate?: Decimal;
+  bill_rate?: Decimal;
+  pct?: Decimal;
+}
+
+export interface MatchDetail {
+  status?: BillMatchStatus | string;
+  exceptions?: MatchException[];
+  checked_on?: ISODate;
+  stated_total?: Money;
+}
+
+export interface PurchaseBillSummary {
+  id: UUID;
+  number: string;
+  supplier: SupplierRef | null;
+  supplier_invoice_no: string;
+  supplier_invoice_date: ISODate;
+  date: ISODate;
+  due_date: ISODate;
+  overdue_days: number;
+  status: PurchaseBillStatus;
+  grand_total: Money;
+  tds_amount: Money;
+  payable: Money;
+  outstanding: Money;
+  match: BillMatchStatus | string | null;
+  /** How many exceptions the three-way match found. */
+  exceptions: number;
+  reverse_charge: boolean;
+  source: string;
+}
+
+export interface PurchaseBillLine {
+  line_no: number;
+  description: string;
+  account: string | null;
+  on_order: boolean;
+  hsn: string | null;
+  qty: Decimal;
+  rate: Decimal;
+  gst_rate: Decimal;
+  taxable: Money;
+  tax: Money;
+}
+
+export interface PurchaseBillDetail extends PurchaseBillSummary {
+  order: { id: UUID; number: string } | null;
+  subtotal: Money;
+  cgst: Money;
+  sgst: Money;
+  igst: Money;
+  round_off: Money;
+  itc_eligible: boolean;
+  tds: { section: string; rate: Decimal; base: Money; note: string } | null;
+  tds_paid: boolean;
+  match_detail: MatchDetail;
+  /** For an MSME supplier, the last day it can be paid within the legal limit. */
+  msme_deadline: ISODate | null;
+  notes: string;
+  created_by: string;
+  lines: PurchaseBillLine[];
+  activity?: AuditEvent[];
+}
+
+export type PayablesBucket = "not_due" | "1_30" | "31_60" | "61_90" | "over_90";
+export const PAYABLES_BUCKETS: PayablesBucket[] = ["not_due", "1_30", "31_60", "61_90", "over_90"];
+
+export type PayablesSupplier = {
+  supplier: SupplierRef;
+  outstanding: Money;
+  overdue: Money;
+  bills: number;
+} & Record<PayablesBucket, Money>;
+
+export interface ReceivedNotBilled {
+  po_id: UUID;
+  po: string;
+  supplier_id: UUID;
+  po_line_id: UUID;
+  description: string;
+  qty: Decimal;
+  rate: Decimal;
+  value: Money;
+  received_on: ISODate;
+  days: number;
+}
+
+export interface Payables {
+  as_of: ISODate;
+  total: Money;
+  buckets: Record<PayablesBucket, Money>;
+  suppliers: PayablesSupplier[];
+  due_soon: PurchaseBillSummary[];
+  msme_at_risk: (PurchaseBillSummary & { days_left: number })[];
+  received_not_billed: ReceivedNotBilled[];
+}
+
+export type SupplierPaymentMode = "bank" | "neft" | "rtgs" | "imps" | "upi" | "cheque" | "cash";
+
+export interface SupplierPayment {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  supplier: SupplierRef | null;
+  amount: Money;
+  unallocated: Money;
+  mode: SupplierPaymentMode | string;
+  reference: string;
+  paid_to: string;
+  /** How many bills it settled. */
+  bills: number;
+}
+
+export interface SupplierTdsMonth {
+  period: string;
+  deducted: Money;
+  unpaid: Money;
+  bills: number;
+  by_section: Record<string, Money>;
+  due: ISODate;
+  late: boolean;
+}
+
+export interface SupplierTdsDeposit {
+  id: UUID;
+  number: string;
+  period: string;
+  date: ISODate;
+  amount: Money;
+  challan: string;
+  by_section: Record<string, Money>;
+  late: boolean;
+}
+
+export interface SupplierTdsReport {
+  months: SupplierTdsMonth[];
+  deposits: SupplierTdsDeposit[];
+  sections: Record<string, { label: string; rate: Decimal; enabled: boolean }>;
+}
+
+/* what the procure-to-pay commands return */
+
+export interface SupplierCreated {
+  id: UUID;
+  code: string;
+  name: string;
+}
+
+export interface SupplierBankChanged {
+  id: UUID;
+  code: string;
+  before: string;
+  now: string;
+}
+
+export interface PurchaseOrderRef {
+  id: UUID;
+  number: string;
+  status: PurchaseOrderStatus;
+  grand_total?: Money;
+}
+
+export interface GoodsReceiptRef {
+  id: UUID;
+  number: string;
+  order: string;
+  order_status: PurchaseOrderStatus;
+  stock_entry: string;
+  value: Money;
+}
+
+export interface PurchaseBillRef {
+  id: UUID;
+  number: string;
+  status: PurchaseBillStatus;
+  grand_total: Money;
+  tds_amount: Money;
+  payable: Money;
+  due_date: ISODate;
+  match: BillMatchStatus | string | null;
+  exceptions: string[];
+  journal_entry?: string;
+}
+
+export interface PurchaseBillCancelled {
+  id: UUID;
+  number: string;
+  status: PurchaseBillStatus;
+  reversal: string | null;
+}
+
+export interface SupplierPaymentRef {
+  id: UUID;
+  number: string;
+  status: string;
+  allocated: Money;
+  unallocated: Money;
+  paid_to: string;
+}
+
+export interface PayBillsResult {
+  status: string;
+  payments: { number: string; supplier: string; amount: Money; paid_to: string }[];
+  total: Money;
+}
+
+export interface TdsDeposited {
+  id: UUID;
+  number: string;
+  amount: Money;
+  by_section: Record<string, Money>;
+  bills: number;
+  due: ISODate;
+  late: boolean;
+  journal_entry: string;
+}
