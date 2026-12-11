@@ -19,6 +19,7 @@ from ..kernel.models import InboxItem
 from ..kernel.money import inr as _money
 from ..modules.gl import queries as GQ
 from ..modules.gl.commands import MANUAL
+from ..modules.inv import queries as IQ
 from ..modules.ledger import service as gl
 from ..modules.ledger.models import JournalEntry, JournalLine
 from ..modules.o2c.models import SalesInvoice
@@ -147,6 +148,19 @@ class BooksWatch:
                     "check",
                     "check:suspense",
                     {"account": suspense, "balance": bal},
+                )
+        if ctx.config.inventory.enabled:
+            inv = IQ.valuation_check(ctx)
+            if inv["difference"] != 0:
+                problems += 1
+                flag(
+                    "Inventory account does not match the stock ledger",
+                    f"Account {inv['account']} shows {_money(inv['ledger'])} but the stock on hand is valued at "
+                    f"{_money(inv['stock'])}, a difference of {_money(inv['difference'])}.",
+                    0.95,
+                    "check",
+                    "check:inventory",
+                    inv,
                 )
 
         # 3. Suggest closing last month once it is clean.

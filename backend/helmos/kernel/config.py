@@ -33,6 +33,7 @@ PACK_FILES = (
     "coa.yaml",
     "fields.yaml",
     "gst.yaml",
+    "inventory.yaml",
 )
 
 
@@ -130,6 +131,33 @@ class CoaConfig(_Strict):
         return self
 
 
+INVENTORY_ACCOUNTS = ("inventory", "cogs", "stock_adjustment", "grni", "opening_balance")
+
+
+class WarehouseDef(_Strict):
+    code: str = Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{0,19}$")
+    name: str = Field(min_length=2, max_length=120)
+    address: str = ""
+
+
+class InventoryConfig(_Strict):
+    """Stock keeping. Off for companies that sell only services."""
+
+    enabled: bool = False
+    valuation: Literal["moving_average", "fifo"] = "moving_average"
+    warehouses: list[WarehouseDef] = Field(default_factory=list)
+    default_warehouse: str | None = None
+
+    @model_validator(mode="after")
+    def _default_known(self) -> InventoryConfig:
+        codes = [w.code for w in self.warehouses]
+        if len(codes) != len(set(codes)):
+            raise ValueError("warehouse codes must be unique")
+        if self.default_warehouse and self.default_warehouse not in codes:
+            raise ValueError(f"default warehouse {self.default_warehouse} is not in the warehouse list")
+        return self
+
+
 class CompanyConfig(_Strict):
     pack: PackInfo
     company: CompanyInfo = CompanyInfo()
@@ -141,6 +169,15 @@ class CompanyConfig(_Strict):
     numbering: dict[str, str]
     coa: CoaConfig
     fields: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    inventory: InventoryConfig = InventoryConfig()
+
+    @model_validator(mode="after")
+    def _inventory_accounts(self) -> CompanyConfig:
+        if self.inventory.enabled:
+            missing = [k for k in INVENTORY_ACCOUNTS if k not in self.coa.mapping]
+            if missing:
+                raise ValueError(f"inventory is on but the chart of accounts maps no account for: {missing}")
+        return self
 
     @field_validator("numbering")
     @classmethod

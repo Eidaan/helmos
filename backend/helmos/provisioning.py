@@ -16,6 +16,7 @@ from .kernel.context import SYSTEM, Ctx
 from .kernel.errors import InvalidInput, InvalidState
 from .kernel.models import CompanySettings, Membership, Tenant, User
 from .kernel.security import hash_password
+from .modules.inv.service import seed_warehouses
 from .modules.ledger.service import seed_accounts
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
@@ -84,6 +85,7 @@ def create_company(
     session.add(CompanySettings(tenant_id=tenant.id, overrides=audit.jsonable(over), version=1))
     ctx = Ctx(session, tenant.id, SYSTEM, config)
     seed_accounts(ctx, config)
+    seed_warehouses(ctx)
     audit.record(
         ctx,
         "kernel.create_company",

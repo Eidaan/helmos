@@ -13,7 +13,7 @@ from ...kernel.context import Ctx
 from ...kernel.errors import NotFound
 from ..ledger import service as gl
 from ..ledger.models import Account, JournalEntry, JournalLine, PeriodLock
-from .commands import CONTROL_KEYS, SETTLEMENT, gst_position, mapped
+from .commands import SETTLEMENT, controlled, gst_position
 from .gst import HEADS
 
 ZERO = Decimal("0")
@@ -36,7 +36,7 @@ def list_accounts(ctx: Ctx, as_of: date | None = None) -> list[dict[str, Any]]:
     bal = gl.balances(ctx, end=as_of)
     m = ctx.config.coa.mapping
     roles = {code: key for key, code in m.items()}
-    control = mapped(ctx, CONTROL_KEYS)
+    control = set(controlled(ctx))
     return [
         {
             "code": a.code,

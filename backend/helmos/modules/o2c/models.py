@@ -47,6 +47,13 @@ class Item(TenantMixin, Base):
     gst_rate: Mapped[Decimal] = mapped_column(RATE, nullable=False)
     extra: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # Stock settings, used when the company keeps inventory.
+    is_stock_item: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    has_batch: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    shelf_life_days: Mapped[int | None] = mapped_column(Integer)
+    reorder_level: Mapped[Decimal | None] = mapped_column(QTY)
+    reorder_qty: Mapped[Decimal | None] = mapped_column(QTY)
+    lead_time_days: Mapped[int | None] = mapped_column(Integer)
 
 
 class _Doc(TenantMixin):
@@ -137,6 +144,8 @@ class Delivery(TenantMixin, Base):
     customer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("customers.id"), nullable=False)
     transporter: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     vehicle_no: Mapped[str] = mapped_column(String(20), nullable=False, default="")
+    warehouse_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("warehouses.id"))
+    journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     created_by: Mapped[str] = mapped_column(String(80), nullable=False)
     created_at: Mapped[datetime] = created_at()
     lines: Mapped[list[DeliveryLine]] = relationship(cascade="all, delete-orphan", order_by="DeliveryLine.line_no")
@@ -154,6 +163,8 @@ class DeliveryLine(TenantMixin, Base):
     )
     item_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("items.id"), nullable=False)
     qty: Mapped[Decimal] = mapped_column(QTY, nullable=False)
+    batch_no: Mapped[str | None] = mapped_column(String(40))
+    cost: Mapped[Decimal | None] = mapped_column(MONEY)
 
 
 class SalesInvoice(_Doc, Base):

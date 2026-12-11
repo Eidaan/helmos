@@ -1,0 +1,59 @@
+# The expiry watcher reads batch dates against recent sales. Each case brings in a batched
+# green tea, then wakes the agent on a given day.
+agent: expiry_watcher
+suite: expiry_watcher_v1
+cases:
+  - id: expired_batch_drafts_a_write_off
+    today: "2026-03-12"
+    setup:
+      - {command: o2c.create_item, payload: {sku: GT-100, name: Green tea 100 g, hsn: "0902", rate: "150", gst_rate: "5"}}
+      - {command: inv.set_item_stock, payload: {sku: GT-100, has_batch: true, shelf_life_days: 270}}
+      - command: inv.create_stock_entry
+        payload: {kind: receipt, date: "2025-06-01", supplier: Nilgiri Leaf Co, lines: [{sku: GT-100, qty: "120", rate: "90", batch_no: GT-2506, expiry_date: "2026-03-01"}]}
+      - {command: inv.submit_stock_entry, payload: {entry_id: $last}}
+    expect: {proposes: inv.create_stock_entry}
+
+  - id: write_off_already_drafted
+    today: "2026-03-12"
+    setup:
+      - {command: o2c.create_item, payload: {sku: GT-100, name: Green tea 100 g, hsn: "0902", rate: "150", gst_rate: "5"}}
+      - {command: inv.set_item_stock, payload: {sku: GT-100, has_batch: true, shelf_life_days: 270}}
+      - command: inv.create_stock_entry
+        payload: {kind: receipt, date: "2025-06-01", supplier: Nilgiri Leaf Co, lines: [{sku: GT-100, qty: "120", rate: "90", batch_no: GT-2506, expiry_date: "2026-03-01"}]}
+      - {command: inv.submit_stock_entry, payload: {entry_id: $last}}
+      - command: inv.create_stock_entry
+        payload: {kind: adjustment, warehouse: MAIN, reason: Expired batch found in the count, lines: [{sku: GT-100, batch_no: GT-2506, qty: "-120"}]}
+    expect: {proposals: 0}
+
+  - id: unsold_batch_close_to_expiry
+    today: "2026-03-12"
+    setup:
+      - {command: o2c.create_item, payload: {sku: GT-100, name: Green tea 100 g, hsn: "0902", rate: "150", gst_rate: "5"}}
+      - {command: inv.set_item_stock, payload: {sku: GT-100, has_batch: true}}
+      - command: inv.create_stock_entry
+        payload: {kind: receipt, date: "2025-07-01", supplier: Nilgiri Leaf Co, lines: [{sku: GT-100, qty: "200", rate: "90", batch_no: GT-2507, expiry_date: "2026-04-10"}]}
+      - {command: inv.submit_stock_entry, payload: {entry_id: $last}}
+    expect: {flags_include: [gt-2507 expires in 29 days, nothing of it has sold], proposals: 0}
+
+  - id: selling_fast_enough
+    today: "2026-03-12"
+    setup:
+      - {command: o2c.create_item, payload: {sku: GT-100, name: Green tea 100 g, hsn: "0902", rate: "150", gst_rate: "5"}}
+      - {command: inv.set_item_stock, payload: {sku: GT-100, has_batch: true}}
+      - command: inv.create_stock_entry
+        payload: {kind: receipt, date: "2025-07-01", supplier: Nilgiri Leaf Co, lines: [{sku: GT-100, qty: "100", rate: "90", batch_no: GT-2507, expiry_date: "2026-04-10"}]}
+      - {command: inv.submit_stock_entry, payload: {entry_id: $last}}
+      - command: o2c.create_invoice
+        payload: {customer: Konkan Retail LLP, date: "2026-03-05", lines: [{sku: GT-100, qty: "90"}]}
+      - {command: o2c.submit_invoice, payload: {invoice_id: $last}}
+    expect: {proposals: 0, no_flags_matching: [expires]}
+
+  - id: far_from_expiry
+    today: "2026-03-12"
+    setup:
+      - {command: o2c.create_item, payload: {sku: GT-100, name: Green tea 100 g, hsn: "0902", rate: "150", gst_rate: "5"}}
+      - {command: inv.set_item_stock, payload: {sku: GT-100, has_batch: true}}
+      - command: inv.create_stock_entry
+        payload: {kind: receipt, date: "2026-01-10", supplier: Nilgiri Leaf Co, lines: [{sku: GT-100, qty: "200", rate: "90", batch_no: GT-2601, expiry_date: "2027-01-10"}]}
+      - {command: inv.submit_stock_entry, payload: {entry_id: $last}}
+    expect: {proposals: 0, no_flags_matching: [expires]}

@@ -344,22 +344,24 @@ def test_profit_and_loss_and_balance_sheet_agree(company, stock):
         {"customer_id": stock["c1"], "amount": "10000", "date": "2026-06-08"},
     )
 
+    # Each delivery also posts its cost: 100 mugs at 110 in May, 4 kettles at 900 in June.
     pl = GQ.profit_and_loss(ctx(company), date(2026, 6, 1), date(2026, 6, 30))
-    assert pl["total_income"] == D("5800") and pl["total_expenses"] == D("45000")
-    assert pl["net_profit"] == D("-39200")
+    assert pl["total_income"] == D("5800") and pl["total_expenses"] == D("45000") + D("3600")
+    assert pl["net_profit"] == D("-42800")
     # The previous period is the 30 days just before: 2 May to 31 May.
     assert pl["previous"]["start"] == date(2026, 5, 2)
-    assert pl["previous"]["total_income"] == D("19950") and pl["previous"]["total_expenses"] == D("45000")
+    assert pl["previous"]["total_income"] == D("19950") and pl["previous"]["total_expenses"] == D("56000")
 
     bs = GQ.balance_sheet(ctx(company), date(2026, 6, 30))
     assert bs["balanced"]
     eq = {e["name"]: e["amount"] for e in bs["equity"]}
-    assert eq["Surplus in profit and loss"] == D("19950") + D("5800") - D("90000")
+    assert eq["Surplus in profit and loss"] == D("19950") + D("5800") - D("90000") - D("14600")
     assets = {a["code"]: a["amount"] for a in bs["assets"]}
     assert assets["1200"] == D("500000") - D("90000") + D("10000")
-    # As of the end of April only the capital exists.
+    assert assets["1400"] == D("440000") - D("14600")
+    # As of the end of April: the capital, and the stock received last year (its bill still due).
     april = GQ.balance_sheet(ctx(company), date(2026, 4, 30))
-    assert april["total_assets"] == D("500000") and april["balanced"]
+    assert april["total_assets"] == D("940000") and april["balanced"]
 
 
 def test_account_ledger_has_running_balance(company):

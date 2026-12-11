@@ -1,0 +1,8 @@
+# Stock keeping. Valuation is moving_average or fifo; it applies to every item.
+# Warehouses listed here are created with the company; more can be added later.
+inventory:
+  enabled: true
+  valuation: moving_average
+  warehouses:
+    - {code: MAIN, name: Main warehouse}
+  default_warehouse: MAIN

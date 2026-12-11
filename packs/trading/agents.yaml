@@ -47,3 +47,20 @@ agents:
       round_amount_threshold: 50000
       backdate_days: 7
       close_after_day: 7
+  reorder_planner:
+    description: Watches stock against reorder levels; drafts a transfer when another warehouse can spare it, otherwise flags what to order.
+    permissions: [inv.create_stock_entry, "read:*"]
+    actions:
+      inv.create_stock_entry: {autonomy: L2, daily_cap: 50, min_confidence: 0.8}
+    settings:
+      usage_days: 30
+      default_lead_time_days: 14
+      buffer_days: 7
+  expiry_watcher:
+    description: Watches batch expiry dates; warns when a batch will not sell in time and drafts a write-off once it has expired.
+    permissions: [inv.create_stock_entry, "read:*"]
+    actions:
+      inv.create_stock_entry: {autonomy: L2, daily_cap: 50, min_confidence: 0.8}
+    settings:
+      warn_days: 45
+      usage_days: 30

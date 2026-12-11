@@ -248,6 +248,7 @@ def create_item(ctx: Ctx, inp: S.CreateItem) -> dict[str, Any]:
         rate=inp.rate,
         gst_rate=inp.gst_rate,
         extra=_validate_extra(ctx, "item", inp.extra),
+        is_stock_item=not inp.hsn.startswith("99"),  # SAC codes (99xx) are services, never stocked
     )
     ctx.session.add(it)
     ctx.session.flush()
@@ -550,6 +551,13 @@ def create_delivery(ctx: Ctx, inp: S.CreateDelivery) -> dict[str, Any]:
     if not wanted:
         raise InvalidState(f"nothing left to deliver on {so.number}")
     on = inp.date or ctx.today
+    wh_id = None
+    if ctx.config.inventory.enabled:
+        from ..inv import service as stock
+
+        wh_id = stock.warehouse(ctx, inp.warehouse).id
+    elif inp.warehouse:
+        raise InvalidInput("this company does not keep inventory, so a delivery has no warehouse")
     dn = Delivery(
         tenant_id=ctx.tenant_id,
         number=next_number(ctx, "delivery", on),
@@ -558,6 +566,7 @@ def create_delivery(ctx: Ctx, inp: S.CreateDelivery) -> dict[str, Any]:
         customer_id=so.customer_id,
         transporter=inp.transporter,
         vehicle_no=inp.vehicle_no,
+        warehouse_id=wh_id,
         created_by=ctx.actor.key,
     )
     for i, w in enumerate(wanted, start=1):
@@ -567,7 +576,14 @@ def create_delivery(ctx: Ctx, inp: S.CreateDelivery) -> dict[str, Any]:
         if w.qty > sol.qty - sol.delivered_qty:
             raise InvalidInput(f"line {sol.line_no}: only {sol.qty - sol.delivered_qty} left to deliver")
         dn.lines.append(
-            DeliveryLine(tenant_id=ctx.tenant_id, line_no=i, so_line_id=sol.id, item_id=sol.item_id, qty=w.qty)
+            DeliveryLine(
+                tenant_id=ctx.tenant_id,
+                line_no=i,
+                so_line_id=sol.id,
+                item_id=sol.item_id,
+                qty=w.qty,
+                batch_no=getattr(w, "batch_no", None),
+            )
         )
     ctx.session.add(dn)
     ctx.session.flush()
@@ -576,7 +592,8 @@ def create_delivery(ctx: Ctx, inp: S.CreateDelivery) -> dict[str, Any]:
 
 @command("o2c.submit_delivery", stage="commit", doc_type="delivery")
 def submit_delivery(ctx: Ctx, inp: S.DeliveryRef) -> dict[str, Any]:
-    """Confirm goods have left: updates delivered quantities on the sales order."""
+    """Confirm goods have left: updates delivered quantities on the sales order, and when the
+    company keeps inventory, takes the goods out of stock and posts their cost."""
     dn = _get(ctx, Delivery, inp.delivery_id, "delivery", lock=True)
     if dn.status != "draft":
         raise InvalidState(f"delivery {dn.number} is {dn.status}")
@@ -587,9 +604,17 @@ def submit_delivery(ctx: Ctx, inp: S.DeliveryRef) -> dict[str, Any]:
         if sol.delivered_qty + dl.qty > sol.qty:
             raise InvalidState(f"line {sol.line_no} would be over-delivered")
         sol.delivered_qty += dl.qty
+    cost = None
+    if ctx.config.inventory.enabled:
+        from ..inv.commands import delivery_cost
+
+        cost = delivery_cost(ctx, dn)
     dn.status = "submitted"
     _refresh_so_status(so)
-    return {"id": str(dn.id), "number": dn.number, "status": dn.status, "sales_order_status": so.status}
+    out: dict[str, Any] = {"id": str(dn.id), "number": dn.number, "status": dn.status, "sales_order_status": so.status}
+    if cost is not None:
+        out["cost"] = cost
+    return out
 
 
 # ------------------------------------------------------------------ invoices
@@ -716,6 +741,11 @@ def submit_invoice(ctx: Ctx, inp: S.InvoiceRef) -> dict[str, Any]:
     inv.journal_entry_id = je.id
     inv.status = "unpaid"
     inv.outstanding = inv.grand_total
+    cost = None
+    if ctx.config.inventory.enabled and not inv.sales_order_id:
+        from ..inv import service as stock  # an invoice without an order is its own delivery
+
+        cost = stock.ship_invoice(ctx, inv)
     if inv.sales_order_id:
         so = _get(ctx, SalesOrder, inv.sales_order_id, "sales order", lock=True)
         by_id = {ln.id: ln for ln in so.lines}
@@ -723,7 +753,10 @@ def submit_invoice(ctx: Ctx, inp: S.InvoiceRef) -> dict[str, Any]:
             if il.so_line_id:
                 by_id[il.so_line_id].invoiced_qty += il.qty
         _refresh_so_status(so)
-    return {**_doc_result(inv), "journal_entry": je.number}
+    out = {**_doc_result(inv), "journal_entry": je.number}
+    if cost is not None:
+        out["cost"] = cost
+    return out
 
 
 @command(
@@ -744,6 +777,10 @@ def cancel_invoice(ctx: Ctx, inp: S.CancelInvoice) -> dict[str, Any]:
     rev = None
     if inv.journal_entry_id:
         rev = gl.reverse(ctx, inv.journal_entry_id, on=ctx.today, memo=f"Cancel {inv.number}: {inp.reason}")
+        if ctx.config.inventory.enabled and not inv.sales_order_id:
+            from ..inv import service as stock
+
+            stock.unship_invoice(ctx, inv, on=ctx.today)
         if inv.sales_order_id:
             so = _get(ctx, SalesOrder, inv.sales_order_id, "sales order", lock=True)
             by_id = {ln.id: ln for ln in so.lines}

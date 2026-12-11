@@ -1,0 +1,49 @@
+# The reorder planner reads stock against reorder levels and recent sales. It drafts a
+# transfer when another warehouse can spare the stock and flags an order when none can.
+# The eval company opens with stock in MAIN (see fixtures.yaml).
+agent: reorder_planner
+suite: reorder_planner_v1
+cases:
+  - id: below_level_flags_reorder
+    today: "2026-03-12"
+    setup:
+      - {command: inv.set_item_stock, payload: {sku: KETTLE-2L, reorder_level: "600", reorder_qty: "300"}}
+    expect: {flags_include: [reorder kettle-2l, "300"], proposals: 0}
+
+  - id: depot_can_spare_so_draft_a_transfer
+    today: "2026-03-12"
+    setup:
+      - {command: inv.create_warehouse, payload: {code: DEPOT, name: Bhiwandi depot}}
+      - command: inv.create_stock_entry
+        payload: {kind: transfer, date: "2026-03-01", from_warehouse: MAIN, to_warehouse: DEPOT, lines: [{sku: KETTLE-2L, qty: "400"}]}
+      - {command: inv.submit_stock_entry, payload: {entry_id: $last}}
+      - {command: inv.set_item_stock, payload: {sku: KETTLE-2L, reorder_level: "150", reorder_qty: "100"}}
+    expect: {proposes: inv.create_stock_entry, no_flags_matching: [reorder kettle-2l]}
+
+  - id: transfer_already_drafted
+    today: "2026-03-12"
+    setup:
+      - {command: inv.create_warehouse, payload: {code: DEPOT, name: Bhiwandi depot}}
+      - command: inv.create_stock_entry
+        payload: {kind: transfer, date: "2026-03-01", from_warehouse: MAIN, to_warehouse: DEPOT, lines: [{sku: KETTLE-2L, qty: "400"}]}
+      - {command: inv.submit_stock_entry, payload: {entry_id: $last}}
+      - {command: inv.set_item_stock, payload: {sku: KETTLE-2L, reorder_level: "150", reorder_qty: "100"}}
+      - command: inv.create_stock_entry
+        payload: {kind: transfer, from_warehouse: DEPOT, to_warehouse: MAIN, lines: [{sku: KETTLE-2L, qty: "100"}]}
+    expect: {proposals: 0, no_flags_matching: [reorder kettle-2l]}
+
+  - id: fast_sales_without_a_level
+    today: "2026-03-12"
+    setup:
+      - command: o2c.create_invoice
+        payload: {customer: Konkan Retail LLP, date: "2026-03-02", lines: [{sku: MUG-01, qty: "1900"}]}
+      - {command: o2c.submit_invoice, payload: {invoice_id: $last}}
+    expect: {flags_include: [reorder mug-01], proposals: 0}
+
+  - id: healthy_stock_stays_quiet
+    today: "2026-03-12"
+    setup:
+      - command: o2c.create_invoice
+        payload: {customer: Konkan Retail LLP, date: "2026-03-02", lines: [{sku: TEA-500, qty: "40"}]}
+      - {command: o2c.submit_invoice, payload: {invoice_id: $last}}
+    expect: {proposals: 0, no_flags_matching: [reorder]}

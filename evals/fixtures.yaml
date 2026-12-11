@@ -11,3 +11,13 @@ items:
   - {sku: MUG-01, name: Steel mug, hsn: "7323", rate: "199.50", gst_rate: "18"}
   - {sku: KETTLE-2L, name: Electric kettle 2 L, hsn: "8516", rate: "1450", gst_rate: "18"}
   - {sku: FLASK-1L, name: Vacuum flask 1 L, hsn: "9617", rate: "650", gst_rate: "18"}
+# Opening stock in the default warehouse, so invoices and deliveries in case setups can ship.
+stock:
+  date: "2025-04-01"
+  lines:
+    - {sku: TEA-500, qty: "5000", rate: "150"}
+    - {sku: TEA-250, qty: "5000", rate: "80"}
+    - {sku: COF-200, qty: "5000", rate: "110"}
+    - {sku: MUG-01, qty: "2000", rate: "110"}
+    - {sku: KETTLE-2L, qty: "500", rate: "900"}
+    - {sku: FLASK-1L, qty: "1000", rate: "380"}

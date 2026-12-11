@@ -31,6 +31,9 @@ coa:
     - {code: "6500", name: Freight outward, type: expense, parent: "6000"}
     - {code: "6600", name: Professional fees, type: expense, parent: "6000"}
     - {code: "6900", name: Miscellaneous expenses, type: expense, parent: "6000"}
+    - {code: "2350", name: Goods received not invoiced, type: liability, parent: "2000"}
+    - {code: "3900", name: Opening balances, type: equity}
+    - {code: "5100", name: Stock adjustments, type: expense}
   mapping:
     receivable: "1300"
     bank: "1200"
@@ -46,3 +49,8 @@ coa:
     suspense: "1900"
     capital: "3000"
     retained_earnings: "3100"
+    inventory: "1400"
+    cogs: "5000"
+    stock_adjustment: "5100"
+    grni: "2350"
+    opening_balance: "3900"

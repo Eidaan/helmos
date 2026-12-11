@@ -23,7 +23,7 @@ from helmos.kernel import commands as bus  # noqa: E402
 from helmos.kernel.context import Ctx, agent_actor  # noqa: E402
 from helmos.kernel.identity import load_user_actor  # noqa: E402
 from helmos.kernel.settings import load_config  # noqa: E402
-from helmos.modules import gl, o2c  # noqa: E402, F401
+from helmos.modules import gl, inv, o2c  # noqa: E402, F401
 
 HERE = os.path.dirname(__file__)
 PASSWORD = "correct-horse-battery"
@@ -148,6 +148,24 @@ def stock(company: Company) -> dict[str, str]:
         "o2c.create_item",
         {"sku": "KETTLE-2L", "name": "Electric kettle 2 L", "hsn": "8516", "rate": "1450", "gst_rate": "18"},
     )
+    # Goods in the main warehouse, received a year back so any later document can ship them.
+    from datetime import date, timedelta
+
+    se = company.do(
+        "admin",
+        "inv.create_stock_entry",
+        {
+            "kind": "receipt",
+            "date": (date.today() - timedelta(days=365)).isoformat(),
+            "supplier": "Assam Leaf Co",
+            "lines": [
+                {"sku": "TEA-500", "qty": "1000", "rate": "150"},
+                {"sku": "MUG-01", "qty": "1000", "rate": "110"},
+                {"sku": "KETTLE-2L", "qty": "200", "rate": "900"},
+            ],
+        },
+    )
+    company.do("admin", "inv.submit_stock_entry", {"entry_id": se["id"]})
     return {"c1": c1["id"], "c2": c2["id"], "tea": i1["id"], "mug": i2["id"], "kettle": i3["id"]}
 
 

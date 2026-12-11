@@ -70,6 +70,10 @@ def load_suites(root: Path | None = None) -> list[dict[str, Any]]:
     ]
 
 
+# Setup steps stand in for work people already did and signed off.
+_SETUP_APPROVER = commands.Approval("eval-approver", "Eval approver", ["admin", "finance_head", "sales_manager"])
+
+
 def _fixtures(ctx: Ctx, root: Path) -> dict[str, str]:
     data = yaml.safe_load((root / "fixtures.yaml").read_text())
     names: dict[str, str] = {}
@@ -77,6 +81,13 @@ def _fixtures(ctx: Ctx, root: Path) -> dict[str, str]:
         names[c["name"]] = commands.execute(ctx, "o2c.create_customer", c).result["id"]
     for i in data.get("items", []):
         commands.execute(ctx, "o2c.create_item", i)
+    if (st := data.get("stock")) and ctx.config.inventory.enabled:
+        entry = commands.execute(
+            ctx,
+            "inv.create_stock_entry",
+            {"kind": "receipt", "purpose": "opening", "date": st["date"], "lines": st["lines"]},
+        ).result["id"]
+        commands.execute(ctx, "inv.submit_stock_entry", {"entry_id": entry}, approvals=[_SETUP_APPROVER])
     return names
 
 
@@ -87,10 +98,6 @@ def _trigger(case: dict[str, Any]) -> Trigger:
         return Trigger("schedule", ref=case["id"])
     e = case["email"]
     return Trigger("email", text=e.get("body", ""), sender=e.get("from"), subject=e.get("subject"), ref=case["id"])
-
-
-# Setup steps stand in for work people already did and signed off.
-_SETUP_APPROVER = commands.Approval("eval-approver", "Eval approver", ["admin", "finance_head", "sales_manager"])
 
 
 def _setup(ctx: Ctx, steps: list[dict[str, Any]], customers: dict[str, str]) -> None:

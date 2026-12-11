@@ -4,8 +4,8 @@ roles:
     description: Company administrator. Can run every command and change settings.
     permissions: ["*"]
   finance_head:
-    description: Approves credit, large orders, journals and GST payments; owns the books.
-    permissions: ["o2c.*", "gl.*", "kernel.approve", "agents.run", "read:*"]
+    description: Approves credit, large orders, journals, GST payments and stock write-offs; owns the books.
+    permissions: ["o2c.*", "gl.*", "inv.*", "kernel.approve", "agents.run", "read:*"]
   sales_manager:
     description: Runs the sales team and approves deep discounts.
     permissions:
@@ -21,6 +21,7 @@ roles:
       - read:o2c.*
       - read:reports.*
       - read:agents.*
+      - read:inventory.*
   sales_exec:
     description: Creates customers, quotes, orders and deliveries.
     permissions:
@@ -35,6 +36,20 @@ roles:
       - o2c.create_delivery
       - o2c.submit_delivery
       - read:o2c.*
+      - read:inventory.*
+  storekeeper:
+    description: Receives goods, ships deliveries, moves stock between warehouses and counts it.
+    permissions:
+      - inv.create_warehouse
+      - inv.update_warehouse
+      - inv.set_item_stock
+      - inv.create_stock_entry
+      - inv.submit_stock_entry
+      - inv.cancel_stock_entry
+      - o2c.create_delivery
+      - o2c.submit_delivery
+      - read:o2c.*
+      - read:inventory.*
   accountant:
     description: Raises invoices, records receipts, posts journals and prepares GST payments.
     permissions:

@@ -14,6 +14,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import provisioning
@@ -24,7 +25,10 @@ from .kernel.commands import Approval
 from .kernel.context import Ctx
 from .kernel.identity import load_user_actor
 from .kernel.settings import load_config
+from .modules.inv import service as stock
+from .modules.inv.models import StockEntry, StockEntryLine
 from .modules.o2c.gst import gstin_check_char
+from .modules.o2c.models import Item
 
 log = logging.getLogger(__name__)
 
@@ -181,6 +185,21 @@ ITEMS: list[dict[str, Any]] = [
     },
 ]
 
+# What the goods cost Saffron Lane, who supplies them, and the opening stock in the main warehouse.
+STOCK: dict[str, dict[str, Any]] = {
+    "TEA-500": {"cost": "150", "supplier": "Brahmaputra Leaf Co", "opening": 220},
+    "TEA-250": {"cost": "82", "supplier": "Brahmaputra Leaf Co", "opening": 240},
+    "DARJ-100": {"cost": "265", "supplier": "Kurseong Estates", "opening": 160, "shelf_life": 240},
+    "COF-200": {"cost": "112", "supplier": "Chikmagalur Roasters", "opening": 400, "shelf_life": 120},
+    "MUG-01": {"cost": "118", "supplier": "Kettle Works Manufacturing", "opening": 240},
+    "KETTLE-2L": {"cost": "905", "supplier": "Kettle Works Manufacturing", "opening": 160},
+    "FLASK-1L": {"cost": "395", "supplier": "Kettle Works Manufacturing", "opening": 180},
+    "INF-01": {"cost": "64", "supplier": "Kettle Works Manufacturing", "opening": 260},
+    "GIFT-BOX": {"cost": "540", "supplier": "Brahmaputra Leaf Co", "opening": 30},
+}
+RESTOCK_DAYS = (95, 65, 35)  # regular purchase receipts, days before today
+RESTOCK_QTY = 120
+
 EMAILS: list[dict[str, str]] = [
     {
         "agent": "order_intake",
@@ -236,6 +255,67 @@ def _do(ctx: Ctx, name: str, payload: dict[str, Any]) -> dict[str, Any]:
     return out.result
 
 
+def _approved(ctx: Ctx, name: str, payload: dict[str, Any], approver: Approval) -> dict[str, Any]:
+    # Opening stock and large receipts were signed off by the finance head before posting.
+    out = commands.execute(ctx, name, payload, approvals=[approver])
+    if out.status != "done":
+        raise RuntimeError(f"seed step {name} was not approved: {out.rules}")
+    return out.result
+
+
+class _Store:
+    """Stock movements for the seed, posted in date order as the stock ledger requires."""
+
+    def __init__(self, ctx: Ctx, approver: Approval) -> None:
+        self.ctx, self.approver = ctx, approver
+        self.items = {i.sku: i for i in ctx.session.execute(select(Item)).scalars()}
+        self.lots = 0
+
+    def post(self, payload: dict[str, Any]) -> dict[str, Any]:
+        se = _do(self.ctx, "inv.create_stock_entry", payload)
+        return _approved(self.ctx, "inv.submit_stock_entry", {"entry_id": se["id"]}, self.approver)
+
+    def line(self, sku: str, qty: int, on: date, *, expiry: date | None = None) -> dict[str, Any]:
+        ln: dict[str, Any] = {"sku": sku, "qty": str(qty), "rate": STOCK[sku]["cost"]}
+        if self.items[sku].has_batch:
+            self.lots += 1
+            ln["batch_no"] = f"{sku.split('-')[0]}-{on:%y%m}-{self.lots:02d}"
+            if expiry:
+                ln["expiry_date"] = expiry.isoformat()
+            else:
+                ln["mfg_date"] = (on - timedelta(days=5)).isoformat()
+        return ln
+
+    def receive(self, on: date, lines: list[dict[str, Any]], purpose: str = "purchase") -> None:
+        by_supplier: dict[str, list[dict[str, Any]]] = {}
+        for ln in lines:
+            by_supplier.setdefault("" if purpose == "opening" else STOCK[ln["sku"]]["supplier"], []).append(ln)
+        for supplier, group in by_supplier.items():
+            self.post(
+                {
+                    "kind": "receipt",
+                    "purpose": purpose,
+                    "date": on.isoformat(),
+                    "supplier": "" if purpose == "opening" else supplier,
+                    "reference": "" if purpose == "opening" else f"GRN {on:%d%m}",
+                    "lines": group,
+                }
+            )
+
+    def available(self, sku: str, on: date, wh: str | None = None) -> Decimal:
+        return stock.available(self.ctx, self.items[sku], stock.warehouse(self.ctx, wh), on=on)
+
+    def top_up(self, on: date, need: dict[str, Decimal]) -> None:
+        """Receive goods the morning a delivery needs them, when the shelf would come up short."""
+        short = [
+            self.line(sku, int(max(qty - self.available(sku, on), Decimal(0))) + RESTOCK_QTY, on)
+            for sku, qty in need.items()
+            if self.available(sku, on) < qty
+        ]
+        if short:
+            self.receive(on, short)
+
+
 def _month_ends(today: date, months: int) -> list[date]:
     """The last ``months`` completed month ends, oldest first."""
     ends = []
@@ -244,6 +324,25 @@ def _month_ends(today: date, months: int) -> list[date]:
         ends.append(end)
         end = end.replace(day=1) - timedelta(days=1)
     return sorted(ends)
+
+
+def _received(s: Session, start: date, end: date) -> tuple[Decimal, Decimal]:
+    """Value and GST of goods received from suppliers between two dates."""
+    rows = s.execute(
+        select(StockEntryLine.value, Item.gst_rate)
+        .join(StockEntry, StockEntry.id == StockEntryLine.entry_id)
+        .join(Item, Item.id == StockEntryLine.item_id)
+        .where(
+            StockEntry.kind == "receipt",
+            StockEntry.purpose == "purchase",
+            StockEntry.status == "submitted",
+            StockEntry.date >= start,
+            StockEntry.date <= end,
+        )
+    ).all()
+    goods = sum((v for v, _ in rows), Decimal(0))
+    tax = sum(((v * r / 100).quantize(Decimal("0.01")) for v, r in rows), Decimal(0))
+    return goods, tax
 
 
 def _books(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None:
@@ -264,9 +363,8 @@ def _books(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None
             "reference": ref,
             "lines": [{"account": a, "debit": d, "credit": c} for a, d, c in lines],
         }
-        out = commands.execute(entered(on), "gl.post_journal", payload)
-        if out.status != "done":  # large or GST-touching entries are approved by the finance head
-            out = commands.execute(entered(on), "gl.post_journal", payload, approvals=[vikram])
+        # Large or GST-touching entries were approved by the finance head before posting.
+        out = commands.execute(entered(on), "gl.post_journal", payload, approvals=[vikram])
         if out.status != "done":
             raise RuntimeError(f"seed journal {memo!r} was not posted: {out.rules}")
 
@@ -293,6 +391,21 @@ def _books(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None
             f"Freight to customers, {label}",
             [("6500", "12600", "0"), ("1500", "315", "0"), ("1510", "315", "0"), ("1200", "0", "13230")],
         )
+        # Supplier bills for the month's goods receipts, paid from the bank (purchasing comes later).
+        goods, tax = _received(s, start, end)
+        if goods:
+            half = (tax / 2).quantize(Decimal("0.01"))
+            journal(
+                end,
+                f"Supplier bills for goods received in {label}",
+                [
+                    ("2350", str(goods), "0"),
+                    ("1500", str(half), "0"),
+                    ("1510", str(tax - half), "0"),
+                    ("1200", "0", str(goods + tax)),
+                ],
+                f"BILLS {end:%m%y}",
+            )
         journal(end, f"Salaries for {label}", [("6200", "85000", "0"), ("1200", "0", "85000")])
         journal(end, f"Bank charges for {label}", [("6400", "590", "0"), ("1200", "0", "590")])
     # GST for each finished month is paid on the 20th of the next one, oldest first.
@@ -357,16 +470,53 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
         )["id"]
     for it in ITEMS:
         _do(admin, "o2c.create_item", {k: v for k, v in it.items() if k != "brand"} | {"extra": {"brand": it["brand"]}})
+    for sku, st in STOCK.items():
+        if "shelf_life" in st:
+            _do(admin, "inv.set_item_stock", {"sku": sku, "has_batch": True, "shelf_life_days": st["shelf_life"]})
+    _do(
+        admin,
+        "inv.create_warehouse",
+        {"code": "BHW", "name": "Bhiwandi depot", "address": "Gala 7, Rahnal Logistics Park, Bhiwandi 421302"},
+    )
 
-    # ~4 months of orders: deliver, invoice, and get paid (mostly on time, some late, some never).
+    # Opening stock, counted and signed off by the finance head. One coffee lot is older and
+    # will not all sell before its date; one Darjeeling lot bought cheap is close to its date.
+    store = _Store(admin, Approval(str(uid["vikram"]), "Vikram Rao", ["finance_head"], "Counted and checked"))
+    opened = today - timedelta(days=125)
+    store.receive(
+        opened,
+        [
+            store.line(sku, st["opening"], opened, expiry=today - timedelta(days=10) if sku == "COF-200" else None)
+            for sku, st in STOCK.items()
+        ],
+        purpose="opening",
+    )
+    restocks = sorted(today - timedelta(days=d) for d in RESTOCK_DAYS)
+    coffee_day = restocks[-1]
+    clearance, clearance_done = today - timedelta(days=70), False
+
+    def scheduled(r: date) -> None:
+        skus = [k for k in STOCK if k not in ("GIFT-BOX", "DARJ-100") and (k != "COF-200" or r == coffee_day)]
+        store.receive(r, [store.line(k, RESTOCK_QTY, r) for k in skus])
+
+    # ~4 months of orders, in date order: deliver, invoice, and get paid (mostly on time, some late, some never).
     names = [c["name"] for c in CUSTOMERS]
     skus = [i["sku"] for i in ITEMS if i["sku"] != "GIFT-BOX"]
+    specs = []
     for n in range(34):
         on = today - timedelta(days=rnd.randint(3, 120))
         who = rnd.choice(names)
         lines = [
             {"sku": sku, "qty": str(rnd.choice([6, 12, 24, 36, 48]))} for sku in rnd.sample(skus, rnd.randint(1, 3))
         ]
+        specs.append((on, n, who, lines))
+    for on, n, who, lines in sorted(specs, key=lambda x: (x[0], x[1])):
+        ship_on = on + timedelta(days=1)
+        while restocks and restocks[0] <= ship_on:
+            scheduled(restocks.pop(0))
+        if not clearance_done and clearance <= ship_on:
+            store.receive(clearance, [store.line("DARJ-100", 260, clearance, expiry=today + timedelta(days=25))])
+            clearance_done = True
         so = _do(
             sales,
             "o2c.create_sales_order",
@@ -377,9 +527,11 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
             continue  # left waiting for finance: realistic, and it shows in the inbox
         if n % 9 == 0:
             continue  # an open order not yet shipped
-        dn = _do(
-            sales, "o2c.create_delivery", {"sales_order_id": so["id"], "date": (on + timedelta(days=1)).isoformat()}
-        )
+        need: dict[str, Decimal] = {}
+        for ln in lines:
+            need[ln["sku"]] = need.get(ln["sku"], Decimal(0)) + Decimal(ln["qty"])
+        store.top_up(ship_on, need)
+        dn = _do(sales, "o2c.create_delivery", {"sales_order_id": so["id"], "date": ship_on.isoformat()})
         _do(sales, "o2c.submit_delivery", {"delivery_id": dn["id"]})
         inv = _do(
             acct, "o2c.create_invoice", {"sales_order_id": so["id"], "date": (on + timedelta(days=1)).isoformat()}
@@ -422,6 +574,42 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
     )
     _do(sales, "o2c.send_quote", {"quote_id": q["id"]})
 
+    # Restocks still due, then yesterday's run to the Bhiwandi depot, which left the main
+    # warehouse short of kettles. Reorder levels as the storekeeper set them.
+    for r in restocks:
+        scheduled(r)
+    if not clearance_done:
+        store.receive(clearance, [store.line("DARJ-100", 260, clearance, expiry=today + timedelta(days=25))])
+    last = today - timedelta(days=1)
+    store.top_up(last, {"KETTLE-2L": Decimal(120), "FLASK-1L": Decimal(80), "TEA-500": Decimal(100)})
+    kettles = int(store.available("KETTLE-2L", last)) - 15
+    store.post(
+        {
+            "kind": "transfer",
+            "date": last.isoformat(),
+            "from_warehouse": "MAIN",
+            "to_warehouse": "BHW",
+            "reason": "Stock for the Thane and Kalyan routes",
+            "lines": [
+                {"sku": "KETTLE-2L", "qty": str(kettles)},
+                {"sku": "FLASK-1L", "qty": "40"},
+                {"sku": "TEA-500", "qty": "60"},
+            ],
+        }
+    )
+    for sku in STOCK:
+        if sku == "KETTLE-2L":
+            level, order = 40, 60
+        elif sku == "MUG-01":  # set above what is left, so it shows up for ordering
+            level, order = int(store.available(sku, today) // 10 * 10) + 40, 300
+        else:
+            level, order = max(10, int(store.available(sku, today) * Decimal("0.3")) // 10 * 10), RESTOCK_QTY
+        _do(
+            admin,
+            "inv.set_item_stock",
+            {"sku": sku, "reorder_level": str(level), "reorder_qty": str(order), "lead_time_days": 14},
+        )
+
     _books(s, p.tenant_id, uid, today)
 
     # Let the agents do a morning's work so the inbox has something real in it.
@@ -431,6 +619,8 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
     run_agent(ops, "collections", Trigger("schedule"))
     run_agent(ops, "credit_guard", Trigger("schedule"))
     run_agent(ops, "books_watch", Trigger("schedule"))
+    run_agent(ops, "reorder_planner", Trigger("schedule"))
+    run_agent(ops, "expiry_watcher", Trigger("schedule"))
     ev.store(admin, ev.run_suites())
     s.flush()
     return Demo(str(p.tenant_id), emails, DEMO_PASSWORD)

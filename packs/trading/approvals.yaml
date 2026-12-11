@@ -57,3 +57,23 @@ approvals:
     when: reopens
     require_roles: [admin]
     message: Reopening closed books needs an administrator.
+  - id: opening_stock
+    command: inv.submit_stock_entry
+    when: kind == 'receipt' and purpose == 'opening'
+    require_roles: [finance_head]
+    message: Opening stock sets balances in the books and needs a finance head.
+  - id: large_goods_receipt
+    command: inv.submit_stock_entry
+    when: kind == 'receipt' and value > 500000
+    require_roles: [finance_head]
+    message: Goods received worth more than Rs 5,00,000 need a finance head.
+  - id: stock_write_off
+    command: inv.submit_stock_entry
+    when: kind == 'adjustment' and write_off_value > 10000
+    require_roles: [finance_head]
+    message: Writing off stock worth more than Rs 10,000 needs a finance head.
+  - id: cancel_stock_entry
+    command: inv.cancel_stock_entry
+    when: was_submitted
+    require_roles: [finance_head]
+    message: Reversing a submitted stock entry needs a finance head.

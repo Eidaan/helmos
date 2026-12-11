@@ -154,6 +154,7 @@ class CancelSalesOrder(SalesOrderRef):
 class DeliveryLineIn(_In):
     so_line_id: uuid.UUID
     qty: Decimal = Field(gt=0, max_digits=15, decimal_places=3)
+    batch_no: str | None = Field(default=None, min_length=1, max_length=40)
 
 
 class CreateDelivery(_In):
@@ -162,6 +163,7 @@ class CreateDelivery(_In):
     lines: list[DeliveryLineIn] | None = None
     transporter: str = Field(default="", max_length=120)
     vehicle_no: str = Field(default="", max_length=20)
+    warehouse: str | None = Field(default=None, pattern=r"^[A-Z0-9][A-Z0-9_-]{0,19}$")
 
 
 class DeliveryRef(_In):

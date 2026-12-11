@@ -7,3 +7,4 @@ numbering:
   invoice: "SI/{fy}/{seq:05d}"
   payment: "RC/{fy}/{seq:05d}"
   journal: "JV/{fy}/{seq:05d}"
+  stock_entry: "SE/{fy}/{seq:05d}"

@@ -22,6 +22,8 @@ from ..kernel.models import AgentAction, AgentRun, AgentStep, AuditEvent, InboxI
 from ..kernel.security import issue_token, verify_password
 from ..kernel.settings import update_overrides
 from ..modules.gl import queries as GQ
+from ..modules.inv import queries as IQ
+from ..modules.inv import service as stock
 from ..modules.ledger import service as gl
 from ..modules.o2c import queries as Q
 from ..modules.o2c.models import SalesInvoice, SalesOrder
@@ -272,8 +274,85 @@ def gl_close(r: Req = Depends(current)) -> dict[str, Any]:
     r.require("read:gl.close")
     return {
         **GQ.lock_status(r.ctx),
-        "checks": {"receivables": GQ.receivables_check(r.ctx), "output_gst": GQ.output_gst_check(r.ctx)},
+        "checks": {
+            "receivables": GQ.receivables_check(r.ctx),
+            "output_gst": GQ.output_gst_check(r.ctx),
+            **({"inventory": IQ.valuation_check(r.ctx)} if stock.enabled(r.ctx) else {}),
+        },
     }
+
+
+# ------------------------------------------------------------------ inventory reads
+
+
+def _inv(r: Req, permission: str) -> None:
+    r.require(permission)
+    stock.require_enabled(r.ctx)
+
+
+@router.get("/inventory/warehouses", tags=["inventory"])
+def inv_warehouses(r: Req = Depends(current)) -> list[dict[str, Any]]:
+    _inv(r, "read:inventory.stock")
+    return IQ.warehouses(r.ctx)
+
+
+@router.get("/inventory/stock", tags=["inventory"])
+def inv_stock(
+    as_of: date | None = None,
+    warehouse: str | None = Query(default=None, max_length=20),
+    q: str | None = Query(default=None, max_length=100),
+    status: Literal["ok", "low", "out"] | None = None,
+    r: Req = Depends(current),
+) -> dict[str, Any]:
+    _inv(r, "read:inventory.stock")
+    return IQ.stock_summary(r.ctx, as_of=as_of, warehouse=warehouse, q=q, status=status)
+
+
+@router.get("/inventory/items/{ref}/ledger", tags=["inventory"])
+def inv_item_ledger(
+    ref: str,
+    warehouse: str | None = Query(default=None, max_length=20),
+    start: date | None = None,
+    end: date | None = None,
+    r: Req = Depends(current),
+) -> dict[str, Any]:
+    _inv(r, "read:inventory.ledger")
+    if start and end and start > end:
+        raise InvalidInput("start must be on or before end")
+    return IQ.stock_ledger(r.ctx, ref, warehouse=warehouse, start=start, end=end)
+
+
+@router.get("/inventory/batches", tags=["inventory"])
+def inv_batches(
+    within_days: int | None = Query(default=None, ge=0, le=3650), r: Req = Depends(current)
+) -> dict[str, Any]:
+    _inv(r, "read:inventory.stock")
+    return IQ.batch_list(r.ctx, within_days=within_days)
+
+
+@router.get("/inventory/entries", tags=["inventory"])
+def inv_entries(
+    kind: Literal["receipt", "transfer", "adjustment"] | None = None,
+    status: Literal["draft", "submitted", "cancelled"] | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    r: Req = Depends(current),
+) -> list[dict[str, Any]]:
+    _inv(r, "read:inventory.entries")
+    return IQ.list_entries(r.ctx, kind=kind, status=status, limit=limit)
+
+
+@router.get("/inventory/entries/{entry_id}", tags=["inventory"])
+def inv_entry(entry_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _inv(r, "read:inventory.entries")
+    d = IQ.get_entry(r.ctx, _uuid(entry_id))
+    d["activity"] = _doc_activity(r, entry_id)
+    return d
+
+
+@router.get("/inventory/valuation", tags=["inventory"])
+def inv_valuation(r: Req = Depends(current)) -> dict[str, Any]:
+    _inv(r, "read:inventory.stock")
+    return IQ.valuation_check(r.ctx)
 
 
 @router.get("/today", tags=["reports"])

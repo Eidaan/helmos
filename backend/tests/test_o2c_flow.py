@@ -156,7 +156,8 @@ def test_cancel_invoice_reverses_and_needs_approval(company, stock):
     res = inbox.approve(company.ctx("finance_head"), out.inbox_item_id)
     assert res["outcome"]["result"]["status"] == "cancelled"
     tb = gl.trial_balance(company.ctx())
-    assert all(r["debit"] == 0 and r["credit"] == 0 for r in tb["rows"])
+    stock_accounts = {"1400", "2350"}  # the fixture's goods receipt, untouched by invoices
+    assert all(r["debit"] == 0 and r["credit"] == 0 for r in tb["rows"] if r["account"] not in stock_accounts)
 
 
 def test_cannot_overdeliver_or_double_submit(company, stock):

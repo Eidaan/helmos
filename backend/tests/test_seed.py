@@ -10,6 +10,7 @@ from helmos.kernel.context import SYSTEM, Ctx
 from helmos.kernel.models import AgentRun, InboxItem
 from helmos.kernel.settings import load_config
 from helmos.modules.gl import queries as GQ
+from helmos.modules.inv import queries as IQ
 from helmos.modules.ledger import service as gl
 from helmos.modules.o2c import queries
 from helmos.seed import seed_demo
@@ -40,6 +41,14 @@ def test_demo_seed_builds_a_believable_company() -> None:
         assert GQ.gst_summary(ctx, date(2026, 10, 1), date(2026, 10, 31))["paid"] is not None
         assert any(i.title.startswith("Check journal") for i in flagged)
         assert any(i.command == "gl.lock_period" for i in pending)
+        # Stock: valued in step with the books, two warehouses, and the stock agents at work.
+        assert IQ.valuation_check(ctx)["difference"] == 0
+        assert {w["code"] for w in IQ.warehouses(ctx)} == {"MAIN", "BHW"}
+        assert any(i.title.startswith("Reorder MUG-01") for i in flagged)
+        assert any("expires in" in i.title for i in flagged)
+        drafts = IQ.list_entries(ctx, status="draft")
+        assert {d["kind"] for d in drafts} == {"transfer", "adjustment"}
+        assert not any(i.kind == "approval" and i.command == "gl.post_journal" for i in pending)
     finally:
         s.rollback()
         s.close()

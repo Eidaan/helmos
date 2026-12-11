@@ -38,6 +38,15 @@ def mapped(ctx: Ctx, keys: tuple[str, ...]) -> set[str]:
     return {m[k] for k in keys if k in m}
 
 
+def controlled(ctx: Ctx) -> dict[str, str]:
+    """Accounts that only documents may post to, with the subledger that keeps each."""
+    m = ctx.config.coa.mapping
+    out = {m[k]: "the customer ledger" for k in CONTROL_KEYS if k in m}
+    if ctx.config.inventory.enabled and "inventory" in m:
+        out[m["inventory"]] = "the stock ledger"
+    return out
+
+
 def _account(ctx: Ctx, code: str) -> Account:
     acc = ctx.session.execute(select(Account).where(Account.code == code)).scalar_one_or_none()
     if acc is None:
@@ -131,12 +140,16 @@ def post_journal(ctx: Ctx, inp: S.PostJournal) -> dict[str, Any]:
     on = inp.date or ctx.today
     if on > ctx.today:
         raise InvalidInput("a journal cannot be dated in the future")
-    blocked = {ln.account for ln in inp.lines} & mapped(ctx, CONTROL_KEYS)
+    keepers = controlled(ctx)
+    blocked = sorted({ln.account for ln in inp.lines} & set(keepers))
     if blocked:
-        raise InvalidInput(
-            f"account {', '.join(sorted(blocked))} is kept by the customer ledger; "
-            "use an invoice, a receipt or a cancellation instead"
+        code = blocked[0]
+        how = (
+            "use a stock entry or a delivery instead"
+            if keepers[code] == "the stock ledger"
+            else "use an invoice, a receipt or a cancellation instead"
         )
+        raise InvalidInput(f"account {code} is kept by {keepers[code]}; {how}")
     memo = inp.memo if not inp.reference else f"{inp.memo} (ref {inp.reference})"
     je = gl.post(
         ctx,
