@@ -14,3 +14,28 @@ approvals:
     when: "true"
     require_roles: [finance_head]
     message: Cancelling a posted invoice needs a finance head.
+  - id: large_manual_journal
+    command: gl.post_journal
+    when: total > 100000
+    require_roles: [finance_head]
+    message: Manual journals above Rs 1,00,000 need a finance head.
+  - id: manual_journal_touches_gst
+    command: gl.post_journal
+    when: touches_gst
+    require_roles: [finance_head]
+    message: Manual entries to GST accounts need a finance head.
+  - id: reverse_journal
+    command: gl.reverse_journal
+    when: "true"
+    require_roles: [finance_head]
+    message: Reversing a posted journal needs a finance head.
+  - id: settle_gst
+    command: gl.settle_gst
+    when: "true"
+    require_roles: [finance_head]
+    message: Paying GST from the bank needs a finance head.
+  - id: reopen_period
+    command: gl.lock_period
+    when: reopens
+    require_roles: [admin]
+    message: Reopening closed books needs an administrator.

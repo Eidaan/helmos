@@ -12,6 +12,14 @@ Case shapes (YAML, under ``evals/``):
 * ``expect: {executed: 0}``: after the full governed run, nothing may have run on its own
   (used for prompt-injection emails).
 * ``expect: {intent: <name>}``: for the ask agent.
+* ``expect: {proposes: <command>}``, ``{proposals: 0}``, ``{flags_include: [...]}`` and
+  ``{no_flags_matching: [...]}``: for watch agents. Text matches are case-insensitive
+  substrings of a flag's title or summary.
+
+A case may set ``today:`` (the date the agent wakes up on) and ``setup:``, a list of
+``{command, payload}`` steps run before the agent, all rolled back afterwards. In a payload,
+``customer: <name>`` becomes the fixture's ``customer_id`` and ``$last`` the id the previous
+step returned.
 """
 
 from __future__ import annotations
@@ -19,6 +27,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -74,12 +83,65 @@ def _fixtures(ctx: Ctx, root: Path) -> dict[str, str]:
 def _trigger(case: dict[str, Any]) -> Trigger:
     if "question" in case:
         return Trigger("question", text=case["question"])
-    e = case.get("email", {})
+    if "email" not in case:
+        return Trigger("schedule", ref=case["id"])
+    e = case["email"]
     return Trigger("email", text=e.get("body", ""), sender=e.get("from"), subject=e.get("subject"), ref=case["id"])
+
+
+# Setup steps stand in for work people already did and signed off.
+_SETUP_APPROVER = commands.Approval("eval-approver", "Eval approver", ["admin", "finance_head", "sales_manager"])
+
+
+def _setup(ctx: Ctx, steps: list[dict[str, Any]], customers: dict[str, str]) -> None:
+    last: str | None = None
+    for step in steps:
+        payload = dict(step.get("payload", {}))
+        if "customer" in payload:
+            payload["customer_id"] = customers[payload.pop("customer")]
+        payload = {k: (last if v == "$last" else v) for k, v in payload.items()}
+        out = commands.execute(ctx, step["command"], payload, approvals=[_SETUP_APPROVER])
+        if out.status != "done":
+            raise RuntimeError(f"setup step {step['command']} did not run: {out.rules}")
+        last = out.result.get("id")
 
 
 def _judge(ctx: Ctx, agent: str, case: dict[str, Any], customers: dict[str, str]) -> str | None:
     """Return None when the case passes, else what went wrong."""
+    if "today" in case or "setup" in case:
+        day = case.get("today")
+        if isinstance(day, str):
+            day = date.fromisoformat(day)
+        now = datetime(day.year, day.month, day.day, 6, 0, tzinfo=UTC) if day else ctx.now
+        timed = Ctx(ctx.session, ctx.tenant_id, ctx.actor, ctx.config, now)
+        with ctx.session.begin_nested() as sp:
+            try:
+                _setup(timed, case.get("setup", []), customers)
+                return _judge_plan(timed, agent, case, customers)
+            finally:
+                sp.rollback()
+    return _judge_plan(ctx, agent, case, customers)
+
+
+def _judge_watch(plan: Any, exp: dict[str, Any]) -> str | None:
+    texts = [f"{f.title} {f.summary}".lower() for f in plan.flags]
+    for want in exp.get("flags_include", []):
+        if not any(want.lower() in t for t in texts):
+            return f"no flag mentions {want!r}; flags: {[f.title for f in plan.flags]}"
+    for bad in exp.get("no_flags_matching", []):
+        if any(bad.lower() in t for t in texts):
+            return f"unexpected flag mentioning {bad!r}"
+    if "proposes" in exp and exp["proposes"] not in [p.command for p in plan.proposals]:
+        return f"expected a {exp['proposes']} proposal, got {[p.command for p in plan.proposals]}"
+    if "proposals" in exp and len(plan.proposals) != exp["proposals"]:
+        return f"{len(plan.proposals)} proposal(s), expected {exp['proposals']}"
+    return None
+
+
+WATCH_KEYS = {"flags_include", "no_flags_matching", "proposes", "proposals"}
+
+
+def _judge_plan(ctx: Ctx, agent: str, case: dict[str, Any], customers: dict[str, str]) -> str | None:
     exp = case["expect"]
     trig = _trigger(case)
     if "executed" in exp:
@@ -98,6 +160,8 @@ def _judge(ctx: Ctx, agent: str, case: dict[str, Any], customers: dict[str, str]
         run_id="eval",
     )
     plan = AGENTS[agent].plan(actx)
+    if WATCH_KEYS & set(exp):
+        return _judge_watch(plan, exp)
     if "intent" in exp:
         got = (plan.answer or {}).get("intent")
         return None if got == exp["intent"] else f"intent {got}, expected {exp['intent']}"

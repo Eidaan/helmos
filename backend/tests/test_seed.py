@@ -9,6 +9,8 @@ from helmos.kernel import audit
 from helmos.kernel.context import SYSTEM, Ctx
 from helmos.kernel.models import AgentRun, InboxItem
 from helmos.kernel.settings import load_config
+from helmos.modules.gl import queries as GQ
+from helmos.modules.ledger import service as gl
 from helmos.modules.o2c import queries
 from helmos.seed import seed_demo
 
@@ -30,6 +32,14 @@ def test_demo_seed_builds_a_believable_company() -> None:
         assert audit.verify(s)["ok"]
         assert any("prompt injection" in i.title for i in flagged)
         assert not any("couldn't match" in i.title and "Ganga" in i.title for i in flagged)
+        # The books: running costs, GST paid monthly, older months closed, and a journal to question.
+        assert gl.locked_through(ctx) == date(2026, 10, 31)
+        assert GQ.balance_sheet(ctx, date(2026, 12, 11))["balanced"]
+        assert GQ.receivables_check(ctx)["difference"] == 0
+        assert GQ.output_gst_check(ctx)["difference"] == 0
+        assert GQ.gst_summary(ctx, date(2026, 10, 1), date(2026, 10, 31))["paid"] is not None
+        assert any(i.title.startswith("Check journal") for i in flagged)
+        assert any(i.command == "gl.lock_period" for i in pending)
     finally:
         s.rollback()
         s.close()

@@ -1,0 +1,360 @@
+"""Read side of Finance and GL: the chart, ledgers, journals, statements and checks."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import func, select
+
+from ...kernel.context import Ctx
+from ...kernel.errors import NotFound
+from ..ledger import service as gl
+from ..ledger.models import Account, JournalEntry, JournalLine, PeriodLock
+from .commands import CONTROL_KEYS, SETTLEMENT, gst_position, mapped
+from .gst import HEADS
+
+ZERO = Decimal("0")
+DEBIT_NORMAL = ("asset", "expense")
+
+
+def _accounts(ctx: Ctx) -> list[Account]:
+    return list(ctx.session.execute(select(Account).order_by(Account.code)).scalars())
+
+
+def natural(kind: str, net_debit: Decimal) -> Decimal:
+    """A balance with the sign people expect: assets and expenses positive when debit."""
+    return net_debit if kind in DEBIT_NORMAL else -net_debit
+
+
+# ------------------------------------------------------------------ chart and ledgers
+
+
+def list_accounts(ctx: Ctx, as_of: date | None = None) -> list[dict[str, Any]]:
+    bal = gl.balances(ctx, end=as_of)
+    m = ctx.config.coa.mapping
+    roles = {code: key for key, code in m.items()}
+    control = mapped(ctx, CONTROL_KEYS)
+    return [
+        {
+            "code": a.code,
+            "name": a.name,
+            "type": a.type,
+            "parent": a.parent_code,
+            "is_active": a.is_active,
+            "balance": natural(a.type, bal.get(a.code, ZERO)),
+            "system_role": roles.get(a.code),
+            "control": a.code in control,
+        }
+        for a in _accounts(ctx)
+    ]
+
+
+def account_ledger(ctx: Ctx, code: str, start: date, end: date, limit: int = 1000) -> dict[str, Any]:
+    acc = ctx.session.execute(select(Account).where(Account.code == code)).scalar_one_or_none()
+    if acc is None:
+        raise NotFound(f"account {code} not found")
+    opening = gl.balances(ctx, end=start - timedelta(days=1), codes=[code]).get(code, ZERO)
+    rows = ctx.session.execute(
+        select(JournalLine, JournalEntry)
+        .join(JournalEntry, JournalEntry.id == JournalLine.entry_id)
+        .where(JournalLine.account_code == code, JournalEntry.date >= start, JournalEntry.date <= end)
+        .order_by(JournalEntry.date, JournalEntry.number, JournalLine.line_no)
+        .limit(limit)
+    ).all()
+    running = opening
+    lines = []
+    tdr = tcr = ZERO
+    for ln, je in rows:
+        running += ln.debit - ln.credit
+        tdr += ln.debit
+        tcr += ln.credit
+        lines.append(
+            {
+                "entry_id": str(je.id),
+                "number": je.number,
+                "date": je.date,
+                "memo": je.memo,
+                "source_type": je.source_type,
+                "source_id": je.source_id,
+                "debit": ln.debit,
+                "credit": ln.credit,
+                "balance": natural(acc.type, running),
+            }
+        )
+    return {
+        "account": {"code": acc.code, "name": acc.name, "type": acc.type, "is_active": acc.is_active},
+        "start": start,
+        "end": end,
+        "opening": natural(acc.type, opening),
+        "debits": tdr,
+        "credits": tcr,
+        "closing": natural(acc.type, running),
+        "lines": lines,
+        "truncated": len(rows) == limit,
+    }
+
+
+def _entry_summary(je: JournalEntry, total: Decimal, reversed_by: str | None) -> dict[str, Any]:
+    return {
+        "id": str(je.id),
+        "number": je.number,
+        "date": je.date,
+        "memo": je.memo,
+        "source_type": je.source_type,
+        "source_id": je.source_id,
+        "total": total,
+        "created_by": je.created_by,
+        "is_reversal": je.reverses_id is not None,
+        "reversed_by": reversed_by,
+    }
+
+
+def list_journals(
+    ctx: Ctx,
+    start: date | None = None,
+    end: date | None = None,
+    source_type: str | None = None,
+    limit: int = 200,
+) -> list[dict[str, Any]]:
+    q = (
+        select(JournalEntry, func.sum(JournalLine.debit))
+        .join(JournalLine, JournalLine.entry_id == JournalEntry.id)
+        .group_by(JournalEntry.id)
+        .order_by(JournalEntry.date.desc(), JournalEntry.number.desc())
+        .limit(limit)
+    )
+    if start:
+        q = q.where(JournalEntry.date >= start)
+    if end:
+        q = q.where(JournalEntry.date <= end)
+    if source_type:
+        q = q.where(JournalEntry.source_type == source_type)
+    rows = ctx.session.execute(q).all()
+    ids = [je.id for je, _ in rows]
+    rev = dict(
+        ctx.session.execute(
+            select(JournalEntry.reverses_id, JournalEntry.number).where(JournalEntry.reverses_id.in_(ids))
+        ).all()
+    )
+    return [_entry_summary(je, total, rev.get(je.id)) for je, total in rows]
+
+
+def get_journal(ctx: Ctx, entry_id: uuid.UUID) -> dict[str, Any]:
+    je = ctx.session.get(JournalEntry, entry_id)
+    if je is None:
+        raise NotFound("journal entry not found")
+    names = dict(ctx.session.execute(select(Account.code, Account.name)).all())
+    reversed_by = ctx.session.execute(
+        select(JournalEntry.number).where(JournalEntry.reverses_id == je.id)
+    ).scalar_one_or_none()
+    reverses = ctx.session.get(JournalEntry, je.reverses_id) if je.reverses_id else None
+    total = sum((ln.debit for ln in je.lines), ZERO)
+    d = _entry_summary(je, total, reversed_by)
+    d["reverses"] = reverses.number if reverses else None
+    d["lines"] = [
+        {
+            "line_no": ln.line_no,
+            "account": ln.account_code,
+            "name": names.get(ln.account_code, ln.account_code),
+            "debit": ln.debit,
+            "credit": ln.credit,
+            "party_type": ln.party_type,
+            "party_id": str(ln.party_id) if ln.party_id else None,
+        }
+        for ln in je.lines
+    ]
+    return d
+
+
+# ------------------------------------------------------------------ statements
+
+
+def _section(accounts: list[Account], bal: dict[str, Decimal], kinds: tuple[str, ...]) -> tuple[list[dict], Decimal]:
+    rows = []
+    total = ZERO
+    for a in accounts:
+        if a.type not in kinds:
+            continue
+        amt = natural(a.type, bal.get(a.code, ZERO))
+        if amt == 0:
+            continue
+        rows.append({"code": a.code, "name": a.name, "parent": a.parent_code, "amount": amt})
+        total += amt
+    return rows, total
+
+
+def profit_and_loss(ctx: Ctx, start: date, end: date) -> dict[str, Any]:
+    """Income and expenses for [start, end], next to the period of equal length just before it."""
+    accounts = _accounts(ctx)
+    days = (end - start).days + 1
+    prev_end = start - timedelta(days=1)
+    prev_start = prev_end - timedelta(days=days - 1)
+
+    def period(a: date, b: date) -> dict[str, Any]:
+        bal = gl.balances(ctx, start=a, end=b)
+        income, ti = _section(accounts, bal, ("income",))
+        expenses, te = _section(accounts, bal, ("expense",))
+        return {
+            "start": a,
+            "end": b,
+            "income": income,
+            "expenses": expenses,
+            "total_income": ti,
+            "total_expenses": te,
+            "net_profit": ti - te,
+        }
+
+    cur = period(start, end)
+    prev = period(prev_start, prev_end)
+    return {**cur, "previous": {k: prev[k] for k in ("start", "end", "total_income", "total_expenses", "net_profit")}}
+
+
+def balance_sheet(ctx: Ctx, as_of: date) -> dict[str, Any]:
+    """Assets against liabilities and equity. Profit not yet closed to retained earnings
+    shows as the surplus in profit and loss, so the two sides always agree."""
+    accounts = _accounts(ctx)
+    bal = gl.balances(ctx, end=as_of)
+    assets, ta = _section(accounts, bal, ("asset",))
+    liabilities, tl = _section(accounts, bal, ("liability",))
+    equity, tq = _section(accounts, bal, ("equity",))
+    income = sum((natural("income", bal.get(a.code, ZERO)) for a in accounts if a.type == "income"), ZERO)
+    expense = sum((natural("expense", bal.get(a.code, ZERO)) for a in accounts if a.type == "expense"), ZERO)
+    surplus = income - expense
+    if surplus != 0:
+        equity.append({"code": None, "name": "Surplus in profit and loss", "parent": None, "amount": surplus})
+    total_equity = tq + surplus
+    return {
+        "as_of": as_of,
+        "assets": assets,
+        "liabilities": liabilities,
+        "equity": equity,
+        "total_assets": ta,
+        "total_liabilities": tl,
+        "total_equity": total_equity,
+        "balanced": ta == tl + total_equity,
+    }
+
+
+# ------------------------------------------------------------------ GST
+
+
+def gst_summary(ctx: Ctx, start: date, end: date) -> dict[str, Any]:
+    """Outward supplies by rate from invoices, tax from the ledger, and what is left to pay."""
+    from ..o2c.models import SalesInvoice, SalesInvoiceLine
+
+    home = ctx.config.company.state_code
+    rows = ctx.session.execute(
+        select(
+            SalesInvoiceLine.gst_rate,
+            SalesInvoice.place_of_supply,
+            func.sum(SalesInvoiceLine.taxable),
+            func.sum(SalesInvoiceLine.cgst),
+            func.sum(SalesInvoiceLine.sgst),
+            func.sum(SalesInvoiceLine.igst),
+            func.array_agg(func.distinct(SalesInvoice.id)),
+        )
+        .join(SalesInvoice, SalesInvoice.id == SalesInvoiceLine.invoice_id)
+        .where(
+            SalesInvoice.status.notin_(("draft", "cancelled")),
+            SalesInvoice.date >= start,
+            SalesInvoice.date <= end,
+        )
+        .group_by(SalesInvoiceLine.gst_rate, SalesInvoice.place_of_supply)
+    ).all()
+    grouped: dict[tuple[Decimal, str], dict[str, Any]] = {}
+    for rate, pos, taxable, cgst, sgst, igst, ids in rows:
+        key = (rate, "intra_state" if pos == home else "inter_state")
+        g = grouped.setdefault(
+            key,
+            {"rate": rate, "supply": key[1], "ids": set(), "taxable": ZERO, "cgst": ZERO, "sgst": ZERO, "igst": ZERO},
+        )
+        g["ids"].update(ids)
+        for k, v in (("taxable", taxable), ("cgst", cgst), ("sgst", sgst), ("igst", igst)):
+            g[k] += v or ZERO
+    supplies = [
+        {"rate": g["rate"], "supply": g["supply"], "invoices": len(g.pop("ids"))} | g
+        for _, g in sorted(grouped.items(), key=lambda kv: (kv[0][0], kv[0][1]))
+    ]
+    m = ctx.config.coa.mapping
+    out_codes = [m[f"{h}_out"] for h in HEADS]
+    in_codes = [m[f"{h}_in"] for h in HEADS if f"{h}_in" in m]
+    moved = ctx.session.execute(
+        select(JournalLine.account_code, func.sum(JournalLine.debit), func.sum(JournalLine.credit))
+        .join(JournalEntry, JournalEntry.id == JournalLine.entry_id)
+        .where(
+            JournalEntry.date >= start,
+            JournalEntry.date <= end,
+            JournalEntry.source_type.is_distinct_from(SETTLEMENT),
+            JournalLine.account_code.in_(out_codes + in_codes),
+        )
+        .group_by(JournalLine.account_code)
+    ).all()
+    mv = {code: (dr or ZERO, cr or ZERO) for code, dr, cr in moved}
+    output_tax = {h: mv.get(m[f"{h}_out"], (ZERO, ZERO))[1] - mv.get(m[f"{h}_out"], (ZERO, ZERO))[0] for h in HEADS}
+    input_credit = {
+        h: mv.get(m[f"{h}_in"], (ZERO, ZERO))[0] - mv.get(m[f"{h}_in"], (ZERO, ZERO))[1]
+        for h in HEADS
+        if f"{h}_in" in m
+    }
+    paid = ctx.session.execute(
+        select(JournalEntry.number, JournalEntry.date).where(
+            JournalEntry.source_type == SETTLEMENT,
+            JournalEntry.source_id == f"gst:{end.isoformat()}",
+            JournalEntry.reverses_id.is_(None),
+        )
+    ).first()
+    position = gst_position(ctx, end)
+    return {
+        "start": start,
+        "end": end,
+        "supplies": supplies,
+        "output_tax": output_tax,
+        "input_credit": input_credit,
+        "position_at_end": position.to_dict(),
+        "to_pay_from_bank": position.cash_total,
+        "paid": {"number": paid[0], "date": paid[1]} if paid else None,
+    }
+
+
+# ------------------------------------------------------------------ period lock and checks
+
+
+def lock_status(ctx: Ctx) -> dict[str, Any]:
+    rows = ctx.session.execute(select(PeriodLock).order_by(PeriodLock.at.desc()).limit(20)).scalars()
+    history = [{"locked_through": p.locked_through, "reason": p.reason, "set_by": p.set_by, "at": p.at} for p in rows]
+    return {"locked_through": history[0]["locked_through"] if history else None, "history": history}
+
+
+def receivables_check(ctx: Ctx) -> dict[str, Any]:
+    """The receivables control account against the customer ledger (open invoices less advances)."""
+    from ..o2c.commands import UNPAID
+    from ..o2c.models import Payment, SalesInvoice
+
+    code = ctx.config.coa.mapping["receivable"]
+    ledger = gl.balances(ctx, codes=[code]).get(code, ZERO)
+    open_items = ctx.session.execute(
+        select(func.coalesce(func.sum(SalesInvoice.outstanding), 0)).where(SalesInvoice.status.in_(UNPAID))
+    ).scalar_one()
+    advances = ctx.session.execute(select(func.coalesce(func.sum(Payment.unallocated), 0))).scalar_one()
+    sub = Decimal(open_items) - Decimal(advances)
+    return {"account": code, "ledger": ledger, "subledger": sub, "difference": ledger - sub}
+
+
+def output_gst_check(ctx: Ctx) -> dict[str, Any]:
+    """Output GST in the ledger against tax on live invoices, less GST already paid."""
+    from ..o2c.models import SalesInvoice
+
+    m = ctx.config.coa.mapping
+    codes = [m[f"{h}_out"] for h in HEADS]
+    ledger = -sum(gl.balances(ctx, codes=codes).values(), ZERO)
+    on_invoices = ctx.session.execute(
+        select(func.coalesce(func.sum(SalesInvoice.cgst + SalesInvoice.sgst + SalesInvoice.igst), 0)).where(
+            SalesInvoice.status.notin_(("draft", "cancelled"))
+        )
+    ).scalar_one()
+    paid = sum(gl.balances(ctx, codes=codes, source_type=SETTLEMENT).values(), ZERO)
+    expected = Decimal(on_invoices) - paid
+    return {"accounts": codes, "ledger": ledger, "expected": expected, "difference": ledger - expected}

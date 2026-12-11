@@ -26,3 +26,13 @@ agents:
   ask:
     description: Answers questions about billing and receivables. Read-only.
     permissions: ["read:*"]
+  books_watch:
+    description: Checks the books each day and suggests closing last month once it is clean.
+    permissions: [gl.lock_period, "read:*"]
+    actions:
+      gl.lock_period: {autonomy: L1}
+    settings:
+      lookback_days: 30
+      round_amount_threshold: 50000
+      backdate_days: 7
+      close_after_day: 7

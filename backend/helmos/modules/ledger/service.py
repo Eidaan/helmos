@@ -19,7 +19,7 @@ from ...kernel.config import CompanyConfig
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState
 from ...kernel.numbering import next_number
-from .models import Account, JournalEntry, JournalLine
+from .models import Account, JournalEntry, JournalLine, PeriodLock
 
 CENT = Decimal("0.01")
 
@@ -46,6 +46,21 @@ def seed_accounts(ctx: Ctx, config: CompanyConfig) -> int:
     return n
 
 
+def locked_through(ctx: Ctx) -> date | None:
+    """The last date of the closed books, or None when nothing is closed."""
+    return ctx.session.execute(
+        select(PeriodLock.locked_through).order_by(PeriodLock.at.desc(), PeriodLock.id.desc()).limit(1)
+    ).scalar_one_or_none()
+
+
+def check_open(ctx: Ctx, on: date) -> None:
+    lock = locked_through(ctx)
+    if lock is not None and on <= lock:
+        raise InvalidState(
+            f"the books are closed up to {lock.isoformat()}; post this on a later date or reopen the period"
+        )
+
+
 def post(
     ctx: Ctx,
     *,
@@ -68,10 +83,14 @@ def post(
     cr = sum((ln.credit for ln in clean), Decimal("0"))
     if dr != cr:
         raise InvalidInput(f"entry does not balance: debits {dr} vs credits {cr}")
-    known = set(ctx.session.execute(select(Account.code)).scalars())
-    unknown = {ln.account for ln in clean} - known
+    status = dict(ctx.session.execute(select(Account.code, Account.is_active)).all())
+    unknown = {ln.account for ln in clean} - set(status)
     if unknown:
         raise InvalidInput(f"unknown accounts: {sorted(unknown)}")
+    inactive = {ln.account for ln in clean if not status[ln.account]}
+    if inactive:
+        raise InvalidInput(f"inactive accounts: {sorted(inactive)}")
+    check_open(ctx, on)
     entry = JournalEntry(
         tenant_id=ctx.tenant_id,
         number=next_number(ctx, "journal", on),
@@ -81,6 +100,7 @@ def post(
         source_id=source_id,
         reverses_id=reverses,
         created_by=ctx.actor.key,
+        created_at=ctx.now,
     )
     for i, ln in enumerate(clean, start=1):
         entry.lines.append(
@@ -149,3 +169,28 @@ def trial_balance(ctx: Ctx, as_of: date | None = None) -> dict[str, Any]:
         tdr += max(net, Decimal("0"))
         tcr += max(-net, Decimal("0"))
     return {"rows": rows, "total_debit": tdr, "total_credit": tcr, "balanced": tdr == tcr}
+
+
+def balances(
+    ctx: Ctx,
+    *,
+    start: date | None = None,
+    end: date | None = None,
+    codes: list[str] | None = None,
+    source_type: str | None = None,
+) -> dict[str, Decimal]:
+    """Net debit (debit minus credit) per account for lines dated in [start, end]."""
+    q = (
+        select(JournalLine.account_code, func.sum(JournalLine.debit - JournalLine.credit))
+        .join(JournalEntry, JournalEntry.id == JournalLine.entry_id)
+        .group_by(JournalLine.account_code)
+    )
+    if start is not None:
+        q = q.where(JournalEntry.date >= start)
+    if end is not None:
+        q = q.where(JournalEntry.date <= end)
+    if codes is not None:
+        q = q.where(JournalLine.account_code.in_(codes))
+    if source_type is not None:
+        q = q.where(JournalEntry.source_type == source_type)
+    return {code: (net or Decimal("0")) for code, net in ctx.session.execute(q).all()}

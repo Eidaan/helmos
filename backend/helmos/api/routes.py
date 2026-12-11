@@ -17,10 +17,11 @@ from ..db import global_session
 from ..kernel import audit, commands, inbox
 from ..kernel.base import utcnow
 from ..kernel.config import LEVELS, list_packs
-from ..kernel.errors import Forbidden, NotFound, Unauthorized
+from ..kernel.errors import Forbidden, InvalidInput, NotFound, Unauthorized
 from ..kernel.models import AgentAction, AgentRun, AgentStep, AuditEvent, InboxItem, Membership, Tenant, User
 from ..kernel.security import issue_token, verify_password
 from ..kernel.settings import update_overrides
+from ..modules.gl import queries as GQ
 from ..modules.ledger import service as gl
 from ..modules.o2c import queries as Q
 from ..modules.o2c.models import SalesInvoice, SalesOrder
@@ -195,6 +196,84 @@ def sales(start: date | None = None, end: date | None = None, r: Req = Depends(c
 def trial_balance(as_of: date | None = None, r: Req = Depends(current)) -> dict[str, Any]:
     r.require("read:reports.trial_balance")
     return gl.trial_balance(r.ctx, as_of)
+
+
+@router.get("/reports/profit-and-loss", tags=["reports"])
+def profit_and_loss(start: date | None = None, end: date | None = None, r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:reports.profit_and_loss")
+    end = end or r.ctx.today
+    start = start or end.replace(day=1)
+    if start > end:
+        raise InvalidInput("start must be on or before end")
+    return GQ.profit_and_loss(r.ctx, start, end)
+
+
+@router.get("/reports/balance-sheet", tags=["reports"])
+def balance_sheet(as_of: date | None = None, r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:reports.balance_sheet")
+    return GQ.balance_sheet(r.ctx, as_of or r.ctx.today)
+
+
+@router.get("/reports/gst-summary", tags=["reports"])
+def gst_summary(start: date | None = None, end: date | None = None, r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:reports.gst")
+    if end is None:
+        end = r.ctx.today.replace(day=1) - timedelta(days=1)
+    start = start or end.replace(day=1)
+    if start > end:
+        raise InvalidInput("start must be on or before end")
+    return GQ.gst_summary(r.ctx, start, end)
+
+
+# ------------------------------------------------------------------ finance and GL reads
+
+
+@router.get("/gl/accounts", tags=["gl"])
+def gl_accounts(as_of: date | None = None, r: Req = Depends(current)) -> list[dict[str, Any]]:
+    r.require("read:gl.accounts")
+    return GQ.list_accounts(r.ctx, as_of)
+
+
+@router.get("/gl/accounts/{code}/ledger", tags=["gl"])
+def gl_account_ledger(
+    code: str, start: date | None = None, end: date | None = None, r: Req = Depends(current)
+) -> dict[str, Any]:
+    r.require("read:gl.ledger")
+    end = end or r.ctx.today
+    start = start or end.replace(day=1)
+    if start > end:
+        raise InvalidInput("start must be on or before end")
+    return GQ.account_ledger(r.ctx, code, start, end)
+
+
+@router.get("/gl/journals", tags=["gl"])
+def gl_journals(
+    start: date | None = None,
+    end: date | None = None,
+    source: str | None = Query(default=None, max_length=40),
+    limit: int = Query(default=200, ge=1, le=1000),
+    r: Req = Depends(current),
+) -> list[dict[str, Any]]:
+    r.require("read:gl.journals")
+    return GQ.list_journals(r.ctx, start, end, source, limit)
+
+
+@router.get("/gl/journals/{entry_id}", tags=["gl"])
+def gl_journal(entry_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:gl.journals")
+    d = GQ.get_journal(r.ctx, _uuid(entry_id))
+    d["activity"] = _doc_activity(r, entry_id)
+    return d
+
+
+@router.get("/gl/close", tags=["gl"])
+def gl_close(r: Req = Depends(current)) -> dict[str, Any]:
+    """Where the books stand: the closing date and the checks a close depends on."""
+    r.require("read:gl.close")
+    return {
+        **GQ.lock_status(r.ctx),
+        "checks": {"receivables": GQ.receivables_check(r.ctx), "output_gst": GQ.output_gst_check(r.ctx)},
+    }
 
 
 @router.get("/today", tags=["reports"])

@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, Date, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, Integer, String, Text, UniqueConstraint, true
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -20,6 +20,7 @@ class Account(TenantMixin, Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     type: Mapped[str] = mapped_column(String(16), nullable=False)
     parent_code: Mapped[str | None] = mapped_column(String(20))
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
 
 
 class JournalEntry(TenantMixin, Base):
@@ -56,3 +57,15 @@ class JournalLine(TenantMixin, Base):
     party_type: Mapped[str | None] = mapped_column(String(20))
     party_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
     entry: Mapped[JournalEntry] = relationship(back_populates="lines")
+
+
+class PeriodLock(TenantMixin, Base):
+    """Books are closed up to ``locked_through``. The newest row wins; rows are never edited,
+    so the history of closes and reopens stays visible."""
+
+    __tablename__ = "gl_period_locks"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    locked_through: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    set_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    at: Mapped[datetime] = created_at()

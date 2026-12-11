@@ -4,8 +4,8 @@ roles:
     description: Company administrator. Can run every command and change settings.
     permissions: ["*"]
   finance_head:
-    description: Approves credit, large orders and cancellations; owns receivables.
-    permissions: ["o2c.*", "kernel.approve", "agents.run", "read:*"]
+    description: Approves credit, large orders, journals and GST payments; owns the books.
+    permissions: ["o2c.*", "gl.*", "kernel.approve", "agents.run", "read:*"]
   sales_manager:
     description: Runs the sales team and approves deep discounts.
     permissions:
@@ -36,13 +36,16 @@ roles:
       - o2c.submit_delivery
       - read:o2c.*
   accountant:
-    description: Raises invoices, records receipts and follows up overdue payments.
+    description: Raises invoices, records receipts, posts journals and prepares GST payments.
     permissions:
       - o2c.create_invoice
       - o2c.submit_invoice
       - o2c.cancel_invoice
       - o2c.record_payment
       - o2c.send_reminder
+      - gl.post_journal
+      - gl.reverse_journal
+      - gl.settle_gst
       - read:*
   viewer:
     description: Read-only access.

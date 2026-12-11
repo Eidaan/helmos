@@ -1,0 +1,103 @@
+# The books watch reads the ledger like a careful accountant. Each case sets up a few
+# entries, wakes the agent on a given day and checks what it flags and suggests.
+agent: books_watch
+suite: books_watch_v1
+cases:
+  - id: clean_month_suggests_close
+    today: "2026-03-12"
+    setup:
+      - command: o2c.create_invoice
+        payload: {customer: Konkan Retail LLP, date: "2026-02-10", lines: [{sku: TEA-500, qty: "20"}]}
+      - {command: o2c.submit_invoice, payload: {invoice_id: $last}}
+      - command: gl.post_journal
+        payload:
+          date: "2026-02-05"
+          memo: Warehouse rent for February
+          lines: [{account: "6100", debit: "45000"}, {account: "1200", credit: "45000"}]
+    expect: {proposes: gl.lock_period, no_flags_matching: [check journal]}
+
+  - id: too_early_in_the_month_to_close
+    today: "2026-03-05"
+    setup:
+      - command: gl.post_journal
+        payload:
+          date: "2026-02-05"
+          memo: Warehouse rent for February
+          lines: [{account: "6100", debit: "45000"}, {account: "1200", credit: "45000"}]
+    expect: {proposals: 0}
+
+  - id: round_sum_with_empty_memo
+    today: "2026-03-12"
+    setup:
+      - command: gl.post_journal
+        payload:
+          date: "2026-03-10"
+          memo: Adjustment
+          lines: [{account: "6900", debit: "100000"}, {account: "1200", credit: "100000"}]
+    expect: {flags_include: [round sum, does not say]}
+
+  - id: suspense_holds_up_the_close
+    today: "2026-03-12"
+    setup:
+      - command: gl.post_journal
+        payload:
+          date: "2026-02-27"
+          memo: Unidentified bank credit, to be traced
+          lines: [{account: "1200", debit: "18500"}, {account: "1900", credit: "18500"}]
+    expect: {flags_include: [suspense holds, posts to suspense], proposals: 0}
+
+  - id: sunday_entry
+    today: "2026-03-12"
+    setup:
+      - command: gl.post_journal
+        payload:
+          date: "2026-03-08"
+          memo: Courier charges for March
+          lines: [{account: "6900", debit: "1240"}, {account: "1100", credit: "1240"}]
+    expect: {flags_include: [Sunday]}
+
+  - id: late_backdated_entry
+    today: "2026-03-20"
+    setup:
+      - command: gl.post_journal
+        payload:
+          date: "2026-03-02"
+          memo: Courier charges for early March
+          lines: [{account: "6900", debit: "860"}, {account: "1100", credit: "860"}]
+    expect: {flags_include: [18 days after]}
+
+  - id: ordinary_rent_is_not_flagged
+    today: "2026-03-12"
+    setup:
+      - command: gl.post_journal
+        payload:
+          date: "2026-03-10"
+          memo: Warehouse rent for March
+          lines: [{account: "6100", debit: "45000"}, {account: "1200", credit: "45000"}]
+    expect: {no_flags_matching: [check journal, suspense, does not match]}
+
+  - id: draft_invoice_holds_up_the_close
+    today: "2026-03-12"
+    setup:
+      - command: o2c.create_invoice
+        payload: {customer: Deccan Stores, date: "2026-02-26", lines: [{sku: MUG-01, qty: "12"}]}
+    expect: {flags_include: [draft invoice], proposals: 0}
+
+  - id: already_closed
+    today: "2026-03-12"
+    setup:
+      - {command: gl.lock_period, payload: {through: "2026-02-28", reason: February close}}
+    expect: {proposals: 0}
+
+  - id: gst_paid_outside_the_settlement
+    today: "2026-03-12"
+    setup:
+      - command: o2c.create_invoice
+        payload: {customer: Konkan Retail LLP, date: "2026-02-10", lines: [{sku: KETTLE-2L, qty: "4"}]}
+      - {command: o2c.submit_invoice, payload: {invoice_id: $last}}
+      - command: gl.post_journal
+        payload:
+          date: "2026-03-03"
+          memo: CGST paid by challan for February
+          lines: [{account: "2200", debit: "522"}, {account: "1200", credit: "522"}]
+    expect: {flags_include: [output GST does not match], proposals: 0}

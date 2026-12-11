@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import random
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -20,6 +20,7 @@ from . import provisioning
 from .agents import Trigger, run_agent
 from .agents import evals as ev
 from .kernel import commands
+from .kernel.commands import Approval
 from .kernel.context import Ctx
 from .kernel.identity import load_user_actor
 from .kernel.settings import load_config
@@ -235,6 +236,80 @@ def _do(ctx: Ctx, name: str, payload: dict[str, Any]) -> dict[str, Any]:
     return out.result
 
 
+def _month_ends(today: date, months: int) -> list[date]:
+    """The last ``months`` completed month ends, oldest first."""
+    ends = []
+    end = today.replace(day=1) - timedelta(days=1)
+    for _ in range(months):
+        ends.append(end)
+        end = end.replace(day=1) - timedelta(days=1)
+    return sorted(ends)
+
+
+def _books(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None:
+    """Running costs, a GST payment per month and a closed quarter: what an accountant posts."""
+    acct, finance = _ctx(s, tenant_id, uid["farah"]), _ctx(s, tenant_id, uid["vikram"])
+
+    def entered(on: date) -> Ctx:  # posted on the day, mid-morning in Pune
+        return Ctx(s, tenant_id, acct.actor, acct.config, datetime.combine(on, time(5, 30), tzinfo=UTC))
+
+    vikram = Approval(str(uid["vikram"]), "Vikram Rao", ["finance_head"], "Checked against the bank statement")
+
+    def journal(on: date, memo: str, lines: list[tuple[str, str, str]], ref: str = "") -> None:
+        if on >= today:
+            return
+        payload = {
+            "date": on.isoformat(),
+            "memo": memo,
+            "reference": ref,
+            "lines": [{"account": a, "debit": d, "credit": c} for a, d, c in lines],
+        }
+        out = commands.execute(entered(on), "gl.post_journal", payload)
+        if out.status != "done":  # large or GST-touching entries are approved by the finance head
+            out = commands.execute(entered(on), "gl.post_journal", payload, approvals=[vikram])
+        if out.status != "done":
+            raise RuntimeError(f"seed journal {memo!r} was not posted: {out.rules}")
+
+    journal(
+        today - timedelta(days=125),
+        "Capital introduced by the promoters",
+        [("1200", "1500000", "0"), ("3000", "0", "1500000")],
+        "NEFT",
+    )
+    ends = _month_ends(today, 4)
+    for end in ends:
+        start = end.replace(day=1)
+        label = f"{end:%b %Y}"
+        journal(
+            start + timedelta(days=4), f"Warehouse rent for {label}", [("6100", "35000", "0"), ("1200", "0", "35000")]
+        )
+        journal(
+            start + timedelta(days=11),
+            f"Electricity bill for {label}",
+            [("6300", "8400", "0"), ("1500", "756", "0"), ("1510", "756", "0"), ("1200", "0", "9912")],
+        )
+        journal(
+            start + timedelta(days=17),
+            f"Freight to customers, {label}",
+            [("6500", "12600", "0"), ("1500", "315", "0"), ("1510", "315", "0"), ("1200", "0", "13230")],
+        )
+        journal(end, f"Salaries for {label}", [("6200", "85000", "0"), ("1200", "0", "85000")])
+        journal(end, f"Bank charges for {label}", [("6400", "590", "0"), ("1200", "0", "590")])
+    # GST for each finished month is paid on the 20th of the next one, oldest first.
+    for end in ends:
+        pay_on = end + timedelta(days=20)
+        if pay_on >= today:
+            continue
+        payload = {"period_end": end.isoformat(), "date": pay_on.isoformat(), "reference": f"CPIN{end:%y%m}0001"}
+        out = commands.execute(entered(pay_on), "gl.settle_gst", payload, approvals=[vikram])
+        if out.status != "done":
+            raise RuntimeError(f"seed GST payment for {end} was not posted: {out.rules}")
+    # A journal the books watch should question: a round sum with a memo that says nothing.
+    journal(today - timedelta(days=6), "Adjustment", [("6900", "75000", "0"), ("1200", "0", "75000")])
+    # Everything up to the month before last is closed.
+    _do(finance, "gl.lock_period", {"through": ends[-2].isoformat(), "reason": "Monthly close after GST payment"})
+
+
 def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
     """Create the demo company and its history in ``s``. The caller commits."""
     rnd = random.Random(seed)
@@ -347,12 +422,15 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
     )
     _do(sales, "o2c.send_quote", {"quote_id": q["id"]})
 
+    _books(s, p.tenant_id, uid, today)
+
     # Let the agents do a morning's work so the inbox has something real in it.
     ops = _ctx(s, p.tenant_id, uid["neha"])
     for e in EMAILS:
         run_agent(ops, e["agent"], Trigger("email", text=e["text"], sender=e["from"], subject=e["subject"]))
     run_agent(ops, "collections", Trigger("schedule"))
     run_agent(ops, "credit_guard", Trigger("schedule"))
+    run_agent(ops, "books_watch", Trigger("schedule"))
     ev.store(admin, ev.run_suites())
     s.flush()
     return Demo(str(p.tenant_id), emails, DEMO_PASSWORD)
