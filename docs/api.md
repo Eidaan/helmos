@@ -40,6 +40,12 @@ GET /api/customers, /api/customers/{id}, /api/items
 GET /api/docs/{quotes|sales_orders|invoices}, /api/docs/{kind}/{id}
 GET /api/payments, /api/deliveries, /api/outbox
 GET /api/reports/ageing, /api/reports/sales, /api/reports/trial-balance, /api/today
+GET /api/reports/profit-and-loss?start=&end=   (with the previous period of equal length)
+GET /api/reports/balance-sheet?as_of=
+GET /api/reports/gst-summary?start=&end=       (defaults to last month)
+GET /api/gl/accounts?as_of=, /api/gl/accounts/{code}/ledger?start=&end=
+GET /api/gl/journals?start=&end=&source=, /api/gl/journals/{id}
+GET /api/gl/close                              (closing date, history, control checks)
 GET /api/audit, /api/audit/verify, /api/config
 ```
 

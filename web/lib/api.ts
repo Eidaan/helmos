@@ -1,5 +1,7 @@
 // Typed client for the Helmos API. One function per endpoint.
 import type {
+  AccountLedger,
+  AccountType,
   AgeingReport,
   AgentDetail,
   AgentRun,
@@ -9,9 +11,12 @@ import type {
   AuditEvent,
   AuditVerify,
   AuthMe,
+  BalanceSheet,
+  CloseStatus,
   CommandOutcome,
   CommandSpec,
   CompanyConfig,
+  CreatedAccount,
   Customer,
   CustomerDetail,
   DecisionResult,
@@ -19,17 +24,26 @@ import type {
   DocDetail,
   DocKind,
   DocRef,
+  GlAccount,
+  GstSettlement,
+  GstSummary,
   InboxItem,
   InboxItemDetail,
   InboxStatus,
   Invoice,
   Item,
+  JournalDetail,
+  JournalSummary,
   Level,
   LoginResponse,
   OutboxMessage,
   Payment,
+  PeriodLockResult,
+  PostedJournal,
+  ProfitAndLoss,
   PromotionCheck,
   Quote,
+  ReversedJournal,
   RunRequest,
   RunResponse,
   SalesOrder,
@@ -179,6 +193,19 @@ export const getToday = () => get<Today>("/today");
 export const getAgeing = () => get<AgeingReport>("/reports/ageing");
 export const getSalesReport = (start?: string, end?: string) => get<SalesReport>("/reports/sales", { start, end });
 export const getTrialBalance = (asOf?: string) => get<TrialBalance>("/reports/trial-balance", { as_of: asOf });
+export const getProfitAndLoss = (start?: string, end?: string) => get<ProfitAndLoss>("/reports/profit-and-loss", { start, end });
+export const getBalanceSheet = (asOf?: string) => get<BalanceSheet>("/reports/balance-sheet", { as_of: asOf });
+/** Defaults to last month when no dates are given. */
+export const getGstSummary = (start?: string, end?: string) => get<GstSummary>("/reports/gst-summary", { start, end });
+
+/* ------------------------------------------------------------------ finance and GL */
+
+export const listGlAccounts = (asOf?: string) => get<GlAccount[]>("/gl/accounts", { as_of: asOf });
+export const getAccountLedger = (code: string, start?: string, end?: string) =>
+  get<AccountLedger>(`/gl/accounts/${encodeURIComponent(code)}/ledger`, { start, end });
+export const listJournals = (opts: { start?: string; end?: string; source?: string; limit?: number } = {}) => get<JournalSummary[]>("/gl/journals", opts);
+export const getJournal = (id: string) => get<JournalDetail>(`/gl/journals/${id}`);
+export const getCloseStatus = () => get<CloseStatus>("/gl/close");
 
 /* ------------------------------------------------------------------ inbox */
 
@@ -245,3 +272,23 @@ export const recordPayment = (payload: { customer_id: string; amount: string; da
 
 export const setAutonomy = (payload: { agent: string; action: string; level: Level; reason: string }) =>
   runCommand<{ id: string; status: Level; from: Level }>("agents.set_autonomy", payload);
+
+export interface JournalLineIn {
+  account: string;
+  debit: string;
+  credit: string;
+  note?: string;
+}
+
+export const postJournal = (payload: { date?: string | null; memo: string; reference?: string; lines: JournalLineIn[] }) =>
+  runCommand<PostedJournal>("gl.post_journal", payload);
+
+export const reverseJournal = (payload: { entry_id: string; date?: string | null; reason: string }) => runCommand<ReversedJournal>("gl.reverse_journal", payload);
+
+export const lockPeriod = (payload: { through: string; reason?: string }) => runCommand<PeriodLockResult>("gl.lock_period", payload);
+
+export const settleGst = (payload: { period_end: string; date?: string | null; bank_account?: string | null; reference?: string }) =>
+  runCommand<GstSettlement>("gl.settle_gst", payload);
+
+export const createAccount = (payload: { code: string; name: string; parent?: string | null; type?: AccountType | null }) =>
+  runCommand<CreatedAccount>("gl.create_account", payload);

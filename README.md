@@ -8,8 +8,14 @@ want to do goes through the same typed commands, permissions, approval rules and
 log as a person, and anything they are not trusted to do on their own lands in the
 **Agent Inbox** for a human to approve, edit or reject.
 
-The first module is **Order-to-Cash** for Indian businesses: customers, quotes, sales
-orders, deliveries, GST invoices (CGST + SGST or IGST), payments and receivables.
+Modules so far, built for Indian businesses:
+
+- **Order-to-Cash**: customers, quotes, sales orders, deliveries, GST invoices (CGST + SGST
+  or IGST), payments and receivables.
+- **Finance and GL**: chart of accounts from the industry pack, automatic postings from
+  invoices and receipts, manual journals with approval rules, reversals, month-end close,
+  GST payment with the statutory set-off of input credit, trial balance, P&L and balance
+  sheet. A `books_watch` agent questions odd journals and suggests closing the month.
 
 > Status: early but working. The API, agents, web app, demo company, tests and eval gate all
 > run locally. Not yet used in production.

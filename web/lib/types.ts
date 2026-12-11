@@ -639,3 +639,200 @@ export interface CompanyConfig {
   agents: Record<string, unknown>;
   [key: string]: unknown;
 }
+
+/* ------------------------------------------------------------------ finance and GL */
+
+export type AccountType = "asset" | "liability" | "equity" | "income" | "expense";
+export const ACCOUNT_TYPES: AccountType[] = ["asset", "liability", "equity", "income", "expense"];
+
+/** Where a journal entry came from. Other values may appear; treat them as system postings. */
+export type JournalSource = "invoice" | "payment" | "manual" | "gst_settlement";
+
+export interface GlAccount {
+  code: string;
+  name: string;
+  type: AccountType;
+  parent: string | null;
+  is_active: boolean;
+  /** Natural sign: assets and expenses positive when in debit, the rest positive when in credit. */
+  balance: Money;
+  system_role: string | null;
+  /** Kept by a subledger (receivables). Documents post to it, people do not. */
+  control: boolean;
+}
+
+export interface LedgerLine {
+  entry_id: UUID;
+  number: string;
+  date: ISODate;
+  memo: string;
+  source_type: string | null;
+  source_id: string | null;
+  debit: Money;
+  credit: Money;
+  balance: Money;
+}
+
+export interface AccountLedger {
+  account: { code: string; name: string; type: AccountType; is_active: boolean };
+  start: ISODate;
+  end: ISODate;
+  opening: Money;
+  debits: Money;
+  credits: Money;
+  closing: Money;
+  lines: LedgerLine[];
+  truncated: boolean;
+}
+
+export interface JournalSummary {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  memo: string;
+  source_type: string | null;
+  source_id: string | null;
+  total: Money;
+  created_by: string;
+  is_reversal: boolean;
+  /** Number of the entry that reverses this one. */
+  reversed_by: string | null;
+}
+
+export interface JournalLineDetail {
+  line_no: number;
+  account: string;
+  name: string;
+  debit: Money;
+  credit: Money;
+  party_type: string | null;
+  party_id: UUID | null;
+}
+
+export interface JournalDetail extends JournalSummary {
+  /** Number of the entry this one reverses. */
+  reverses: string | null;
+  lines: JournalLineDetail[];
+  activity: AuditEvent[];
+}
+
+export interface PeriodLockEntry {
+  locked_through: ISODate;
+  reason: string;
+  set_by: string;
+  at: ISODateTime;
+}
+
+export interface ReceivablesCheck {
+  account: string;
+  ledger: Money;
+  subledger: Money;
+  difference: Money;
+}
+
+export interface OutputGstCheck {
+  accounts: string[];
+  ledger: Money;
+  expected: Money;
+  difference: Money;
+}
+
+export interface CloseStatus {
+  locked_through: ISODate | null;
+  history: PeriodLockEntry[];
+  checks: { receivables: ReceivablesCheck; output_gst: OutputGstCheck };
+}
+
+export interface StatementRow {
+  code: string | null;
+  name: string;
+  parent: string | null;
+  amount: Money;
+}
+
+export interface ProfitAndLoss {
+  start: ISODate;
+  end: ISODate;
+  income: StatementRow[];
+  expenses: StatementRow[];
+  total_income: Money;
+  total_expenses: Money;
+  net_profit: Money;
+  previous: { start: ISODate; end: ISODate; total_income: Money; total_expenses: Money; net_profit: Money };
+}
+
+export interface BalanceSheet {
+  as_of: ISODate;
+  assets: StatementRow[];
+  liabilities: StatementRow[];
+  equity: StatementRow[];
+  total_assets: Money;
+  total_liabilities: Money;
+  total_equity: Money;
+  balanced: boolean;
+}
+
+export type GstHead = "igst" | "cgst" | "sgst";
+export const GST_HEADS: GstHead[] = ["igst", "cgst", "sgst"];
+
+export interface GstSupply {
+  rate: Decimal;
+  supply: "intra_state" | "inter_state";
+  invoices: number;
+  taxable: Money;
+  cgst: Money;
+  sgst: Money;
+  igst: Money;
+}
+
+export interface GstPosition {
+  liability: Partial<Record<GstHead, Money>>;
+  credit: Partial<Record<GstHead, Money>>;
+  used: { credit: GstHead; against: GstHead; amount: Money }[];
+  cash: Partial<Record<GstHead, Money>>;
+  carry_forward: Partial<Record<GstHead, Money>>;
+}
+
+export interface GstSummary {
+  start: ISODate;
+  end: ISODate;
+  supplies: GstSupply[];
+  output_tax: Partial<Record<GstHead, Money>>;
+  input_credit: Partial<Record<GstHead, Money>>;
+  position_at_end: GstPosition;
+  to_pay_from_bank: Money;
+  paid: { number: string; date: ISODate } | null;
+}
+
+export interface PostedJournal {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  total: Money;
+}
+
+export interface ReversedJournal {
+  id: UUID;
+  number: string;
+  reverses: string;
+}
+
+export interface PeriodLockResult {
+  locked_through: ISODate;
+  previous: ISODate | null;
+}
+
+export interface GstSettlement {
+  id: UUID;
+  number: string;
+  paid_from_bank: Money;
+  credit_used: Partial<Record<GstHead, Money>>;
+  set_off: GstPosition;
+}
+
+export interface CreatedAccount {
+  id: UUID;
+  code: string;
+  name: string;
+  type: AccountType;
+}

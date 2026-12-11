@@ -12,6 +12,7 @@ each proposal.
 | `quote_drafter` | quote requests | `o2c.create_quote`, then `o2c.send_quote`, reusing a customer's last agreed discount |
 | `collections` | overdue invoices (scheduled) | `o2c.send_reminder`, one per customer, tone by days overdue, with a cooldown |
 | `credit_guard` | exposure and overdue days (scheduled) | `o2c.set_credit_hold`, plus watch flags near the limit |
+| `books_watch` | the ledger (scheduled) | `gl.lock_period` for last month once it is clean (always waits for a person), plus flags on odd manual journals, suspense and control-account mismatches |
 | `ask` | a question in plain words | nothing; answers about customers, ageing and sales (read-only) |
 
 ## A run

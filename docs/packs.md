@@ -27,3 +27,24 @@ cannot be changed there: it goes through `agents.set_autonomy` and the promotion
 
 Copy `packs/trading`, change what differs, and create a company with
 `helmos create-company --pack <name>`. Keep sample data synthetic.
+
+## Finance and GL in a pack
+
+`coa.yaml` maps the accounts that postings use. Order-to-Cash needs `receivable`, `bank`,
+`cash`, `sales`, `cgst_out`, `sgst_out`, `igst_out` and `round_off`. Finance and GL adds
+`cgst_in`, `sgst_in`, `igst_in` (input tax credit), `suspense`, `capital` and
+`retained_earnings`. Mapped accounts cannot be switched off, and the receivable account
+takes no manual journals because the customer ledger keeps it.
+
+The default approval rules for the books:
+
+| Rule | When | Who approves |
+| --- | --- | --- |
+| `large_manual_journal` | a manual journal above Rs 1,00,000 | finance head |
+| `manual_journal_touches_gst` | a manual journal hits a GST account | finance head |
+| `reverse_journal` | always | finance head |
+| `settle_gst` | always | finance head |
+| `reopen_period` | moving the closing date back | administrator |
+
+Rule variables for `gl.post_journal`: `total`, `touches_gst`, `touches_cash`,
+`touches_suspense`, `is_backdated`, `days_back`. For `gl.lock_period`: `reopens`.

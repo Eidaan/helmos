@@ -3,6 +3,7 @@
 import clsx from "clsx";
 import {
   ArrowRight,
+  BookOpen,
   Bot,
   CornerDownLeft,
   FileText,
@@ -42,6 +43,12 @@ const PAGES: Entry[] = [
   { id: "p-payments", group: "Pages", label: "Payments", href: "/sales?tab=payments", icon: <ReceiptIndianRupee className="size-4" />, keywords: "receipts" },
   { id: "p-customers", group: "Pages", label: "Customers", href: "/sales?tab=customers", icon: <Users className="size-4" /> },
   { id: "p-new-so", group: "Pages", label: "New sales order", href: "/sales?tab=sales_orders&new=1", icon: <FileText className="size-4" />, keywords: "create order" },
+  { id: "p-journals", group: "Pages", label: "Journals", href: "/books?tab=journals", icon: <BookOpen className="size-4" />, keywords: "books gl ledger entries" },
+  { id: "p-new-journal", group: "Pages", label: "New journal", href: "/books?tab=journals&new=1", icon: <BookOpen className="size-4" />, keywords: "post entry jv" },
+  { id: "p-accounts", group: "Pages", label: "Chart of accounts", href: "/books?tab=accounts", icon: <BookOpen className="size-4" />, keywords: "books gl ledger coa" },
+  { id: "p-statements", group: "Pages", label: "Profit and loss, balance sheet", href: "/books?tab=statements", icon: <BookOpen className="size-4" />, keywords: "statements pnl p&l trial balance" },
+  { id: "p-gst", group: "Pages", label: "GST summary", href: "/books?tab=gst", icon: <BookOpen className="size-4" />, keywords: "tax return gstr pay" },
+  { id: "p-close", group: "Pages", label: "Close the books", href: "/books?tab=close", icon: <BookOpen className="size-4" />, keywords: "period lock month end" },
   { id: "p-agents", group: "Pages", label: "Agents", href: "/agents", icon: <Bot className="size-4" />, keywords: "trust autonomy" },
   { id: "p-audit", group: "Pages", label: "Audit trail", href: "/audit", icon: <ShieldCheck className="size-4" />, keywords: "log verify" },
 ];

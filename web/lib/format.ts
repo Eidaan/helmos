@@ -134,3 +134,42 @@ export function stateName(code: string | null | undefined): string {
   if (!code) return "—";
   return GST_STATES[code] ? `${GST_STATES[code]} (${code})` : code;
 }
+
+/* ------------------------------------------------------------------ calendar days as ISO strings */
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** A local calendar day as 2026-12-11. */
+export function isoDay(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function day(v: string): Date {
+  return new Date(`${v}T00:00:00`);
+}
+
+export function addDays(v: string, n: number): string {
+  const d = day(v);
+  d.setDate(d.getDate() + n);
+  return isoDay(d);
+}
+
+export function monthStart(v: string = isoDay()): string {
+  return `${v.slice(0, 7)}-01`;
+}
+
+export function monthEnd(v: string = isoDay()): string {
+  const d = day(monthStart(v));
+  return isoDay(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+}
+
+/** Last day of the month before the one holding v. */
+export function previousMonthEnd(v: string = isoDay()): string {
+  return addDays(monthStart(v), -1);
+}
+
+/** "Nov 2026" for a month input value or any day in it. */
+export function monthLabel(v: string): string {
+  const d = day(`${v.slice(0, 7)}-01`);
+  return Number.isNaN(d.getTime()) ? v : new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric" }).format(d);
+}

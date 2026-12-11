@@ -17,6 +17,7 @@ export function docHref(docType: string | null, docId: string | null): string | 
   if (!docType || !docId) return null;
   if (docType === "agent_run") return `/agents/runs/${docId}`;
   if (docType === "inbox_item") return `/?item=${docId}`;
+  if (docType === "journal") return `/books/journals/${docId}`;
   const k = DOC_HREF[docType];
   return k ? `/sales/${k}/${docId}` : null;
 }
