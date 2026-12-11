@@ -117,5 +117,7 @@ def test_inventory_reads(api, stock):
     assert api.get("/api/inventory/valuation", headers=h).json()["difference"] == "0.00"
     assert api.get("/api/inventory/batches", headers=h).status_code == 200
     assert api.get("/api/inventory/warehouses", headers=h).json()[0]["is_default"] is True
-    assert api.get("/api/gl/close", headers=api.login("accountant")).json()["checks"]["inventory"]["difference"] == "0.00"
+    assert (
+        api.get("/api/gl/close", headers=api.login("accountant")).json()["checks"]["inventory"]["difference"] == "0.00"
+    )
     assert api.get("/api/inventory/stock").status_code == 401
