@@ -836,3 +836,187 @@ export interface CreatedAccount {
   name: string;
   type: AccountType;
 }
+
+/* ------------------------------------------------------------------ inventory */
+
+export type StockStatus = "ok" | "low" | "out";
+export type Valuation = "moving_average" | "fifo";
+
+export interface Warehouse {
+  id: UUID;
+  code: string;
+  name: string;
+  address: string;
+  is_active: boolean;
+  is_default: boolean;
+  /** Items with stock in this warehouse. */
+  items: number;
+  value: Money;
+}
+
+export interface WarehouseQty {
+  code: string;
+  qty: Decimal;
+  value: Money;
+}
+
+export interface StockRow {
+  item_id: UUID;
+  sku: string;
+  name: string;
+  uom: string;
+  qty: Decimal;
+  value: Money;
+  avg_cost: Money | null;
+  sale_rate: Money;
+  reorder_level: Decimal | null;
+  reorder_qty: Decimal | null;
+  has_batch: boolean;
+  status: StockStatus;
+  daily_usage: Decimal;
+  days_of_cover: number | null;
+  warehouses: WarehouseQty[];
+}
+
+export interface StockSummary {
+  as_of: ISODate;
+  warehouse: string | null;
+  valuation: Valuation;
+  total_value: Money;
+  counts: Record<StockStatus, number>;
+  items: StockRow[];
+}
+
+export interface ValuationCheck {
+  account: string | null;
+  ledger: Money;
+  stock: Money;
+  difference: Money;
+}
+
+export interface StockSource {
+  type: "stock_entry" | "delivery" | "invoice" | string;
+  kind?: string;
+  number?: string;
+  id: string;
+}
+
+export interface StockLedgerLine {
+  id: UUID;
+  date: ISODate;
+  warehouse: string;
+  batch: string | null;
+  /** Signed: positive in, negative out. */
+  qty: Decimal;
+  rate: Money;
+  value: Money;
+  balance_qty: Decimal;
+  balance_value: Money;
+  source: StockSource;
+  reversal: boolean;
+}
+
+export interface StockBinRow {
+  warehouse: string;
+  qty: Decimal;
+  value: Money;
+  avg_cost: Money | null;
+}
+
+export type BatchState = "ok" | "expiring" | "expired";
+
+export interface BatchRow {
+  batch_id: UUID;
+  batch: string;
+  item_id: UUID;
+  sku: string;
+  name: string;
+  uom: string;
+  warehouse: string | null;
+  qty: Decimal;
+  mfg_date: ISODate | null;
+  expiry_date: ISODate | null;
+  days_left: number | null;
+  state: BatchState;
+}
+
+export interface BatchList {
+  as_of: ISODate;
+  batches: BatchRow[];
+}
+
+export interface StockItem {
+  id: UUID;
+  sku: string;
+  name: string;
+  uom: string;
+  is_stock_item: boolean;
+  has_batch: boolean;
+  shelf_life_days: number | null;
+  reorder_level: Decimal | null;
+  reorder_qty: Decimal | null;
+  lead_time_days: number | null;
+  sale_rate: Money;
+}
+
+export interface ItemLedger {
+  item: StockItem;
+  warehouse: string | null;
+  opening: { qty: Decimal; value: Money };
+  lines: StockLedgerLine[];
+  closing: { qty: Decimal; value: Money };
+  bins: StockBinRow[];
+  batches: BatchRow[];
+}
+
+export type StockEntryKind = "receipt" | "transfer" | "adjustment";
+export type StockEntryStatus = "draft" | "submitted" | "cancelled";
+
+export interface StockEntrySummary {
+  id: UUID;
+  number: string;
+  kind: StockEntryKind;
+  purpose: "purchase" | "opening" | null;
+  date: ISODate;
+  status: StockEntryStatus;
+  from_warehouse: string | null;
+  to_warehouse: string | null;
+  supplier: string;
+  reference: string;
+  reason: string;
+  /** Number of lines. */
+  lines: number;
+  value: Money;
+  created_by: string;
+}
+
+export interface StockEntryLine {
+  line_no: number;
+  item_id: UUID;
+  sku: string;
+  name: string;
+  uom: string;
+  qty: Decimal | null;
+  counted_qty: Decimal | null;
+  rate: Money | null;
+  batch_no: string | null;
+  mfg_date: ISODate | null;
+  expiry_date: ISODate | null;
+  /** Filled when the entry is submitted. */
+  value: Money;
+}
+
+export interface StockEntryDetail extends Omit<StockEntrySummary, "lines"> {
+  created_at: ISODateTime;
+  lines: StockEntryLine[];
+  journals: { id: UUID; number: string; date: ISODate; reverses: UUID | null }[];
+  activity: AuditEvent[];
+}
+
+export interface StockEntryRef {
+  id: UUID;
+  number: string;
+  kind?: StockEntryKind;
+  status: StockEntryStatus;
+  value?: Money;
+}

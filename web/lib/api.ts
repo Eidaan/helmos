@@ -12,6 +12,7 @@ import type {
   AuditVerify,
   AuthMe,
   BalanceSheet,
+  BatchList,
   CloseStatus,
   CommandOutcome,
   CommandSpec,
@@ -32,6 +33,7 @@ import type {
   InboxStatus,
   Invoice,
   Item,
+  ItemLedger,
   JournalDetail,
   JournalSummary,
   Level,
@@ -48,9 +50,18 @@ import type {
   RunResponse,
   SalesOrder,
   SalesReport,
+  StockEntryDetail,
+  StockEntryKind,
+  StockEntryRef,
+  StockEntryStatus,
+  StockEntrySummary,
+  StockStatus,
+  StockSummary,
   Today,
   TrialBalance,
   ValidationIssue,
+  ValuationCheck,
+  Warehouse,
 } from "./types";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
@@ -207,6 +218,18 @@ export const listJournals = (opts: { start?: string; end?: string; source?: stri
 export const getJournal = (id: string) => get<JournalDetail>(`/gl/journals/${id}`);
 export const getCloseStatus = () => get<CloseStatus>("/gl/close");
 
+/* ------------------------------------------------------------------ inventory */
+
+export const listWarehouses = () => get<Warehouse[]>("/inventory/warehouses");
+export const getStock = (opts: { as_of?: string; warehouse?: string; q?: string; status?: StockStatus } = {}) => get<StockSummary>("/inventory/stock", opts);
+export const getItemLedger = (ref: string, opts: { warehouse?: string; start?: string; end?: string } = {}) =>
+  get<ItemLedger>(`/inventory/items/${encodeURIComponent(ref)}/ledger`, opts);
+export const listBatches = (withinDays?: number) => get<BatchList>("/inventory/batches", { within_days: withinDays });
+export const listStockEntries = (opts: { kind?: StockEntryKind; status?: StockEntryStatus; limit?: number } = {}) =>
+  get<StockEntrySummary[]>("/inventory/entries", opts);
+export const getStockEntry = (id: string) => get<StockEntryDetail>(`/inventory/entries/${id}`);
+export const getValuationCheck = () => get<ValuationCheck>("/inventory/valuation");
+
 /* ------------------------------------------------------------------ inbox */
 
 export const listInbox = (opts: { status?: InboxStatus; mine?: boolean; limit?: number } = {}) =>
@@ -292,3 +315,30 @@ export const settleGst = (payload: { period_end: string; date?: string | null; b
 
 export const createAccount = (payload: { code: string; name: string; parent?: string | null; type?: AccountType | null }) =>
   runCommand<CreatedAccount>("gl.create_account", payload);
+
+export interface StockEntryLineIn {
+  sku: string;
+  qty?: string;
+  counted_qty?: string;
+  rate?: string;
+  batch_no?: string;
+  mfg_date?: string;
+  expiry_date?: string;
+}
+
+export const createStockEntry = (payload: {
+  kind: StockEntryKind;
+  date?: string;
+  purpose?: "purchase" | "opening";
+  warehouse?: string;
+  from_warehouse?: string;
+  to_warehouse?: string;
+  supplier?: string;
+  reference?: string;
+  reason?: string;
+  lines: StockEntryLineIn[];
+}) => runCommand<StockEntryRef>("inv.create_stock_entry", payload);
+
+export const submitStockEntry = (entryId: string) => runCommand<StockEntryRef>("inv.submit_stock_entry", { entry_id: entryId });
+
+export const cancelStockEntry = (payload: { entry_id: string; reason: string }) => runCommand<StockEntryRef>("inv.cancel_stock_entry", payload);

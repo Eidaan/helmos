@@ -13,6 +13,8 @@ each proposal.
 | `collections` | overdue invoices (scheduled) | `o2c.send_reminder`, one per customer, tone by days overdue, with a cooldown |
 | `credit_guard` | exposure and overdue days (scheduled) | `o2c.set_credit_hold`, plus watch flags near the limit |
 | `books_watch` | the ledger (scheduled) | `gl.lock_period` for last month once it is clean (always waits for a person), plus flags on odd manual journals, suspense and control-account mismatches |
+| `reorder_planner` | stock against reorder levels and recent sales (scheduled) | a draft `inv.create_stock_entry` transfer when another warehouse can spare the stock, otherwise a flag with the quantity to order, days of cover and lead time |
+| `expiry_watcher` | batch expiry dates against recent sales (scheduled) | a flag when a batch will not sell before its date, and a draft write-off for stock already past it |
 | `ask` | a question in plain words | nothing; answers about customers, ageing and sales (read-only) |
 
 ## A run

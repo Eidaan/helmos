@@ -1,10 +1,10 @@
 "use client";
 
 import clsx from "clsx";
-import { BookOpen, Bot, ChevronsUpDown, Inbox, LayoutDashboard, LogOut, Menu, Monitor, Moon, ReceiptIndianRupee, Search, ShieldCheck, Sun, X } from "lucide-react";
+import { BookOpen, Bot, Boxes, ChevronsUpDown, Inbox, LayoutDashboard, LogOut, Menu, Monitor, Moon, ReceiptIndianRupee, Search, ShieldCheck, Sun, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ElementType, type ReactNode } from "react";
 import { getToday } from "@/lib/api";
 import { keyState } from "@/lib/hooks";
 import { initials } from "@/lib/format";
@@ -22,11 +22,21 @@ interface ShellCtx {
 const Ctx = createContext<ShellCtx>({ openPalette: () => {} });
 export const useShell = () => useContext(Ctx);
 
-const NAV = [
+interface NavItem {
+  href: string;
+  label: string;
+  icon: ElementType;
+  key: string;
+  /** Shown only when the user holds at least one of these permissions. */
+  anyOf?: string[];
+}
+
+const NAV: NavItem[] = [
   { href: "/", label: "Inbox", icon: Inbox, key: "i" },
   { href: "/today", label: "Today", icon: LayoutDashboard, key: "t" },
   { href: "/sales", label: "Sales", icon: ReceiptIndianRupee, key: "s" },
   { href: "/books", label: "Books", icon: BookOpen, key: "b" },
+  { href: "/stock", label: "Stock", icon: Boxes, key: "k", anyOf: ["read:inventory.stock", "read:inventory.ledger", "read:inventory.entries"] },
   { href: "/agents", label: "Agents", icon: Bot, key: "a" },
   { href: "/audit", label: "Audit", icon: ShieldCheck, key: "u" },
 ];
@@ -38,7 +48,8 @@ function isActive(pathname: string, href: string) {
 export function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { me } = useSession();
+  const { me, can } = useSession();
+  const nav = useMemo(() => NAV.filter((n) => !n.anyOf || n.anyOf.some((p) => can(p))), [can]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [inboxCount, setInboxCount] = useState<number | null>(null);
@@ -78,7 +89,7 @@ export function Shell({ children }: { children: ReactNode }) {
         return;
       }
       if (Date.now() - keyState.gAt < 900) {
-        const item = NAV.find((n) => n.key === e.key.toLowerCase());
+        const item = nav.find((n) => n.key === e.key.toLowerCase());
         if (item) {
           e.preventDefault();
           keyState.gAt = 0;
@@ -88,7 +99,7 @@ export function Shell({ children }: { children: ReactNode }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [router]);
+  }, [router, nav]);
 
   const openPalette = useCallback(() => setPaletteOpen(true), []);
 
@@ -122,7 +133,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </button>
           </div>
           <nav className="flex-1 space-y-0.5 px-3 pt-2 pb-4">
-            {NAV.map((n) => {
+            {nav.map((n) => {
               const active = isActive(pathname, n.href);
               return (
                 <Link

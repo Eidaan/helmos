@@ -16,6 +16,12 @@ Modules so far, built for Indian businesses:
   invoices and receipts, manual journals with approval rules, reversals, month-end close,
   GST payment with the statutory set-off of input credit, trial balance, P&L and balance
   sheet. A `books_watch` agent questions odd journals and suggests closing the month.
+- **Inventory**: warehouses, stock receipts, transfers and count adjustments on an
+  append-only stock ledger, batches with expiry dates (earliest expiry ships first), moving
+  average or FIFO valuation, and cost of goods sold posted on delivery. The inventory
+  account and the stock ledger always agree. A `reorder_planner` drafts transfers between
+  warehouses or flags what to order; an `expiry_watcher` warns about batches that will not
+  sell in time and drafts write-offs for expired stock.
 
 > Status: early but working. The API, agents, web app, demo company, tests and eval gate all
 > run locally. Not yet used in production.
@@ -106,7 +112,7 @@ All use the password `helmos-demo-2026`.
 | neha@saffronlane.example | sales_manager | Review order emails and reminders |
 | arjun@saffronlane.example | sales_exec | Create orders; see what needs approval |
 | farah@saffronlane.example | accountant | Invoices and payments |
-| asha@saffronlane.example | admin | Settings and agent autonomy |
+| asha@saffronlane.example | admin | Settings, agent autonomy, and the Stock screens: the kettle transfer and the coffee write-off the agents drafted |
 | dev@saffronlane.example | viewer | Read-only |
 
 ## CLI

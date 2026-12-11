@@ -102,3 +102,20 @@ def test_reports_today_agents_and_audit(api):
         "/api/agents/ask/run", headers=api.login("viewer"), json={"type": "question", "text": "sales this month"}
     )
     assert ask.json()["answer"]["intent"] == "sales"
+
+
+def test_inventory_reads(api, stock):
+    h = api.login("sales_exec")
+    st = api.get("/api/inventory/stock", headers=h).json()
+    tea = next(i for i in st["items"] if i["sku"] == "TEA-500")
+    assert tea["qty"] == "1000.000" and tea["warehouses"][0]["code"] == "MAIN"
+    led = api.get("/api/inventory/items/TEA-500/ledger", headers=h).json()
+    assert led["closing"]["qty"] == "1000.000" and led["lines"][0]["source"]["kind"] == "receipt"
+    entries = api.get("/api/inventory/entries", headers=h).json()
+    one = api.get(f"/api/inventory/entries/{entries[0]['id']}", headers=h).json()
+    assert one["lines"] and one["journals"]
+    assert api.get("/api/inventory/valuation", headers=h).json()["difference"] == "0.00"
+    assert api.get("/api/inventory/batches", headers=h).status_code == 200
+    assert api.get("/api/inventory/warehouses", headers=h).json()[0]["is_default"] is True
+    assert api.get("/api/gl/close", headers=api.login("accountant")).json()["checks"]["inventory"]["difference"] == "0.00"
+    assert api.get("/api/inventory/stock").status_code == 401

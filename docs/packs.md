@@ -48,3 +48,23 @@ The default approval rules for the books:
 
 Rule variables for `gl.post_journal`: `total`, `touches_gst`, `touches_cash`,
 `touches_suspense`, `is_backdated`, `days_back`. For `gl.lock_period`: `reopens`.
+
+## Inventory in a pack
+
+`inventory.yaml` turns stock on and sets the valuation (`moving_average` or `fifo`), the
+warehouses and the default one. Packs that keep stock map `inventory`, `cogs`,
+`stock_adjustment`, `grni` (goods received, bill to come) and `opening_balance` in
+`coa.yaml`. The inventory account takes no manual journals because the stock ledger keeps
+it. Items with an HSN starting with 99 (services) are not stocked. The `services` pack
+keeps inventory off.
+
+| Rule | When | Who approves |
+| --- | --- | --- |
+| `opening_stock` | a receipt with purpose `opening` | finance head |
+| `large_goods_receipt` | a receipt above Rs 5,00,000 | finance head |
+| `stock_write_off` | an adjustment that writes off more than Rs 10,000 | finance head |
+| `cancel_stock_entry` | cancelling a submitted entry | finance head |
+
+Rule variables for `inv.submit_stock_entry`: `kind`, `purpose`, `value`, `write_off_value`,
+`gain_value`, `lines`. The `storekeeper` role receives, moves and counts stock and ships
+deliveries.

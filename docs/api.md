@@ -46,6 +46,12 @@ GET /api/reports/gst-summary?start=&end=       (defaults to last month)
 GET /api/gl/accounts?as_of=, /api/gl/accounts/{code}/ledger?start=&end=
 GET /api/gl/journals?start=&end=&source=, /api/gl/journals/{id}
 GET /api/gl/close                              (closing date, history, control checks)
+GET /api/inventory/warehouses
+GET /api/inventory/stock?as_of=&warehouse=&q=&status=   (on hand, value, days of cover)
+GET /api/inventory/items/{sku_or_id}/ledger?warehouse=&start=&end=
+GET /api/inventory/batches?within_days=
+GET /api/inventory/entries?kind=&status=, /api/inventory/entries/{id}
+GET /api/inventory/valuation                    (account 1400 against the stock ledger)
 GET /api/audit, /api/audit/verify, /api/config
 ```
 
