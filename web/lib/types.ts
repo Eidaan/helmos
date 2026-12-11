@@ -1724,3 +1724,271 @@ export interface BomRef {
   unit_cost?: Money | null;
   missing_costs?: string[];
 }
+
+/* ------------------------------------------------------------------ HR and payroll */
+// Pay figures only arrive for people who can see pay (read:pay.salaries). Fields marked
+// optional below are simply missing for everyone else: never fill them with a placeholder.
+
+export type EmployeeStatus = "active" | "exited" | string;
+export type LeaveStatus = "requested" | "approved" | "rejected" | "cancelled";
+export type PayrollRunStatus = "draft" | "submitted" | "paid" | "cancelled";
+export type StatutoryKind = "pf" | "esi" | "pt" | "tds";
+export type StatutoryStatus = "open" | "overdue" | "paid";
+
+export interface PersonRef {
+  code: string;
+  name: string;
+}
+
+export interface EmployeeSummary {
+  id: UUID;
+  code: string;
+  name: string;
+  email: string | null;
+  department: string;
+  designation: string;
+  manager: PersonRef | null;
+  join_date: ISODate;
+  exit_date: ISODate | null;
+  status: EmployeeStatus;
+  state_code: string | null;
+  /** Only for pay viewers; null when no salary is set. */
+  monthly_gross?: Money | null;
+}
+
+export interface LeaveBalance {
+  label: string;
+  paid: boolean;
+  entitled: Decimal;
+  taken: Decimal;
+  pending: Decimal;
+  left: Decimal;
+}
+
+export interface LeaveEntry {
+  id: UUID;
+  employee: PersonRef;
+  kind: string;
+  label: string;
+  paid: boolean;
+  from_date: ISODate;
+  to_date: ISODate;
+  half_day: boolean;
+  days: Decimal;
+  status: LeaveStatus;
+  reason: string;
+  decided_by: string | null;
+  decision_note: string | null;
+  requested_at: ISODateTime;
+}
+
+export interface SalaryRow {
+  effective_from: ISODate;
+  basic: Money;
+  hra: Money;
+  special: Money;
+  other: Money;
+  gross: Money;
+  reason: string;
+}
+
+/** One person's figures for one month. */
+export interface PayslipFigures {
+  days_in_month: number;
+  payable_days: Decimal;
+  lop_days: Decimal;
+  basic: Money;
+  hra: Money;
+  special: Money;
+  other: Money;
+  gross: Money;
+  pf_wage: Money;
+  pf_employee: Money;
+  esi_employee: Money;
+  pt: Money;
+  tds: Money;
+  deductions: Money;
+  net: Money;
+  pf_employer_eps: Money;
+  pf_employer_epf: Money;
+  pf_admin: Money;
+  esi_employer: Money;
+  employer: Money;
+  notes: string;
+}
+
+export interface Payslip extends PayslipFigures {
+  run: string;
+  month: string;
+  status: PayrollRunStatus;
+}
+
+export interface EmployeeDetail extends EmployeeSummary {
+  gender: "female" | "male" | "other" | null;
+  pf_member: boolean;
+  esi_member: boolean;
+  /** Masked like ••••••234F for people who can't see pay. */
+  uan: string | null;
+  pan: string | null;
+  esic_no: string | null;
+  exit_reason: string | null;
+  notes: string;
+  leave_balances: Record<string, LeaveBalance>;
+  leave: LeaveEntry[];
+  activity?: AuditEvent[];
+  salary_history?: SalaryRow[];
+  payslips?: Payslip[];
+}
+
+export interface PayrollRunSummary {
+  id: UUID;
+  number: string;
+  period: ISODate;
+  month: string;
+  status: PayrollRunStatus;
+  people: number;
+  gross: Money;
+  deductions: Money;
+  net: Money;
+  employer_cost: Money;
+  total_cost: Money;
+  paid_on: ISODate | null;
+  created_by: string;
+}
+
+export interface PayrollLine extends PayslipFigures {
+  line_no: number;
+  employee: PersonRef & { department: string };
+  previous_gross: Money | null;
+}
+
+export type PayrollTotals = Record<
+  "basic" | "hra" | "special" | "other" | "gross" | "pf_employee" | "esi_employee" | "pt" | "tds" | "net" | "pf_employer_eps" | "pf_employer_epf" | "pf_admin" | "esi_employer",
+  Money
+>;
+
+export interface PayrollRunDetail extends PayrollRunSummary {
+  notes: string;
+  pay_by: ISODate;
+  previous: { number: string; gross: Money } | null;
+  /** Percent change in gross against the last posted run; "0" when there is none. */
+  change_pct: Decimal;
+  journal_entry_id: UUID | null;
+  paid_journal_id: UUID | null;
+  lines: PayrollLine[];
+  totals: PayrollTotals;
+  activity?: AuditEvent[];
+}
+
+export interface StatutoryPaymentRow {
+  amount: Money;
+  paid_on: ISODate;
+  reference: string;
+}
+
+export interface StatutoryDue {
+  kind: StatutoryKind;
+  label: string;
+  period: ISODate;
+  month: string;
+  due: Money;
+  paid: Money;
+  left: Money;
+  due_date: ISODate;
+  days_to_due: number;
+  status: StatutoryStatus;
+  payments: StatutoryPaymentRow[];
+}
+
+export interface StatutoryReport {
+  as_of: ISODate;
+  open: Money;
+  overdue: Money;
+  rows: StatutoryDue[];
+}
+
+export interface PayrollCheckRow {
+  key: string;
+  account: string;
+  ledger: Money;
+  owed: Money;
+  difference: Money;
+}
+
+export interface PayrollCheck {
+  enabled: boolean;
+  ok: boolean;
+  rows: PayrollCheckRow[];
+}
+
+export interface HrOverview {
+  as_of: ISODate;
+  enabled: boolean;
+  headcount: number;
+  departments: Record<string, number>;
+  joining_this_month: number;
+  leaving_this_month: number;
+  on_leave_today: number;
+  leave_pending: number;
+  no_salary: PersonRef[];
+  /** The rest only for pay viewers. */
+  latest_run?: PayrollRunSummary | null;
+  due_run?: { month: string; status: "not started" | PayrollRunStatus; number: string | null };
+  statutory?: StatutoryReport;
+  check?: PayrollCheck;
+}
+
+/** What the employee commands return. */
+export interface EmployeeRef {
+  id: UUID;
+  code: string;
+  name: string;
+  status: EmployeeStatus;
+  effective_from?: ISODate;
+  change_pct?: Decimal;
+  monthly_gross?: Money;
+  exit_date?: ISODate;
+}
+
+export interface LeaveRef {
+  id: UUID;
+  status: LeaveStatus;
+  days: Decimal;
+  employee?: string;
+  kind?: string;
+}
+
+/** What the payroll run commands return. */
+export interface PayrollRunRef {
+  id: UUID;
+  number: string;
+  status: PayrollRunStatus;
+  period?: ISODate;
+  month?: string;
+  people?: number;
+  gross?: Money;
+  deductions?: Money;
+  net?: Money;
+  employer_cost?: Money;
+  skipped?: (PersonRef & { reason: string })[];
+  change_pct?: Decimal;
+  previous?: string | null;
+  journal_entry?: string;
+  pay_by?: ISODate;
+  paid_on?: ISODate;
+}
+
+export interface StatutoryPaymentRef {
+  kind: StatutoryKind;
+  month: string;
+  paid: Money;
+  left: Money;
+  journal_entry: string;
+}
+
+export interface SalaryIn {
+  basic: string;
+  hra: string;
+  special: string;
+  other: string;
+}

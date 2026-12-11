@@ -36,6 +36,16 @@ Modules so far, built for Indian businesses:
   always equals the open work orders. A `production_planner` drafts work orders for sales
   orders that stock cannot cover and flags short components, late orders and finished ones
   still to close. Off for traders until switched on; a `manufacturing` pack has it on.
+- **People and payroll**: employees with departments and managers, salary structures with
+  effective dates, leave with balances by policy, and a monthly payroll run that prorates
+  for joining, exits and unpaid leave and works out PF (with the EPS split), ESI,
+  professional tax by state and TDS on salary under the new regime, projected over the
+  year. Submitting posts salaries and the statutory payables; paying clears them, and a
+  due-date view tracks PF, ESI, PT and TDS until they are paid. Pay is private: only people
+  with a `read:pay.*` permission see salaries, payslips and payroll, even in the audit log
+  and the Inbox. A `payroll_prep` agent prepares the month's run and flags missing
+  salaries, leave waiting for a decision, big changes against last month and dues coming
+  up. Built from public Indian rules.
 - **Configuration**: describe the company in a few sentences and Helmos proposes its setup
   (pack, GSTIN and state, e-invoicing by turnover, fiscal year, warehouses, valuation,
   expiry tracking, which agents run, the approval matrix), each choice with the words it
@@ -129,12 +139,12 @@ All use the password `helmos-demo-2026`.
 
 | User | Role | Try |
 | --- | --- | --- |
-| vikram@saffronlane.example | finance_head | Approve the large orders and the credit hold |
+| vikram@saffronlane.example | finance_head | Approve the large orders and the credit hold; People and payroll, with last month's run paid and PF due |
 | neha@saffronlane.example | sales_manager | Review order emails and reminders |
 | arjun@saffronlane.example | sales_exec | Create orders; see what needs approval |
 | farah@saffronlane.example | accountant | Invoices and payments |
 | asha@saffronlane.example | admin | Settings, agent autonomy, and the Stock screens: the kettle transfer and the coffee write-off the agents drafted |
-| dev@saffronlane.example | viewer | Read-only |
+| dev@saffronlane.example | viewer | Read-only (no pay data) |
 
 ## CLI
 

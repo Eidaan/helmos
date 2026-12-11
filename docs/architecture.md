@@ -79,6 +79,11 @@ BOM's conversion cost; closing posts what is left as a production variance. The 
 log is append-only, and `/api/mfg/wip` checks that the work-in-progress account equals the
 open work orders, as the close checks do for receivables, output GST and stock.
 
+Payroll posts the same way: submitting a run books salaries and the employer's PF and ESI
+against salaries payable and the statutory payables, dated the last day of the month, and
+cancelling one reverses that entry. Salary structures and statutory payments are
+append-only; a salary changes by adding a structure with a new effective date.
+
 ## Audit
 
 `audit_events` is an append-only hash chain: each event stores the hash of the previous

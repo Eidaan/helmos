@@ -32,18 +32,18 @@ import { Button, Field, InlineError, Sheet, Spinner } from "./ui";
 /* ------------------------------------------------------------------ small helpers */
 
 /** Digits and one decimal point, at most `places` decimals. */
-function cleanNumber(v: string, places: number): string {
+export function cleanNumber(v: string, places: number): string {
   const s = v.replace(/[^0-9.]/g, "");
   const [whole, ...rest] = s.split(".");
   return rest.length ? `${whole}.${rest.join("").slice(0, places)}` : whole;
 }
 
-const isNum = (v: string) => /^(\d+\.?\d*|\.\d+)$/.test(v.trim());
-const positive = (v: string) => isNum(v) && Number(v) > 0;
+export const isNum = (v: string) => /^(\d+\.?\d*|\.\d+)$/.test(v.trim());
+export const positive = (v: string) => isNum(v) && Number(v) > 0;
 const BATCH_RE = /^[A-Za-z0-9._/-]+$/;
 
 /** Shared submit state for the small forms here. */
-function useSubmit() {
+export function useSubmit() {
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -70,7 +70,7 @@ function useSubmit() {
   return { busy, errors, formError, reset, run };
 }
 
-function NumInput({ value, onChange, places = 3, label, invalid, placeholder, className }: { value: string; onChange: (v: string) => void; places?: number; label: string; invalid?: boolean; placeholder?: string; className?: string }) {
+export function NumInput({ value, onChange, places = 3, label, invalid, placeholder, className }: { value: string; onChange: (v: string) => void; places?: number; label: string; invalid?: boolean; placeholder?: string; className?: string }) {
   return (
     <input
       className={className ?? "input text-right font-mono tabular-nums"}
@@ -84,7 +84,7 @@ function NumInput({ value, onChange, places = 3, label, invalid, placeholder, cl
   );
 }
 
-function Footer({ why, onClose, busy, disabled, onSubmit, label, variant = "primary" }: { why?: string | null; onClose: () => void; busy: boolean; disabled?: boolean; onSubmit: () => void; label: ReactNode; variant?: "primary" | "danger" }) {
+export function Footer({ why, onClose, busy, disabled, onSubmit, label, variant = "primary" }: { why?: string | null; onClose: () => void; busy: boolean; disabled?: boolean; onSubmit: () => void; label: ReactNode; variant?: "primary" | "danger" }) {
   return (
     <>
       <span className="mr-auto text-[12px] text-fg-subtle">{why}</span>

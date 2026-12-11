@@ -1,0 +1,62 @@
+# People, salaries, leave and monthly payroll.
+#
+# Statutory rates and slabs below follow public rules as published for FY 2025-26 and carry
+# into 2026-27 unless revised. States revise professional tax from time to time: check the
+# slabs for your state before the first run, and override them per company when they change.
+hr:
+  enabled: true
+  pay_day: 7  # salaries for a month are paid by the 7th of the next
+  pf:
+    enabled: true
+    employee_pct: "12"
+    employer_pct: "12"
+    eps_pct: "8.33"
+    wage_ceiling: "15000"
+    cap_at_ceiling: true
+    admin_pct: "0.5"
+    edli_pct: "0.5"
+  esi:
+    enabled: true
+    employee_pct: "0.75"
+    employer_pct: "3.25"
+    gross_limit: "21000"
+  professional_tax:
+    "27":  # Maharashtra
+      slabs:
+        - {upto: "7500", amount: "0"}
+        - {upto: "10000", amount: "175"}
+        - {amount: "200", february: "300"}
+      women:
+        - {upto: "25000", amount: "0"}
+        - {amount: "200", february: "300"}
+    "29":  # Karnataka
+      slabs:
+        - {upto: "24999", amount: "0"}
+        - {amount: "200", february: "300"}
+    "24":  # Gujarat
+      slabs:
+        - {upto: "11999", amount: "0"}
+        - {amount: "200"}
+    "36":  # Telangana
+      slabs:
+        - {upto: "15000", amount: "0"}
+        - {upto: "20000", amount: "150"}
+        - {amount: "200"}
+  tds:
+    enabled: true
+    standard_deduction: "75000"
+    rebate_upto: "1200000"
+    cess_pct: "4"
+    slabs:  # new regime
+      - {upto: "400000", rate: "0"}
+      - {upto: "800000", rate: "5"}
+      - {upto: "1200000", rate: "10"}
+      - {upto: "1600000", rate: "15"}
+      - {upto: "2000000", rate: "20"}
+      - {upto: "2400000", rate: "25"}
+      - {rate: "30"}
+  leave:
+    earned: {label: Earned leave, days_per_year: "18"}
+    sick: {label: Sick leave, days_per_year: "12"}
+    casual: {label: Casual leave, days_per_year: "6"}
+    unpaid: {label: Leave without pay, paid: false}

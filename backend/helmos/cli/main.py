@@ -18,7 +18,7 @@ from ..config import get_settings
 from ..db import global_session, session_factory
 from ..kernel.context import SYSTEM, Ctx
 from ..kernel.settings import load_config
-from ..modules import gl, gst, inv, mfg, o2c, setup  # noqa: F401
+from ..modules import gl, gst, hr, inv, mfg, o2c, setup  # noqa: F401
 
 app = typer.Typer(help="Helmos: governance-first, agent-native ERP.", no_args_is_help=True)
 BACKEND = Path(__file__).resolve().parents[2]

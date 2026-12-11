@@ -175,7 +175,7 @@ def test_approval_rule_add_change_remove(company):
     with pytest.raises(InvalidInput, match="unknown role"):
         company.run("admin", "setup.set_approval_rule", {"rule": rule | {"require_roles": ["cfo"]}, "reason": "x y"})
     with pytest.raises(InvalidInput, match="no command"):
-        company.run("admin", "setup.set_approval_rule", {"rule": rule | {"command": "hr.*"}, "reason": "x y"})
+        company.run("admin", "setup.set_approval_rule", {"rule": rule | {"command": "payroll.*"}, "reason": "x y"})
     with pytest.raises(InvalidInput, match="does not parse"):
         company.run("admin", "setup.set_approval_rule", {"rule": rule | {"when": "amount >"}, "reason": "x y"})
     with pytest.raises(NotFound):

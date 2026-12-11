@@ -38,6 +38,12 @@ coa:
     - {code: "1450", name: Work in progress, type: asset, parent: "1400"}
     - {code: "5200", name: Production variance, type: expense}
     - {code: "5300", name: Conversion costs absorbed, type: expense}
+    - {code: "2400", name: Salaries payable, type: liability, parent: "2000"}
+    - {code: "2410", name: Provident fund payable, type: liability, parent: "2000"}
+    - {code: "2420", name: ESI payable, type: liability, parent: "2000"}
+    - {code: "2430", name: Professional tax payable, type: liability, parent: "2000"}
+    - {code: "2440", name: TDS on salaries payable, type: liability, parent: "2000"}
+    - {code: "6210", name: Employer PF and ESI, type: expense, parent: "6000"}
   mapping:
     receivable: "1300"
     bank: "1200"
@@ -62,3 +68,10 @@ coa:
     wip: "1450"
     conversion_absorbed: "5300"
     production_variance: "5200"
+    salaries: "6200"
+    employer_contributions: "6210"
+    salary_payable: "2400"
+    pf_payable: "2410"
+    esi_payable: "2420"
+    pt_payable: "2430"
+    tds_salary_payable: "2440"

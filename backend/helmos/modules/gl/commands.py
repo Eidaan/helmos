@@ -44,6 +44,12 @@ def controlled(ctx: Ctx) -> dict[str, str]:
     out = {m[k]: "the customer ledger" for k in CONTROL_KEYS if k in m}
     if ctx.config.inventory.enabled and "inventory" in m:
         out[m["inventory"]] = "the stock ledger"
+    if ctx.config.manufacturing.enabled and "wip" in m:
+        out[m["wip"]] = "the work orders"
+    if ctx.config.hr.enabled:
+        for k in ("salary_payable", "pf_payable", "esi_payable", "pt_payable", "tds_salary_payable"):
+            if k in m:
+                out[m[k]] = "payroll"
     return out
 
 
@@ -144,11 +150,11 @@ def post_journal(ctx: Ctx, inp: S.PostJournal) -> dict[str, Any]:
     blocked = sorted({ln.account for ln in inp.lines} & set(keepers))
     if blocked:
         code = blocked[0]
-        how = (
-            "use a stock entry or a delivery instead"
-            if keepers[code] == "the stock ledger"
-            else "use an invoice, a receipt or a cancellation instead"
-        )
+        how = {
+            "the stock ledger": "use a stock entry or a delivery instead",
+            "the work orders": "issue, finish or close a work order instead",
+            "payroll": "run payroll or record the statutory payment instead",
+        }.get(keepers[code], "use an invoice, a receipt or a cancellation instead")
         raise InvalidInput(f"account {code} is kept by {keepers[code]}; {how}")
     memo = inp.memo if not inp.reference else f"{inp.memo} (ref {inp.reference})"
     je = gl.post(

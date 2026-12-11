@@ -125,3 +125,22 @@ cases:
         pack: trading
         overrides.manufacturing.enabled: "True"
         overrides.agents.production_planner.enabled: "True"
+
+  - id: one_person_business_drops_payroll
+    description: >
+      Eidaan Consulting is a one-person consulting firm in Bengaluru. I advise companies on
+      software projects and bill them monthly. No employees, just me.
+    expect:
+      setup:
+        pack: services
+        overrides.hr.enabled: "False"
+        overrides.agents.payroll_prep.enabled: "False"
+
+  - id: team_keeps_payroll
+    description: >
+      Mansi Foods distributes packaged snacks from our Nagpur warehouse with a team of 14 people.
+      Turnover is about Rs 6 crore.
+    expect:
+      setup:
+        pack: trading
+        overrides.hr: absent

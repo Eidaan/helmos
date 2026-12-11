@@ -23,7 +23,11 @@ function globToRegex(glob: string): RegExp {
   return new RegExp(`^${esc}$`);
 }
 
+/** Pay data: only "*" or a pattern that names read:pay reaches it, as on the server. */
+const PRIVATE_READS = "read:pay.";
+
 export function permits(permissions: string[], wanted: string): boolean {
+  if (wanted.startsWith(PRIVATE_READS)) return permissions.some((p) => p === "*" || (p.startsWith("read:pay") && globToRegex(p).test(wanted)));
   return permissions.some((p) => p === "*" || globToRegex(p).test(wanted));
 }
 

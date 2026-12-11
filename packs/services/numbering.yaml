@@ -7,3 +7,5 @@ numbering:
   invoice: "SI/{fy}/{seq:05d}"
   payment: "RC/{fy}/{seq:05d}"
   journal: "JV/{fy}/{seq:05d}"
+  employee: "EMP-{seq:04d}"
+  payroll_run: "PAY/{fy}/{seq:03d}"

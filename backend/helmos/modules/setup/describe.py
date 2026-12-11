@@ -703,6 +703,36 @@ class _Planner:
             0.8,
         )
 
+    # ---------------------------------------------------------------- people
+
+    def people(self) -> None:
+        """Payroll is on in every pack; a one-person business, or one whose payroll is run
+        elsewhere, does without it."""
+        alone = self.t.find(
+            (
+                "no employees",
+                "no staff",
+                "no salaried staff",
+                "no one on payroll",
+                "nobody on payroll",
+                "just me",
+                "only me",
+                "one-person",
+                "one person business",
+            )
+        )
+        outside = re.search(
+            r"payroll (?:is |gets )?(?:outsourced|handled by|run by|done by|processed by)|"
+            r"(?:outsource|outsourced) (?:our |the )?payroll",
+            self.t.low,
+        )
+        if not alone and not outside:
+            return
+        pos = alone[0][1] if alone else outside.start()  # type: ignore[union-attr]
+        why = "There is nobody on the payroll" if alone else "Payroll is run outside Helmos"
+        self.choose("hr.enabled", "Payroll", False, why, pos)
+        self.choose("agents.payroll_prep.enabled", "Payroll prep agent", False, why, pos)
+
     # ---------------------------------------------------------------- agents
 
     def agents(self, pack: str) -> None:
@@ -836,6 +866,7 @@ def plan_setup(text: str, current_pack: str | None = None) -> SetupPlan:
     p.fiscal_year()
     p.stock(pack)
     p.making(pack)
+    p.people()
     p.agents(pack)
     p.approvals(pack)
     confs = [c.confidence for c in p.choices]
@@ -843,7 +874,7 @@ def plan_setup(text: str, current_pack: str | None = None) -> SetupPlan:
     return SetupPlan(pack, p.over, p.choices, p.questions, conf)
 
 
-ALLOWED_KEYS = {"company", "gst", "approvals", "agents", "inventory", "manufacturing", "fields", "numbering"}
+ALLOWED_KEYS = {"company", "gst", "approvals", "agents", "inventory", "manufacturing", "hr", "fields", "numbering"}
 AGENT_KEYS = {"enabled", "settings", "description"}
 
 

@@ -11,6 +11,7 @@ from helmos.kernel.models import AgentRun, InboxItem
 from helmos.kernel.settings import load_config
 from helmos.modules.gl import queries as GQ
 from helmos.modules.gst import queries as GSTQ
+from helmos.modules.hr import queries as HQ
 from helmos.modules.inv import queries as IQ
 from helmos.modules.ledger import service as gl
 from helmos.modules.mfg import queries as MQ
@@ -63,6 +64,12 @@ def test_demo_seed_builds_a_believable_company() -> None:
         assert MQ.wip_check(ctx)["difference"] == 0
         assert [w["status"] for w in MQ.list_work_orders(ctx)] == ["draft", "closed"]
         assert MQ.list_work_orders(ctx, status="draft")[0]["sales_order"]
+        # People: November paid through payroll, PF and ESI due on the 15th, a leave request waiting.
+        runs = HQ.list_runs(ctx)
+        assert [(r["month"], r["status"], r["people"]) for r in runs] == [("November 2026", "paid", 4)]
+        assert HQ.payroll_check(ctx)["ok"]
+        assert any(i.title == "Pay Provident fund for November 2026" for i in flagged)
+        assert any(i.title == "Decide Arjun Mehta's casual leave" for i in flagged)
     finally:
         s.rollback()
         s.close()

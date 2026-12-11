@@ -10,3 +10,5 @@ numbering:
   stock_entry: "SE/{fy}/{seq:05d}"
   bom: "BOM-{seq:04d}"
   work_order: "WO/{fy}/{seq:05d}"
+  employee: "EMP-{seq:04d}"
+  payroll_run: "PAY/{fy}/{seq:03d}"

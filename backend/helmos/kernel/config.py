@@ -35,6 +35,7 @@ PACK_FILES = (
     "gst.yaml",
     "inventory.yaml",
     "manufacturing.yaml",
+    "hr.yaml",
 )
 
 
@@ -190,6 +191,83 @@ class ManufacturingConfig(_Strict):
     over_issue_pct: Decimal = Field(default=Decimal("10"), ge=0, le=100)  # issue above the BOM, as a share
 
 
+HR_ACCOUNTS = (
+    "salaries",
+    "employer_contributions",
+    "salary_payable",
+    "pf_payable",
+    "esi_payable",
+    "pt_payable",
+    "tds_salary_payable",
+)
+
+
+class PfConfig(_Strict):
+    """Provident fund (EPF Act). Rates are shares of the PF wage (basic, capped when asked)."""
+
+    enabled: bool = True
+    employee_pct: Decimal = Decimal("12")
+    employer_pct: Decimal = Decimal("12")  # of which EPS below goes to the pension scheme
+    eps_pct: Decimal = Decimal("8.33")
+    wage_ceiling: Decimal = Decimal("15000")
+    cap_at_ceiling: bool = True  # contribute on the ceiling, not the full basic, above it
+    admin_pct: Decimal = Decimal("0.5")
+    edli_pct: Decimal = Decimal("0.5")
+
+
+class EsiConfig(_Strict):
+    """Employees' State Insurance, for people earning up to the gross limit."""
+
+    enabled: bool = True
+    employee_pct: Decimal = Decimal("0.75")
+    employer_pct: Decimal = Decimal("3.25")
+    gross_limit: Decimal = Decimal("21000")
+
+
+class PtSlab(_Strict):
+    upto: Decimal | None = None  # monthly gross up to and including this; None for the top slab
+    amount: Decimal = Decimal("0")
+    february: Decimal | None = None  # a different amount in February, where the state asks for it
+
+
+class PtState(_Strict):
+    slabs: list[PtSlab]
+    women: list[PtSlab] | None = None  # some states exempt women below a higher threshold
+
+
+class TaxSlab(_Strict):
+    upto: Decimal | None = None
+    rate: Decimal
+
+
+class TdsConfig(_Strict):
+    """Tax deducted from salary, projected over the year (new regime by default)."""
+
+    enabled: bool = True
+    standard_deduction: Decimal = Decimal("75000")
+    slabs: list[TaxSlab] = Field(default_factory=list)
+    rebate_upto: Decimal = Decimal("1200000")  # no tax up to this taxable income, with marginal relief
+    cess_pct: Decimal = Decimal("4")
+
+
+class LeavePolicy(_Strict):
+    label: str
+    days_per_year: Decimal = Field(default=Decimal("0"), ge=0, le=365)
+    paid: bool = True
+
+
+class HrConfig(_Strict):
+    """People, salaries, leave and monthly payroll with PF, ESI, professional tax and TDS."""
+
+    enabled: bool = False
+    pay_day: int = Field(default=7, ge=1, le=28)  # salaries for a month are paid on this day of the next
+    pf: PfConfig = PfConfig()
+    esi: EsiConfig = EsiConfig()
+    professional_tax: dict[str, PtState] = Field(default_factory=dict)  # by GST state code
+    tds: TdsConfig = TdsConfig()
+    leave: dict[str, LeavePolicy] = Field(default_factory=dict)
+
+
 class CompanyConfig(_Strict):
     pack: PackInfo
     company: CompanyInfo = CompanyInfo()
@@ -203,6 +281,7 @@ class CompanyConfig(_Strict):
     fields: dict[str, dict[str, Any]] = Field(default_factory=dict)
     inventory: InventoryConfig = InventoryConfig()
     manufacturing: ManufacturingConfig = ManufacturingConfig()
+    hr: HrConfig = HrConfig()
 
     @model_validator(mode="after")
     def _inventory_accounts(self) -> CompanyConfig:
@@ -221,6 +300,12 @@ class CompanyConfig(_Strict):
             for label, code in (("materials", m.materials_warehouse), ("finished", m.finished_warehouse)):
                 if code and code not in codes:
                     raise ValueError(f"the {label} warehouse {code} is not in the warehouse list")
+        if self.hr.enabled:
+            missing = [k for k in HR_ACCOUNTS if k not in self.coa.mapping]
+            if missing:
+                raise ValueError(f"payroll is on but the chart of accounts maps no account for: {missing}")
+            if "unpaid" in self.hr.leave and self.hr.leave["unpaid"].paid:
+                raise ValueError("unpaid leave cannot be paid")
         return self
 
     @field_validator("numbering")

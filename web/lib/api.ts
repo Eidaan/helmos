@@ -37,6 +37,20 @@ import type {
   WorkOrderFilter,
   WorkOrderRef,
   WorkOrderSummary,
+  EmployeeDetail,
+  EmployeeRef,
+  EmployeeSummary,
+  HrOverview,
+  LeaveEntry,
+  LeaveRef,
+  LeaveStatus,
+  PayrollRunDetail,
+  PayrollRunRef,
+  PayrollRunSummary,
+  SalaryIn,
+  StatutoryKind,
+  StatutoryPaymentRef,
+  StatutoryReport,
   CloseStatus,
   CommandOutcome,
   CommandSpec,
@@ -311,6 +325,17 @@ export const listWorkOrders = (opts: { status?: WorkOrderFilter; item?: string; 
 export const getWorkOrder = (id: string) => get<WorkOrderDetail>(`/mfg/work-orders/${encodeURIComponent(id)}`);
 export const getMfgPlan = (horizonDays?: number) => get<MfgPlan>("/mfg/plan", { horizon_days: horizonDays });
 export const getWipCheck = () => get<WipCheck>("/mfg/wip");
+
+/* ------------------------------------------------------------------ HR and payroll */
+
+export const getHrOverview = () => get<HrOverview>("/hr/overview");
+export const listEmployees = (opts: { status?: "active" | "exited" } = {}) => get<EmployeeSummary[]>("/hr/employees", opts);
+export const getEmployee = (code: string) => get<EmployeeDetail>(`/hr/employees/${encodeURIComponent(code)}`);
+export const listLeave = (opts: { status?: LeaveStatus; employee?: string } = {}) => get<LeaveEntry[]>("/hr/leave", opts);
+export const listPayrollRuns = (opts: { include_cancelled?: boolean } = {}) =>
+  get<PayrollRunSummary[]>("/hr/payroll-runs", { include_cancelled: opts.include_cancelled ? true : undefined });
+export const getPayrollRun = (id: string) => get<PayrollRunDetail>(`/hr/payroll-runs/${encodeURIComponent(id)}`);
+export const getStatutory = () => get<StatutoryReport>("/hr/statutory");
 
 /* ------------------------------------------------------------------ GST */
 
@@ -592,3 +617,40 @@ export const setLimits = (payload: SetLimitsIn) => runCommand<LimitsChange>("age
 export const shadowRun = (name: string, body: ShadowRequest) => post<ShadowResult>(`/agents/${encodeURIComponent(name)}/shadow`, body);
 
 export const getAgentEvals = (name: string) => get<AgentEvals>(`/agents/${encodeURIComponent(name)}/evals`);
+
+/* ------------------------------------------------------------------ HR and payroll commands */
+
+export interface EmployeeIn {
+  code?: string;
+  name: string;
+  email?: string;
+  department: string;
+  designation: string;
+  manager_code?: string;
+  join_date: string;
+  state_code?: string;
+  gender?: "female" | "male" | "other";
+  pan?: string;
+  uan?: string;
+  esic_no?: string;
+  pf_member: boolean;
+  esi_member: boolean;
+  salary?: SalaryIn;
+  notes?: string;
+}
+
+export const createEmployee = (payload: EmployeeIn) => runCommand<EmployeeRef>("hr.create_employee", { ...payload });
+export const updateEmployee = (payload: { code: string } & Partial<Omit<EmployeeIn, "code" | "join_date" | "salary">>) =>
+  runCommand<EmployeeRef>("hr.update_employee", payload);
+export const setSalary = (payload: { code: string; effective_from: string; reason: string } & SalaryIn) => runCommand<EmployeeRef>("hr.set_salary", { ...payload });
+export const exitEmployee = (payload: { code: string; exit_date: string; reason: string }) => runCommand<EmployeeRef>("hr.exit_employee", payload);
+export const requestLeave = (payload: { code: string; kind: string; from_date: string; to_date: string; half_day: boolean; reason: string }) =>
+  runCommand<LeaveRef>("hr.request_leave", payload);
+export const decideLeave = (payload: { leave_id: string; approve: boolean; note: string }) => runCommand<LeaveRef>("hr.decide_leave", payload);
+export const cancelLeave = (leaveId: string) => runCommand<LeaveRef>("hr.cancel_leave", { leave_id: leaveId });
+export const createPayrollRun = (payload: { period: string; notes?: string }) => runCommand<PayrollRunRef>("hr.create_payroll_run", payload);
+export const submitPayrollRun = (runId: string) => runCommand<PayrollRunRef>("hr.submit_payroll_run", { run_id: runId });
+export const payPayrollRun = (payload: { run_id: string; paid_on?: string }) => runCommand<PayrollRunRef>("hr.pay_payroll_run", payload);
+export const cancelPayrollRun = (payload: { run_id: string; reason: string }) => runCommand<PayrollRunRef>("hr.cancel_payroll_run", payload);
+export const payStatutory = (payload: { kind: StatutoryKind; period: string; amount: string; paid_on?: string; reference: string }) =>
+  runCommand<StatutoryPaymentRef>("hr.pay_statutory", payload);

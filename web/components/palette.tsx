@@ -23,6 +23,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, ask, listCustomers, listDocs } from "@/lib/api";
 import { date, money } from "@/lib/format";
+import { useSession } from "@/lib/session";
 import type { AskAnswer, Customer, CustomerDetail, DocKind, TopOverdue } from "@/lib/types";
 import { Kbd, Spinner } from "./ui";
 
@@ -35,6 +36,8 @@ interface Entry {
   keywords?: string;
   href?: string;
   ask?: boolean;
+  /** Shown only when the user holds at least one of these permissions. */
+  anyOf?: string[];
 }
 
 const PAGES: Entry[] = [
@@ -57,6 +60,14 @@ const PAGES: Entry[] = [
   { id: "p-new-work-order", group: "Pages", label: "New work order", href: "/make/work-orders?new=1", icon: <Factory className="size-4" />, keywords: "create manufacturing production wo" },
   { id: "p-boms", group: "Pages", label: "Bills of materials", href: "/make/boms", icon: <Factory className="size-4" />, keywords: "bom recipe components cost manufacturing" },
   { id: "p-new-bom", group: "Pages", label: "New bill of materials", href: "/make/boms?new=1", icon: <Factory className="size-4" />, keywords: "create bom recipe components" },
+  { id: "p-people", group: "Pages", label: "People", href: "/people", icon: <Users className="size-4" />, keywords: "hr staff team headcount employees", anyOf: ["read:hr.employees"] },
+  { id: "p-employees", group: "Pages", label: "Employees", href: "/people/employees", icon: <Users className="size-4" />, keywords: "hr staff people team", anyOf: ["read:hr.employees"] },
+  { id: "p-new-employee", group: "Pages", label: "Add employee", href: "/people/employees?new=1", icon: <Users className="size-4" />, keywords: "hr hire new joiner staff", anyOf: ["hr.create_employee"] },
+  { id: "p-leave", group: "Pages", label: "Leave", href: "/people/leave", icon: <Users className="size-4" />, keywords: "hr holiday time off absence approve", anyOf: ["read:hr.leave"] },
+  { id: "p-new-leave", group: "Pages", label: "Request leave", href: "/people/leave?new=1", icon: <Users className="size-4" />, keywords: "hr holiday time off absence", anyOf: ["hr.request_leave"] },
+  { id: "p-payroll", group: "Pages", label: "Payroll", href: "/people/payroll", icon: <Users className="size-4" />, keywords: "salaries salary pay run register wages", anyOf: ["read:pay.salaries"] },
+  { id: "p-new-payroll", group: "Pages", label: "Prepare payroll", href: "/people/payroll?new=1", icon: <Users className="size-4" />, keywords: "salaries run month wages", anyOf: ["read:pay.salaries"] },
+  { id: "p-statutory", group: "Pages", label: "Statutory dues", href: "/people/statutory", icon: <Users className="size-4" />, keywords: "pf esi pt professional tax tds challan epf", anyOf: ["read:pay.statutory"] },
   { id: "p-agents", group: "Pages", label: "Agents", href: "/agents", icon: <Bot className="size-4" />, keywords: "trust autonomy" },
   { id: "p-trust", group: "Pages", label: "Trust", href: "/trust", icon: <Gauge className="size-4" />, keywords: "agents autonomy approval override eval cost" },
   { id: "p-setup", group: "Pages", label: "Setup", href: "/setup", icon: <SlidersHorizontal className="size-4" />, keywords: "settings configuration describe company pack" },
@@ -122,6 +133,8 @@ type AskState = { status: "idle" } | { status: "loading"; q: string } | { status
 
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
+  const { can } = useSession();
+  const pages = useMemo(() => PAGES.filter((p) => !p.anyOf || p.anyOf.some((x) => can(x))), [can]);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -147,19 +160,19 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     const askEntry: Entry | null = q
       ? { id: "ask", group: "Ask", label: `Ask: "${query.trim()}"`, icon: <Sparkles className="size-4" />, ask: true }
       : null;
-    if (!q) return PAGES;
+    if (!q) return pages;
     const words = q.split(/\s+/);
     const match = (e: Entry) => {
       const hay = `${e.label} ${e.hint ?? ""} ${e.keywords ?? ""}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     };
-    const pages = PAGES.filter(match);
+    const found = pages.filter(match);
     const customers = entries.filter((e) => e.group === "Customers" && match(e)).slice(0, 6);
     const docs = entries.filter((e) => e.group === "Documents" && match(e)).slice(0, 8);
-    const rest = [...pages, ...customers, ...docs];
+    const rest = [...found, ...customers, ...docs];
     if (!askEntry) return rest;
     return looksLikeQuestion(q) || rest.length === 0 ? [askEntry, ...rest] : [...rest, askEntry];
-  }, [query, entries]);
+  }, [query, entries, pages]);
 
   useEffect(() => setActive(0), [query]);
 

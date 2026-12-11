@@ -5,7 +5,7 @@ roles:
     permissions: ["*"]
   finance_head:
     description: Approves credit, large orders, journals, GST payments and stock write-offs; owns the books.
-    permissions: ["o2c.*", "gl.*", "gst.*", "inv.*", "mfg.*", "kernel.approve", "agents.run", "read:*"]
+    permissions: ["o2c.*", "gl.*", "gst.*", "inv.*", "mfg.*", "hr.*", "kernel.approve", "agents.run", "read:*", "read:pay.*"]
   sales_manager:
     description: Runs the sales team and approves deep discounts.
     permissions:
@@ -87,6 +87,20 @@ roles:
       - gst.resolve_2b_line
       - gst.mark_return_filed
       - read:*
+  hr_manager:
+    description: Keeps people records, salaries and leave, and prepares payroll for the finance head.
+    permissions:
+      - hr.create_employee
+      - hr.update_employee
+      - hr.exit_employee
+      - hr.set_salary
+      - hr.*leave*
+      - hr.create_payroll_run
+      - hr.cancel_payroll_run
+      - agents.run
+      - read:hr.*
+      - read:pay.*
+      - read:agents.*
   viewer:
     description: Read-only access.
     permissions: ["read:*"]

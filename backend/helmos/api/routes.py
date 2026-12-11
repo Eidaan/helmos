@@ -37,6 +37,8 @@ from ..kernel.security import issue_token, verify_password
 from ..kernel.settings import update_overrides
 from ..modules.gl import queries as GQ
 from ..modules.gst import queries as GSTQ
+from ..modules.hr import queries as HQ
+from ..modules.hr import service as hrs
 from ..modules.inv import queries as IQ
 from ..modules.inv import service as stock
 from ..modules.ledger import service as gl
@@ -171,11 +173,35 @@ def doc(kind: DocKind, doc_id: str, r: Req = Depends(current)) -> dict[str, Any]
     return d
 
 
+# Pay data stays with people who hold read:pay.* permissions, wherever it would show up.
+PAY_COMMANDS = frozenset(
+    {
+        "hr.create_employee",
+        "hr.set_salary",
+        "hr.create_payroll_run",
+        "hr.submit_payroll_run",
+        "hr.pay_payroll_run",
+        "hr.cancel_payroll_run",
+        "hr.pay_statutory",
+    }
+)
+PRIVATE_AGENTS = frozenset({"payroll_prep"})
+
+
+def _sees_pay(r: Req) -> bool:
+    return r.ctx.actor.can("read:pay.salaries")
+
+
+def _private_item(i: InboxItem) -> bool:
+    return i.command in PAY_COMMANDS or i.source in PRIVATE_AGENTS or i.doc_type == "payroll_run"
+
+
 def _doc_activity(r: Req, doc_id: str) -> list[dict[str, Any]]:
     rows = r.ctx.session.execute(
         select(AuditEvent).where(AuditEvent.doc_id == doc_id).order_by(AuditEvent.seq)
     ).scalars()
-    return [_event(e) for e in rows]
+    pay = _sees_pay(r)
+    return [_event(e, pay) for e in rows]
 
 
 @router.get("/payments", tags=["o2c"])
@@ -298,6 +324,7 @@ def gl_close(r: Req = Depends(current)) -> dict[str, Any]:
             "output_gst": GQ.output_gst_check(r.ctx),
             **({"inventory": IQ.valuation_check(r.ctx)} if stock.enabled(r.ctx) else {}),
             **({"wip": MQ.wip_check(r.ctx)} if mf.enabled(r.ctx) else {}),
+            **({"payroll": HQ.payroll_check(r.ctx)} if hrs.enabled(r.ctx) else {}),
         },
     }
 
@@ -436,6 +463,68 @@ def mfg_wip(r: Req = Depends(current)) -> dict[str, Any]:
     return MQ.wip_check(r.ctx)
 
 
+# ------------------------------------------------------------------ HR reads
+# Pay figures need read:pay.* permissions; a plain read:* does not reach them.
+
+
+def _hr(r: Req, permission: str) -> None:
+    r.require(permission)
+    hrs.require_enabled(r.ctx)
+
+
+@router.get("/hr/overview", tags=["hr"])
+def hr_overview(r: Req = Depends(current)) -> dict[str, Any]:
+    _hr(r, "read:hr.employees")
+    return HQ.overview(r.ctx, pay=_sees_pay(r))
+
+
+@router.get("/hr/employees", tags=["hr"])
+def hr_employees(
+    status: Literal["active", "exited"] | None = None,
+    r: Req = Depends(current),
+) -> list[dict[str, Any]]:
+    _hr(r, "read:hr.employees")
+    return HQ.list_employees(r.ctx, status=status, pay=_sees_pay(r))
+
+
+@router.get("/hr/employees/{code}", tags=["hr"])
+def hr_employee(code: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _hr(r, "read:hr.employees")
+    d = HQ.employee_detail(r.ctx, code, pay=_sees_pay(r))
+    d["activity"] = _doc_activity(r, d["id"])
+    return d
+
+
+@router.get("/hr/leave", tags=["hr"])
+def hr_leave(
+    status: Literal["requested", "approved", "rejected", "cancelled"] | None = None,
+    employee: str | None = Query(default=None, max_length=20),
+    r: Req = Depends(current),
+) -> list[dict[str, Any]]:
+    _hr(r, "read:hr.leave")
+    return HQ.list_leave(r.ctx, status=status, employee=employee)
+
+
+@router.get("/hr/payroll-runs", tags=["hr"])
+def hr_runs(include_cancelled: bool = False, r: Req = Depends(current)) -> list[dict[str, Any]]:
+    _hr(r, "read:pay.salaries")
+    return HQ.list_runs(r.ctx, include_cancelled=include_cancelled)
+
+
+@router.get("/hr/payroll-runs/{run_id}", tags=["hr"])
+def hr_run(run_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _hr(r, "read:pay.salaries")
+    d = HQ.run_detail(r.ctx, _uuid(run_id))
+    d["activity"] = _doc_activity(r, run_id)
+    return d
+
+
+@router.get("/hr/statutory", tags=["hr"])
+def hr_statutory(r: Req = Depends(current)) -> dict[str, Any]:
+    _hr(r, "read:pay.statutory")
+    return HQ.statutory(r.ctx)
+
+
 @router.get("/today", tags=["reports"])
 def today(r: Req = Depends(current)) -> dict[str, Any]:
     """The home screen numbers: what needs a person, what's late, what the agents did."""
@@ -522,7 +611,10 @@ def list_inbox(
     if status != "all":
         q = q.where(InboxItem.status == status)
     out = []
+    pay = _sees_pay(r)
     for i in r.ctx.session.execute(q).scalars():
+        if not pay and _private_item(i):
+            continue
         d = _item(i) | {"can_decide": _can_decide(r, i)}
         if not mine or d["can_decide"]:
             out.append(d)
@@ -534,6 +626,8 @@ def get_inbox(item_id: str, r: Req = Depends(current)) -> dict[str, Any]:
     i = r.ctx.session.get(InboxItem, _uuid(item_id))
     if i is None:
         raise NotFound("inbox item not found")
+    if _private_item(i) and not _sees_pay(r):
+        raise Forbidden("this item holds pay data")
     d = _item(i) | {"can_decide": _can_decide(r, i)}
     if i.command:
         d["schema"] = commands.spec(i.command).input.model_json_schema()
@@ -627,7 +721,8 @@ def runs(agent: str | None = None, limit: int = Query(50, ge=1, le=200), r: Req 
     q = select(AgentRun).order_by(AgentRun.started_at.desc()).limit(limit)
     if agent:
         q = q.where(AgentRun.agent == agent)
-    return [_run(x) for x in r.ctx.session.execute(q).scalars()]
+    pay = _sees_pay(r)
+    return [_run(x) for x in r.ctx.session.execute(q).scalars() if pay or x.agent not in PRIVATE_AGENTS]
 
 
 def _run(x: AgentRun) -> dict[str, Any]:
@@ -654,6 +749,8 @@ def run_trace(run_id: str, r: Req = Depends(current)) -> dict[str, Any]:
     x = r.ctx.session.get(AgentRun, _uuid(run_id))
     if x is None:
         raise NotFound("run not found")
+    if x.agent in PRIVATE_AGENTS and not _sees_pay(r):
+        raise Forbidden("this run holds pay data")
     steps = r.ctx.session.execute(select(AgentStep).where(AgentStep.run_id == x.id).order_by(AgentStep.seq)).scalars()
     acts = r.ctx.session.execute(
         select(AgentAction).where(AgentAction.run_id == x.id).order_by(AgentAction.at)
@@ -765,7 +862,8 @@ def run_evals(r: Req = Depends(current)) -> list[dict[str, Any]]:
 # ------------------------------------------------------------------ audit and settings
 
 
-def _event(e: AuditEvent) -> dict[str, Any]:
+def _event(e: AuditEvent, pay: bool = True) -> dict[str, Any]:
+    payload = e.payload if pay or e.command not in PAY_COMMANDS else {"withheld": "pay data"}
     return {
         "seq": e.seq,
         "at": e.at,
@@ -776,7 +874,7 @@ def _event(e: AuditEvent) -> dict[str, Any]:
         "command": e.command,
         "doc_type": e.doc_type,
         "doc_id": e.doc_id,
-        "payload": e.payload,
+        "payload": payload,
         "hash": e.hash,
     }
 
@@ -794,7 +892,8 @@ def audit_list(
         q = q.where(AuditEvent.seq < before)
     if actor_type:
         q = q.where(AuditEvent.actor_type == actor_type)
-    return [_event(e) for e in r.ctx.session.execute(q).scalars()]
+    pay = _sees_pay(r)
+    return [_event(e, pay) for e in r.ctx.session.execute(q).scalars()]
 
 
 @router.get("/audit/verify", tags=["audit"])

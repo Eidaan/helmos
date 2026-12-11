@@ -25,6 +25,7 @@ from .kernel.commands import Approval
 from .kernel.context import Ctx
 from .kernel.identity import load_user_actor
 from .kernel.settings import load_config, update_overrides
+from .modules.hr import service as hrs
 from .modules.inv import service as stock
 from .modules.inv.models import StockEntry, StockEntryLine
 from .modules.o2c.gst import gstin_check_char
@@ -422,7 +423,8 @@ def _books(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None
                 ],
                 f"BILLS {end:%m%y}",
             )
-        journal(end, f"Salaries for {label}", [("6200", "85000", "0"), ("1200", "0", "85000")])
+        if end != ends[-1]:  # the last month runs through payroll (see _people)
+            journal(end, f"Salaries for {label}", [("6200", "85000", "0"), ("1200", "0", "85000")])
         journal(end, f"Bank charges for {label}", [("6400", "590", "0"), ("1200", "0", "590")])
     # GST for each finished month is paid on the 20th of the next one, oldest first.
     for end in ends:
@@ -487,6 +489,86 @@ def _make(s: Session, tenant_id: Any, uid: dict[str, Any], today: date, hotel: s
         },
     )
     _do(_at(admin, today - timedelta(days=1)), "o2c.submit_sales_order", {"sales_order_id": so["id"]})
+
+
+STAFF = [
+    # user, code, department, designation, joined, gender, basic, hra, special
+    ("neha", "EMP-0001", "Sales", "Sales manager", "2024-06-03", "female", "15000", "6000", "9000"),
+    ("farah", "EMP-0002", "Finance", "Accountant", "2024-09-02", "female", "11000", "4400", "6600"),
+    ("arjun", "EMP-0003", "Sales", "Sales executive", "2025-01-06", "male", "9000", "3600", "5400"),
+    ("dev", "EMP-0004", "Warehouse", "Storekeeper", "2025-04-01", "male", "7500", "3000", "4500"),
+]
+
+
+def _people(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None:
+    """The four salaried staff, last month's payroll run through HR, PF and ESI paid on time."""
+    admin = _at(_ctx(s, tenant_id, uid["asha"]), today)
+    vikram = Approval(str(uid["vikram"]), "Vikram Rao", ["finance_head"], "Matches the bank transfer list")
+    names = {u: n for u, n, _ in USERS}
+    for u, code, dept, title, joined, gender, basic, hra, special in STAFF:
+        _do(
+            admin,
+            "hr.create_employee",
+            {
+                "code": code,
+                "name": names[u],
+                "email": f"{u}@{DEMO_DOMAIN}",
+                "department": dept,
+                "designation": title,
+                "join_date": joined,
+                "gender": gender,
+                "manager_code": "EMP-0001" if u == "arjun" else None,
+                "salary": {"basic": basic, "hra": hra, "special": special},
+            },
+        )
+    last = today.replace(day=1) - timedelta(days=1)
+    month = last.replace(day=1)
+    # Dev took a day's unpaid leave last month; Arjun asked for two days off from tomorrow.
+    lv = _do(
+        admin,
+        "hr.request_leave",
+        {
+            "code": "EMP-0004",
+            "kind": "unpaid",
+            "from_date": month.replace(day=12).isoformat(),
+            "to_date": month.replace(day=12).isoformat(),
+            "reason": "Family function",
+        },
+    )
+    _do(_at(_ctx(s, tenant_id, uid["vikram"]), today), "hr.decide_leave", {"leave_id": lv["id"], "approve": True})
+    _do(
+        admin,
+        "hr.request_leave",
+        {
+            "code": "EMP-0003",
+            "kind": "casual",
+            "from_date": (today + timedelta(days=1)).isoformat(),
+            "to_date": (today + timedelta(days=2)).isoformat(),
+            "reason": "Sister's wedding",
+        },
+    )
+    run = _do(admin, "hr.create_payroll_run", {"period": month.isoformat()})
+    _do(admin, "hr.submit_payroll_run", {"run_id": run["id"]})
+    pay_on = today.replace(day=7)
+    if pay_on < today:
+        _approved(
+            _at(admin, pay_on), "hr.pay_payroll_run", {"run_id": run["id"], "paid_on": pay_on.isoformat()}, vikram
+        )
+    stat_on = today.replace(day=14)
+    if stat_on < today:
+        for d in hrs.dues(admin):
+            if d["kind"] in ("pf", "esi") and d["period"] == month:
+                _do(
+                    _at(admin, stat_on),
+                    "hr.pay_statutory",
+                    {
+                        "kind": d["kind"],
+                        "period": month.isoformat(),
+                        "amount": str(d["left"]),
+                        "paid_on": stat_on.isoformat(),
+                        "reference": f"{d['kind'].upper()}{month:%y%m}",
+                    },
+                )
 
 
 def _gst(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None:
@@ -843,6 +925,7 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
     _books(s, p.tenant_id, uid, today)
     _gst(s, p.tenant_id, uid, today)
     _make(s, p.tenant_id, uid, today, cust["Narmada Hotels and Resorts"])
+    _people(s, p.tenant_id, uid, today)
 
     # Let the agents do a morning's work so the inbox has something real in it.
     ops = _ctx(s, p.tenant_id, uid["neha"])
@@ -855,6 +938,7 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7) -> Demo:
     run_agent(ops, "expiry_watcher", Trigger("schedule"))
     run_agent(ops, "gst_watch", Trigger("schedule"))
     run_agent(ops, "production_planner", Trigger("schedule"))
+    run_agent(ops, "payroll_prep", Trigger("schedule"))
     # A dry run at a higher level, so the Trust page shows what L4 would have done.
     run_agent(ops, "collections", Trigger("schedule"), shadow=True, levels={"o2c.send_reminder": "L4"})
     ev.store(admin, ev.run_suites())

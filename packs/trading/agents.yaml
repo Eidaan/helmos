@@ -88,3 +88,12 @@ agents:
     settings:
       horizon_days: 14
     enabled: false
+  payroll_prep:
+    description: Prepares the month's payroll once the month is nearly over, so it is ready to check; flags people without a salary, pending leave, big changes against last month, unpaid salaries and statutory payments coming due. It never pays anyone.
+    permissions: [hr.create_payroll_run, "read:*", "read:pay.*"]
+    actions:
+      hr.create_payroll_run: {autonomy: L2, daily_cap: 2, min_confidence: 0.8}
+    settings:
+      prepare_from_day: 25
+      due_warn_days: 5
+      change_flag_pct: 10

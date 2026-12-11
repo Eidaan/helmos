@@ -20,6 +20,8 @@ export function docHref(docType: string | null, docId: string | null): string | 
   if (docType === "journal") return `/books/journals/${docId}`;
   if (docType === "stock_entry") return `/stock/entries/${docId}`;
   if (docType === "work_order") return `/make/work-orders/${docId}`;
+  if (docType === "payroll_run") return `/people/payroll/${docId}`;
+  if (docType === "leave") return "/people/leave";
   const k = DOC_HREF[docType];
   return k ? `/sales/${k}/${docId}` : null;
 }
@@ -28,16 +30,34 @@ export function actorIcon(type: string) {
   return type === "agent" ? Bot : type === "user" ? UserRound : Cog;
 }
 
+/** Verbs for commands whose own name reads poorly. */
+const COMMAND_LABEL: Record<string, string> = {
+  "hr.create_employee": "Added an employee",
+  "hr.update_employee": "Updated an employee",
+  "hr.set_salary": "Set a salary",
+  "hr.exit_employee": "Recorded an exit",
+  "hr.request_leave": "Requested leave",
+  "hr.decide_leave": "Decided leave",
+  "hr.cancel_leave": "Withdrew leave",
+  "hr.create_payroll_run": "Prepared payroll",
+  "hr.submit_payroll_run": "Submitted payroll",
+  "hr.pay_payroll_run": "Recorded payroll paid",
+  "hr.cancel_payroll_run": "Cancelled payroll",
+  "hr.pay_statutory": "Recorded a statutory payment",
+};
+
 /** A short sentence about what an audit event did. */
 export function describe(e: AuditEvent): string {
   const p = e.payload ?? {};
   const result = (p.result ?? {}) as Record<string, unknown>;
-  const verb = humanize(e.command);
+  const verb = COMMAND_LABEL[e.command] ?? humanize(e.command);
   if (e.command === "agents.run") {
     const d = (p.decisions ?? {}) as Record<string, number>;
     const parts = Object.entries(d).map(([k, n]) => `${n} ${k}`);
     return `Ran${parts.length ? `: ${parts.join(", ")}` : ""}`;
   }
+  // People commands name the person rather than a status.
+  if (/^hr\.(create|update|exit)_employee$|^hr\.set_salary$/.test(e.command) && typeof result.name === "string") return `${verb}: ${result.name}`;
   const number = typeof result.number === "string" && !result.number.startsWith("DRAFT-") ? ` ${result.number}` : "";
   const status = typeof result.status === "string" ? ` (${result.status.replace(/_/g, " ")})` : "";
   return `${verb}${number}${status}`;

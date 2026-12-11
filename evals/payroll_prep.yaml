@@ -1,0 +1,71 @@
+# Payroll prep drafts the month's payroll near the month end (and last month's if it was
+# missed), and flags what stands in the way: people with no salary, a draft that moved a lot
+# against last month, salaries posted but not paid, and statutory dues coming up or overdue.
+# It never pays anyone. Cases hire on the trading eval company, where HR is on.
+agent: payroll_prep
+suite: payroll_prep_v1
+cases:
+  - id: month_end_prepares_this_month
+    today: "2026-03-26"
+    setup:
+      - command: hr.create_employee
+        payload: {code: E1, name: Eidaan, join_date: "2026-01-01", salary: {basic: "30000", hra: "12000", special: "8000"}}
+      - {command: hr.create_payroll_run, payload: {period: "2026-02-01"}}
+      - {command: hr.submit_payroll_run, payload: {run_id: $last}}
+    expect: {proposes: hr.create_payroll_run, proposals: 1, first_payload: {period: "2026-03-01"}}
+
+  - id: too_early_in_the_month
+    today: "2026-03-12"
+    setup:
+      - command: hr.create_employee
+        payload: {code: E1, name: Eidaan, join_date: "2026-01-01", salary: {basic: "30000", hra: "12000"}}
+      - {command: hr.create_payroll_run, payload: {period: "2026-02-01"}}
+    expect: {proposals: 0}
+
+  - id: missed_last_month
+    today: "2026-03-05"
+    setup:
+      - command: hr.create_employee
+        payload: {code: E1, name: Eidaan, join_date: "2026-01-01", salary: {basic: "30000"}}
+    expect: {proposes: hr.create_payroll_run, proposals: 1, first_payload: {period: "2026-02-01"}}
+
+  - id: no_salary_is_flagged
+    today: "2026-03-26"
+    setup:
+      - {command: hr.create_employee, payload: {code: E2, name: Mansi, join_date: "2026-03-01"}}
+    expect: {flags_include: [set a salary for mansi], proposals: 0}
+
+  - id: big_change_is_flagged
+    today: "2026-03-27"
+    setup:
+      - command: hr.create_employee
+        payload: {code: E1, name: Eidaan, join_date: "2026-01-01", salary: {basic: "30000", hra: "12000", special: "8000"}}
+      - {command: hr.create_payroll_run, payload: {period: "2026-02-01"}}
+      - {command: hr.submit_payroll_run, payload: {run_id: $last}}
+      - command: hr.create_employee
+        payload: {code: E2, name: Mansi, join_date: "2026-03-01", salary: {basic: "20000", hra: "10000"}}
+      - {command: hr.create_payroll_run, payload: {period: "2026-03-01"}}
+    expect: {flags_include: [march 2026 payroll is 60.0% above february 2026], proposals: 0}
+
+  - id: overdue_pf_is_flagged
+    today: "2026-03-20"
+    setup:
+      - command: hr.create_employee
+        payload: {code: E1, name: Eidaan, join_date: "2026-01-01", salary: {basic: "30000", hra: "12000"}}
+      - {command: hr.create_payroll_run, payload: {period: "2026-02-01"}}
+      - {command: hr.submit_payroll_run, payload: {run_id: $last}}
+    expect: {flags_include: [pay provident fund for february 2026], no_flags_matching: [professional tax]}
+
+  - id: salaries_not_paid_after_pay_day
+    today: "2026-03-10"
+    setup:
+      - command: hr.create_employee
+        payload: {code: E1, name: Eidaan, join_date: "2026-01-01", salary: {basic: "30000"}}
+      - {command: hr.create_payroll_run, payload: {period: "2026-02-01"}}
+      - {command: hr.submit_payroll_run, payload: {run_id: $last}}
+    expect: {flags_include: [february 2026 salaries are not recorded as paid], proposals: 0}
+
+  - id: hr_off_stays_quiet
+    today: "2026-03-26"
+    config: {hr: {enabled: false}}
+    expect: {proposals: 0, no_flags_matching: [payroll, salary]}

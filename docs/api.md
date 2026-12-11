@@ -64,6 +64,11 @@ GET /api/gst/gstr1/{YYYY-MM}.json               (the GSTR-1 file to upload on th
 GET /api/gst/inward?period=&q=                  (purchase register)
 GET /api/gst/gstr2b, /api/gst/gstr2b/{YYYY-MM}  (imported 2B statements and their matching)
 GET /api/gst/returns?months=, /api/gst/tds?fy=2026-27
+GET /api/hr/overview                           (headcount, leave today and pending; for pay viewers the latest run, dues and the payables check)
+GET /api/hr/employees?status=active|exited, /api/hr/employees/{code}   (leave balances; pay fields only for pay viewers)
+GET /api/hr/leave?status=&employee=
+GET /api/hr/payroll-runs?include_cancelled=, /api/hr/payroll-runs/{id}   (read:pay.salaries)
+GET /api/hr/statutory                           (PF, ESI, PT and TDS by month: due, paid, left, due date; read:pay.statutory)
 GET /api/audit, /api/audit/verify, /api/config
 ```
 
@@ -95,6 +100,11 @@ accounts and warehouses. The pack cannot change once the books have a journal or
 entry. Overrides may only touch company, GST, approvals, agents (enabled, settings,
 description), inventory, fields and numbering, so a description can never grant roles or
 autonomy.
+
+Pay is private. Without `read:pay.salaries`, employee reads leave out salaries and mask
+PAN, UAN and ESIC numbers, payroll routes answer 403, audit events of pay commands show
+`{"withheld": "pay data"}` in place of their payload, and the `payroll_prep` agent's runs
+and Inbox items are hidden.
 
 Each read needs a `read:` permission (for example `read:o2c.customers`); viewers get the
 reads only.

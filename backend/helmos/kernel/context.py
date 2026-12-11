@@ -17,9 +17,18 @@ from .errors import Forbidden
 ActorType = Literal["user", "agent", "system"]
 
 
+PRIVATE_READS = "read:pay."  # pay data: granted only by "*" or a pattern that names it
+
+
 def permits(permissions: list[str], name: str) -> bool:
     """True when any permission glob matches. ``*`` matches every command but not reads
-    unless written as ``*``; reads are named ``read:<area>``."""
+    unless written as ``*``; reads are named ``read:<area>``.
+
+    Pay data (``read:pay.*``) is the exception: ``read:*`` does not reach it, so a viewer or
+    an accountant who reads everything else still sees no one's salary unless a role says so.
+    """
+    if name.startswith(PRIVATE_READS):
+        return any(p == "*" or (p.startswith("read:pay") and fnmatch.fnmatchcase(name, p)) for p in permissions)
     return any(fnmatch.fnmatchcase(name, p) for p in permissions)
 
 

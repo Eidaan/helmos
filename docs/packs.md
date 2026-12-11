@@ -105,6 +105,43 @@ Rule variables for `mfg.close_work_order`: `variance`, `qty_short`. Issuing has 
 The `storekeeper` role issues, returns and books finished goods; the `production_manager`
 role in the manufacturing pack keeps BOMs and plans and releases work orders.
 
+## People and payroll in a pack
+
+`hr.yaml` sets the pay day (salaries for a month are paid by the 7th of the next), PF
+(12% each side on basic up to the Rs 15,000 wage ceiling, 8.33% of the employer share to
+EPS, 0.5% admin and 0.5% EDLI), ESI (0.75% and 3.25% while gross is at most Rs 21,000,
+rounded up), professional tax slabs per state code (with women's slabs and the February
+amount where a state has them), TDS on salary under the new regime (standard deduction,
+the Rs 12 lakh rebate with marginal relief, 4% cess) and the leave kinds with days per
+year. Entitlement is prorated from the month a person joins. These follow public rules;
+states revise PT, so check the slabs before the first run and override them per company.
+Surcharge on very high salaries and ESI's contribution-period rule are not modelled yet.
+
+TDS each month is the tax on the year's projected salary, less what was deducted so far,
+spread over the months left. Unpaid leave and days outside employment reduce payable days,
+and every component is prorated to the rupee.
+
+| Posting | Debit | Credit |
+| --- | --- | --- |
+| Submit a payroll run (dated month end) | Salaries (gross), employer PF and ESI | Salaries payable (net), PF, ESI, PT and TDS payable |
+| Pay salaries | Salaries payable | Bank |
+| Pay a statutory due | PF, ESI, PT or TDS payable | Bank |
+
+The payables are control accounts: a manual journal cannot touch them, and
+`/api/hr/statutory` and the month-end checks compare each one with what is owed.
+
+| Rule | When | Who approves |
+| --- | --- | --- |
+| `payroll_change` | submitting a run more than 10% above or below last month | finance head |
+| `salary_raise` | a salary change above 20% | finance head |
+| `pay_salaries` | recording salaries as paid | finance head |
+
+Rule variables: `change_pct` for `hr.submit_payroll_run` and `hr.set_salary`. The
+`hr_manager` role keeps people, salaries and leave and prepares runs; the finance head
+submits and pays them. Pay is behind its own permissions, `read:pay.salaries` and
+`read:pay.statutory`: `read:*` does not reach them, only `*` or a pattern that starts
+with `read:pay` does.
+
 ## GST in a pack
 
 `gst.yaml` sets the slabs and, under `einvoice`, whether e-invoicing is on, the `mode`
