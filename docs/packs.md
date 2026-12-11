@@ -68,3 +68,20 @@ keeps inventory off.
 Rule variables for `inv.submit_stock_entry`: `kind`, `purpose`, `value`, `write_off_value`,
 `gain_value`, `lines`. The `storekeeper` role receives, moves and counts stock and ships
 deliveries.
+
+## GST in a pack
+
+`gst.yaml` sets the slabs and, under `einvoice`, whether e-invoicing is on, the `mode`
+(`sandbox` makes a local IRN and QR; `live` needs an IRP connection, not built yet),
+`report_within_days` (30: the IRP refuses older invoices) and `cancel_within_hours` (24).
+It also sets `b2cl_threshold`, `recon_tolerance` (rupees of difference a 2B match may
+carry) and the GSTR-1 and GSTR-3B due days. Packs map `tds_receivable` in `coa.yaml` for
+TDS that customers deduct from what they pay.
+
+| Rule | When | Who approves |
+| --- | --- | --- |
+| `cancel_irn` | cancelling an e-invoice at the IRP | finance head |
+| `accept_2b_difference` | accepting a 2B difference above Rs 1,000 | finance head |
+
+Rule variables for `gst.resolve_2b_line`: `action`, `difference`, `itc`. The accountant
+role runs every GST command; finance heads get `gst.*`.

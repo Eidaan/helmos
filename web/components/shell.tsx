@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { BookOpen, Bot, Boxes, ChevronsUpDown, Inbox, LayoutDashboard, LogOut, Menu, Monitor, Moon, ReceiptIndianRupee, Search, ShieldCheck, Sun, X } from "lucide-react";
+import { BookOpen, Bot, Boxes, ChevronsUpDown, Inbox, Landmark, LayoutDashboard, LogOut, Menu, Monitor, Moon, ReceiptIndianRupee, Search, ShieldCheck, Sun, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ElementType, type ReactNode } from "react";
@@ -36,6 +36,7 @@ const NAV: NavItem[] = [
   { href: "/today", label: "Today", icon: LayoutDashboard, key: "t" },
   { href: "/sales", label: "Sales", icon: ReceiptIndianRupee, key: "s" },
   { href: "/books", label: "Books", icon: BookOpen, key: "b" },
+  { href: "/gst", label: "GST", icon: Landmark, key: "x", anyOf: ["read:gst.returns", "read:gst.einvoices", "read:gst.purchases"] },
   { href: "/stock", label: "Stock", icon: Boxes, key: "k", anyOf: ["read:inventory.stock", "read:inventory.ledger", "read:inventory.entries"] },
   { href: "/agents", label: "Agents", icon: Bot, key: "a" },
   { href: "/audit", label: "Audit", icon: ShieldCheck, key: "u" },

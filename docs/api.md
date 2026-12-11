@@ -52,6 +52,13 @@ GET /api/inventory/items/{sku_or_id}/ledger?warehouse=&start=&end=
 GET /api/inventory/batches?within_days=
 GET /api/inventory/entries?kind=&status=, /api/inventory/entries/{id}
 GET /api/inventory/valuation                    (account 1400 against the stock ledger)
+GET /api/gst/overview                          (returns due, e-invoice counts, 2B and TDS at a glance)
+GET /api/gst/einvoices?status=&days=, /api/gst/einvoices/{invoice_id}
+GET /api/gst/gstr1?period=YYYY-MM               (section totals, ledger check, invoices without an IRN)
+GET /api/gst/gstr1/{YYYY-MM}.json               (the GSTR-1 file to upload on the portal)
+GET /api/gst/inward?period=&q=                  (purchase register)
+GET /api/gst/gstr2b, /api/gst/gstr2b/{YYYY-MM}  (imported 2B statements and their matching)
+GET /api/gst/returns?months=, /api/gst/tds?fy=2026-27
 GET /api/audit, /api/audit/verify, /api/config
 ```
 

@@ -15,6 +15,7 @@ each proposal.
 | `books_watch` | the ledger (scheduled) | `gl.lock_period` for last month once it is clean (always waits for a person), plus flags on odd manual journals, suspense and control-account mismatches |
 | `reorder_planner` | stock against reorder levels and recent sales (scheduled) | a draft `inv.create_stock_entry` transfer when another warehouse can spare the stock, otherwise a flag with the quantity to order, days of cover and lead time |
 | `expiry_watcher` | batch expiry dates against recent sales (scheduled) | a flag when a batch will not sell before its date, and a draft write-off for stock already past it |
+| `gst_watch` | B2B invoices, the latest GSTR-2B and return dates (scheduled) | `gst.prepare_einvoice` (runs on its own, nothing is sent), `gst.generate_irn` (always waits for a person), `gst.resolve_2b_line` to confirm a probable 2B match; flags for missing e-invoice details, IRP windows closing or missed, credit at risk, 2B differences and returns due |
 | `ask` | a question in plain words | nothing; answers about customers, ageing and sales (read-only) |
 
 ## A run

@@ -20,6 +20,8 @@ export function RecordPaymentSheet({ open, onClose, onRecorded, customerId }: { 
   const [day, setDay] = useState("");
   const [mode, setMode] = useState("neft");
   const [reference, setReference] = useState("");
+  const [tdsAmount, setTdsAmount] = useState("");
+  const [tdsSection, setTdsSection] = useState("");
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -32,6 +34,8 @@ export function RecordPaymentSheet({ open, onClose, onRecorded, customerId }: { 
     setDay("");
     setMode("neft");
     setReference("");
+    setTdsAmount("");
+    setTdsSection("");
     setErrors({});
     setFormError(null);
   }, [open, customerId]);
@@ -40,12 +44,21 @@ export function RecordPaymentSheet({ open, onClose, onRecorded, customerId }: { 
     const e: Record<string, string> = {};
     if (!customer) e.customer_id = "Choose a customer";
     if (!(toNumber(amount) > 0)) e.amount = "Enter an amount above zero";
+    const withTds = toNumber(tdsAmount) > 0;
+    if (withTds && !/^[0-9]{3}[A-Z]{0,3}$/.test(tdsSection)) e.tds_section = "Enter the section, like 194Q";
     setErrors(e);
     if (Object.keys(e).length) return;
     setBusy(true);
     setFormError(null);
     try {
-      const out = await recordPayment({ customer_id: customer, amount, date: day || null, mode, reference: reference.trim() });
+      const out = await recordPayment({
+        customer_id: customer,
+        amount,
+        date: day || null,
+        mode,
+        reference: reference.trim(),
+        ...(withTds ? { tds_amount: tdsAmount, tds_section: tdsSection } : {}),
+      });
       invalidateLookups();
       onRecorded?.();
       if (out.status === "pending_approval") {
@@ -58,7 +71,12 @@ export function RecordPaymentSheet({ open, onClose, onRecorded, customerId }: { 
           hrefLabel: "Open the inbox item",
         });
       } else {
-        toast.ok(`Payment ${String(out.result.number ?? "")} recorded`, `${money(amount)} allocated to the oldest invoices first.`);
+        toast.ok(
+          `Payment ${String(out.result.number ?? "")} recorded`,
+          withTds
+            ? `${money(toNumber(amount) + toNumber(tdsAmount))} settled, ${money(tdsAmount)} of it as TDS, against the oldest invoices first.`
+            : `${money(amount)} allocated to the oldest invoices first.`,
+        );
       }
       onClose();
     } catch (err) {
@@ -124,7 +142,33 @@ export function RecordPaymentSheet({ open, onClose, onRecorded, customerId }: { 
             <Field label="Reference" hint="UTR or cheque number" error={errors.reference}>
               <input className="input" maxLength={80} value={reference} onChange={(e) => setReference(e.target.value)} />
             </Field>
+            <Field label="TDS deducted (₹)" hint="If the customer paid the rest after deducting TDS" error={errors.tds_amount}>
+              <input
+                className="input text-right tabular-nums"
+                inputMode="decimal"
+                value={tdsAmount}
+                onChange={(e) => setTdsAmount(e.target.value.replace(/[^0-9.]/g, ""))}
+                aria-invalid={!!errors.tds_amount}
+              />
+            </Field>
+            <Field label="TDS section" hint="For example 194Q or 194C" error={errors.tds_section}>
+              <input
+                className="input font-mono uppercase"
+                maxLength={6}
+                value={tdsSection}
+                onChange={(e) => setTdsSection(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, ""))}
+                disabled={!(toNumber(tdsAmount) > 0)}
+                aria-invalid={!!errors.tds_section}
+                spellCheck={false}
+              />
+            </Field>
           </div>
+          {toNumber(tdsAmount) > 0 && toNumber(amount) > 0 ? (
+            <div className="text-[12px] text-fg-muted">
+              Settles <span className="num text-fg">{money(toNumber(amount) + toNumber(tdsAmount))}</span> of invoices: <span className="num">{money(amount)}</span> received and{" "}
+              <span className="num">{money(tdsAmount)}</span> deducted as TDS, booked to TDS receivable.
+            </div>
+          ) : null}
 
           {customer ? (
             <div className="rounded-md border border-line">

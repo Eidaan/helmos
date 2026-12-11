@@ -22,6 +22,13 @@ Modules so far, built for Indian businesses:
   account and the stock ledger always agree. A `reorder_planner` drafts transfers between
   warehouses or flags what to order; an `expiry_watcher` warns about batches that will not
   sell in time and drafts write-offs for expired stock.
+- **GST compliance**: e-invoice JSON to the IRP's public schema with plain-English checks
+  (a sandbox IRN until a live IRP connection is set up), the 24-hour cancel window,
+  GSTR-1 in the portal's offline-tool JSON checked against the ledger, a purchase
+  register, GSTR-2B import and matching (exact, probable, mismatch, missing on either
+  side), return due dates, and TDS deducted by customers on receipts. A `gst_watch` agent
+  prepares e-invoices, sends reporting to the IRP to a person, and flags missing details,
+  closing IRP windows, input credit at risk and returns due. Built from public GST rules.
 
 > Status: early but working. The API, agents, web app, demo company, tests and eval gate all
 > run locally. Not yet used in production.

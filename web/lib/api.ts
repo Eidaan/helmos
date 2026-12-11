@@ -25,13 +25,24 @@ import type {
   DocDetail,
   DocKind,
   DocRef,
+  EInvoiceDetail,
+  EInvoiceList,
+  EInvoiceStatus,
   GlAccount,
+  Gstr1Summary,
+  Gstr2bPeriod,
+  Gstr2bView,
+  GstOverview,
+  GstReturnKind,
+  GstReturnRow,
   GstSettlement,
   GstSummary,
   InboxItem,
   InboxItemDetail,
   InboxStatus,
+  InwardList,
   Invoice,
+  IrnCancelReason,
   Item,
   ItemLedger,
   JournalDetail,
@@ -57,8 +68,10 @@ import type {
   StockEntrySummary,
   StockStatus,
   StockSummary,
+  TdsReport,
   Today,
   TrialBalance,
+  UUID,
   ValidationIssue,
   ValuationCheck,
   Warehouse,
@@ -182,6 +195,40 @@ async function request<T>(method: string, path: string, opts: { body?: unknown; 
 }
 
 const get = <T,>(path: string, query?: Query) => request<T>("GET", path, { query });
+
+/**
+ * A file the API sends as an attachment, with the name from its Content-Disposition.
+ * The name is null when the header is missing or the browser hides it (a cross-origin API
+ * that does not expose the header).
+ */
+async function download(path: string): Promise<{ blob: Blob; filename: string | null }> {
+  const headers: Record<string, string> = {};
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/api${path}`, { headers, cache: "no-store" });
+  } catch {
+    throw new ApiError(0, { error: "network", message: "Can't reach the Helmos server." });
+  }
+  if (!res.ok) {
+    let body: Partial<ApiErrorBody> = {};
+    try {
+      body = (await res.json()) as Partial<ApiErrorBody>;
+    } catch {
+      /* not JSON */
+    }
+    if (res.status === 401 && typeof window !== "undefined") {
+      setToken(null);
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    }
+    throw new ApiError(res.status, { error: body.error ?? `http_${res.status}`, message: body.message ?? res.statusText, details: body.details });
+  }
+  const cd = res.headers.get("Content-Disposition") ?? "";
+  const m = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(cd);
+  const filename = m ? decodeURIComponent((m[1] ?? m[2] ?? "").trim()) : "";
+  return { blob: await res.blob(), filename: filename || null };
+}
 const post = <T,>(path: string, body?: unknown) => request<T>("POST", path, { body: body ?? {} });
 
 /* ------------------------------------------------------------------ auth */
@@ -229,6 +276,32 @@ export const listStockEntries = (opts: { kind?: StockEntryKind; status?: StockEn
   get<StockEntrySummary[]>("/inventory/entries", opts);
 export const getStockEntry = (id: string) => get<StockEntryDetail>(`/inventory/entries/${id}`);
 export const getValuationCheck = () => get<ValuationCheck>("/inventory/valuation");
+
+/* ------------------------------------------------------------------ GST */
+
+export const getGstOverview = () => get<GstOverview>("/gst/overview");
+export const listEInvoices = (opts: { status?: EInvoiceStatus; days?: number } = {}) => get<EInvoiceList>("/gst/einvoices", opts);
+export const getEInvoice = (invoiceId: string) => get<EInvoiceDetail>(`/gst/einvoices/${encodeURIComponent(invoiceId)}`);
+export const getGstr1 = (period: string) => get<Gstr1Summary>("/gst/gstr1", { period });
+/** The GSTR-1 JSON for the portal's offline tool, as a file. */
+export async function downloadGstr1(period: string): Promise<{ blob: Blob; filename: string }> {
+  const { blob, filename } = await download(`/gst/gstr1/${encodeURIComponent(period)}.json`);
+  if (filename) return { blob, filename };
+  // Without the header, name it the way the server does, from the GSTIN inside the file.
+  let gstin = "";
+  try {
+    const body = JSON.parse(await blob.text()) as { gstin?: unknown };
+    gstin = typeof body.gstin === "string" ? body.gstin.replace(/[^0-9A-Z]/g, "") : "";
+  } catch {
+    /* keep the plain name */
+  }
+  return { blob, filename: `GSTR1_${gstin || "company"}_${period.replace("-", "")}.json` };
+}
+export const listInward = (opts: { period?: string; q?: string } = {}) => get<InwardList>("/gst/inward", opts);
+export const listGstr2bPeriods = () => get<Gstr2bPeriod[]>("/gst/gstr2b");
+export const getGstr2b = (period: string) => get<Gstr2bView>(`/gst/gstr2b/${encodeURIComponent(period)}`);
+export const listGstReturns = (months = 12) => get<GstReturnRow[]>("/gst/returns", { months });
+export const getTds = (fy?: string) => get<TdsReport>("/gst/tds", { fy });
 
 /* ------------------------------------------------------------------ inbox */
 
@@ -290,7 +363,15 @@ export const createSalesOrder = (payload: {
 
 export const submitSalesOrder = (salesOrderId: string) => runCommand<DocRef>("o2c.submit_sales_order", { sales_order_id: salesOrderId });
 
-export const recordPayment = (payload: { customer_id: string; amount: string; date?: string | null; mode: string; reference?: string }) =>
+export const recordPayment = (payload: {
+  customer_id: string;
+  amount: string;
+  date?: string | null;
+  mode: string;
+  reference?: string;
+  tds_amount?: string;
+  tds_section?: string;
+}) =>
   runCommand<DocRef>("o2c.record_payment", payload);
 
 export const setAutonomy = (payload: { agent: string; action: string; level: Level; reason: string }) =>
@@ -342,3 +423,46 @@ export const createStockEntry = (payload: {
 export const submitStockEntry = (entryId: string) => runCommand<StockEntryRef>("inv.submit_stock_entry", { entry_id: entryId });
 
 export const cancelStockEntry = (payload: { entry_id: string; reason: string }) => runCommand<StockEntryRef>("inv.cancel_stock_entry", payload);
+
+/* ------------------------------------------------------------------ GST commands */
+
+export interface EInvoiceRef {
+  id: UUID;
+  number: string;
+  status: EInvoiceStatus;
+  errors?: string[];
+  irn?: string;
+  ack_no?: string;
+  ack_at?: string | null;
+  mode?: string;
+}
+
+export const prepareEInvoice = (invoiceId: string) => runCommand<EInvoiceRef>("gst.prepare_einvoice", { invoice_id: invoiceId });
+export const generateIrn = (invoiceId: string) => runCommand<EInvoiceRef>("gst.generate_irn", { invoice_id: invoiceId });
+export const cancelEInvoice = (payload: { invoice_id: string; reason: IrnCancelReason; remark: string }) => runCommand<EInvoiceRef>("gst.cancel_einvoice", payload);
+
+export const recordInwardInvoice = (payload: {
+  supplier_gstin: string;
+  supplier_name: string;
+  number: string;
+  date: string;
+  place_of_supply?: string | null;
+  taxable: string;
+  igst?: string;
+  cgst?: string;
+  sgst?: string;
+  cess?: string;
+  reverse_charge?: boolean;
+  itc_eligible?: boolean;
+  reference?: string;
+  notes?: string;
+}) => runCommand<{ id: UUID; number: string; status: string; total: string }>("gst.record_inward_invoice", payload);
+
+export const importGstr2b = (payload: { data: Record<string, unknown>; file_name: string }) =>
+  runCommand<{ id: UUID; number: string; status: string; lines?: number; counts?: Record<string, number>; itc_available?: string }>("gst.import_gstr2b", payload);
+
+export const resolve2bLine = (payload: { line_id: string; action: "link" | "accept_difference" | "ignore"; inward_id?: string; note: string }) =>
+  runCommand<{ id: UUID; number: string; status: string }>("gst.resolve_2b_line", payload);
+
+export const markReturnFiled = (payload: { kind: GstReturnKind; period: string; filed_on: string; arn: string }) =>
+  runCommand<{ id: UUID; number: string; status: string; days_late: number }>("gst.mark_return_filed", payload);

@@ -1020,3 +1020,214 @@ export interface StockEntryRef {
   status: StockEntryStatus;
   value?: Money;
 }
+
+/* ------------------------------------------------------------------ GST: e-invoices, returns, purchases, 2B, TDS */
+
+export type EInvoiceStatus = "not_prepared" | "ready" | "invalid" | "generated" | "cancelled";
+export const EINVOICE_STATUSES: EInvoiceStatus[] = ["not_prepared", "invalid", "ready", "generated", "cancelled"];
+
+export interface EInvoiceRow {
+  invoice_id: UUID;
+  number: string;
+  date: ISODate;
+  customer: string;
+  customer_gstin: string | null;
+  grand_total: Money;
+  invoice_status: string;
+  status: EInvoiceStatus;
+  errors: string[];
+  irn: string | null;
+  ack_no: string | null;
+  ack_at: ISODateTime | null;
+  /** Last day the IRP takes the invoice; only while it is not reported. */
+  report_by: ISODate | null;
+  days_left: number | null;
+}
+
+export interface EInvoiceList {
+  enabled: boolean;
+  mode: "sandbox" | "live" | string;
+  report_within_days: number | null;
+  /** Counts over the whole window, whatever the status filter. */
+  counts: Partial<Record<EInvoiceStatus, number>>;
+  invoices: EInvoiceRow[];
+}
+
+export interface EInvoiceDetail {
+  invoice_id: UUID;
+  number: string;
+  date: ISODate;
+  customer: string | null;
+  grand_total: Money;
+  status: EInvoiceStatus;
+  mode: string;
+  errors: string[];
+  payload: Record<string, unknown> | null;
+  irn: string | null;
+  ack_no: string | null;
+  ack_at: ISODateTime | null;
+  qr_data: string | null;
+  cancelled_at: ISODateTime | null;
+  cancel_reason: string | null;
+  /** The IRN can be cancelled until this moment. */
+  cancel_until: ISODateTime | null;
+  report_by: ISODate | null;
+}
+
+export type IrnCancelReason = "duplicate" | "data_entry_mistake" | "order_cancelled" | "other";
+
+export type Gstr1Section = "b2b" | "b2cl" | "b2cs";
+export const GSTR1_SECTIONS: Gstr1Section[] = ["b2b", "b2cl", "b2cs"];
+
+export interface Gstr1SectionTotal {
+  count: number;
+  taxable: Money;
+  igst: Money;
+  cgst: Money;
+  sgst: Money;
+}
+
+export interface Gstr1Documents {
+  num: number;
+  from: string;
+  to: string;
+  totnum: number;
+  cancel: number;
+  net_issue: number;
+}
+
+export interface Gstr1Summary {
+  period: string;
+  due_on: ISODate;
+  filed: { on: ISODate; arn: string } | null;
+  sections: Record<Gstr1Section, Gstr1SectionTotal>;
+  hsn_rows: number;
+  documents: Gstr1Documents | null;
+  check: { return_tax: Money; ledger_tax: Money; difference: Money };
+  /** Numbers of B2B invoices with no IRN while e-invoicing is on. */
+  einvoice_missing: string[];
+}
+
+export type Gstr2bStatus = "matched" | "probable" | "mismatch" | "missing_in_books" | "itc_not_available" | "accepted" | "ignored";
+
+export interface InwardInvoice {
+  id: UUID;
+  supplier_gstin: string;
+  supplier_name: string;
+  number: string;
+  date: ISODate;
+  taxable: Money;
+  igst: Money;
+  cgst: Money;
+  sgst: Money;
+  cess: Money;
+  total: Money;
+  itc: Money;
+  itc_eligible: boolean;
+  reverse_charge: boolean;
+  reference: string;
+  gstr2b_period: string | null;
+  gstr2b_status: Gstr2bStatus | null;
+}
+
+export interface InwardList {
+  period: string | null;
+  invoices: InwardInvoice[];
+  /** Credit on eligible invoices that are not under reverse charge. */
+  itc: Money;
+}
+
+export interface Gstr2bSummary {
+  lines: number;
+  counts: Partial<Record<Gstr2bStatus, number>>;
+  itc_available: Money;
+}
+
+export interface Gstr2bPeriod extends Gstr2bSummary {
+  id: UUID;
+  period: string;
+  generated_on: ISODate | null;
+  imported_at: ISODateTime;
+  file_name: string;
+}
+
+/** One field that differs: what the portal says against what the books say. */
+export interface Gstr2bDiff {
+  gstr2b: string;
+  books: string;
+  difference?: string;
+}
+
+export interface Gstr2bLine {
+  id: UUID;
+  supplier_gstin: string;
+  supplier_name: string;
+  number: string;
+  date: ISODate;
+  taxable: Money;
+  itc: Money;
+  total: Money;
+  reverse_charge: boolean;
+  itc_available: boolean;
+  itc_reason: string;
+  status: Gstr2bStatus;
+  diff: Record<string, Gstr2bDiff>;
+  note: string;
+  resolved_by: string | null;
+  /** The register invoice it is matched to, or the one suggested for a probable match. */
+  books: { id: UUID; number: string; date: ISODate; total: Money } | null;
+}
+
+export interface Gstr2bView {
+  period: string;
+  imported: boolean;
+  import_id?: UUID;
+  generated_on?: ISODate | null;
+  imported_at?: ISODateTime;
+  summary?: Gstr2bSummary;
+  itc: { books: Money; gstr2b: Money; matched: Money; at_risk: Money } | null;
+  lines: Gstr2bLine[];
+  /** Register invoices no 2B line matched: credit at risk. */
+  missing_in_2b: InwardInvoice[];
+}
+
+export type GstReturnKind = "gstr1" | "gstr3b";
+
+export interface GstReturnRow {
+  kind: GstReturnKind;
+  period: string;
+  due_on: ISODate;
+  filed_on: ISODate | null;
+  arn: string | null;
+  status: "filed" | "due" | "overdue";
+  days_late: number;
+}
+
+export interface TdsReceipt {
+  payment_id: UUID;
+  number: string;
+  date: ISODate;
+  quarter: string;
+  customer: string;
+  section: string | null;
+  received: Money;
+  tds: Money;
+}
+
+export interface TdsReport {
+  fy: string;
+  total: Money;
+  by_quarter: Record<string, Money>;
+  by_customer: { customer: string; pan: string | null; tds: Money; receipts: number }[];
+  receipts: TdsReceipt[];
+  ledger: { account: string | null; debits_in_year: Money | null };
+}
+
+export interface GstOverview {
+  einvoice: { enabled: boolean; mode: string; counts: Partial<Record<EInvoiceStatus, number>> };
+  /** Returns of the last two months that are not filed yet. */
+  returns: GstReturnRow[];
+  last_period: string;
+  gstr2b: { latest_period: string | null; counts: Partial<Record<Gstr2bStatus, number>>; at_risk_count: number; at_risk_itc: Money };
+  tds: { fy_total: Money };
+}
