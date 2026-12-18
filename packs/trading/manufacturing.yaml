@@ -1,4 +1,7 @@
-# Kit assembly and light manufacturing: bills of materials and work orders.
+# Kit assembly and light manufacturing: bills of materials, routings and work orders.
 # Off for a trading company; switch it on to assemble kits or gift boxes from stock.
+# The packing desk is the one work centre a trading company starts with.
 manufacturing:
   enabled: false
+  work_centres:
+    - {code: PACK, name: Packing desk, cost_centre: WH, hours_per_day: 8, days_per_week: 6, labour_rate: 180, overhead_rate: 40}

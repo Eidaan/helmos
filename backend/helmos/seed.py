@@ -699,20 +699,57 @@ def _make(s: Session, tenant_id: Any, uid: dict[str, Any], today: date, hotel: s
         "Gift boxes are packed in-house",
     )
     admin = _ctx(s, tenant_id, uid["asha"])
+    # Boxes are packed at the packing desk, then checked and labelled at a quality desk.
+    _do(
+        admin,
+        "mfg.create_work_centre",
+        {
+            "code": "QC",
+            "name": "Quality desk",
+            "cost_centre": "WH",
+            "hours_per_day": "4",
+            "labour_rate": "200",
+            "overhead_rate": "30",
+            "notes": "Half a day of the storekeeper's time",
+        },
+    )
     _do(
         admin,
         "mfg.create_bom",
         {
             "sku": "GIFT-BOX",
-            "conversion_cost": "45",
-            "notes": "Packing, ribbon and labour for one box",
+            "notes": "Two tins of tea and an infuser, packed with ribbon and a card",
             "lines": [{"sku": "TEA-250", "qty": "2"}, {"sku": "INF-01", "qty": "1"}],
+            "operations": [
+                {
+                    "work_centre": "PACK",
+                    "description": "Pack and tie ribbon",
+                    "setup_minutes": "15",
+                    "run_minutes": "6",
+                },
+                {"work_centre": "QC", "description": "Check, seal and label", "run_minutes": "2"},
+            ],
         },
     )
     on = today
     then = _at(admin, on)
+    # This morning's batch: packing ran slow, so the order closes with a small labour variance.
     wo = _do(then, "mfg.create_work_order", {"sku": "GIFT-BOX", "qty": "12", "date": on.isoformat()})
     _do(then, "mfg.release_work_order", {"work_order_id": wo["id"]})
+    _do(
+        then,
+        "mfg.confirm_operation",
+        {
+            "work_order_id": wo["id"],
+            "seq": 10,
+            "qty_good": "12",
+            "run_hours": "1.6",
+            "final": True,
+            "operator": "Dev",
+            "note": "New ribbon spool took a while to thread",
+        },
+    )
+    _do(then, "mfg.confirm_operation", {"work_order_id": wo["id"], "seq": 20, "qty_good": "12", "final": True})
     _do(then, "mfg.complete_work_order", {"work_order_id": wo["id"], "qty": "12"})
     _do(then, "mfg.close_work_order", {"work_order_id": wo["id"], "reason": "Batch packed and checked"})
 
@@ -728,6 +765,31 @@ def _make(s: Session, tenant_id: Any, uid: dict[str, Any], today: date, hotel: s
         },
     )
     _do(_at(admin, today - timedelta(days=1)), "o2c.submit_sales_order", {"sales_order_id": so["id"]})
+    # 24 more kits are on the packing desk: 16 packed so far, one ribbon torn.
+    kits = _do(
+        then,
+        "mfg.create_work_order",
+        {
+            "sku": "GIFT-BOX",
+            "qty": "24",
+            "date": on.isoformat(),
+            "due_date": (today + timedelta(days=7)).isoformat(),
+            "notes": "Kits for the Diwali rush",
+        },
+    )
+    _do(then, "mfg.release_work_order", {"work_order_id": kits["id"]})
+    _do(
+        then,
+        "mfg.confirm_operation",
+        {
+            "work_order_id": kits["id"],
+            "seq": 10,
+            "qty_good": "16",
+            "qty_scrap": "1",
+            "scrap_reason": "Ribbon torn while tying",
+            "operator": "Dev",
+        },
+    )
 
 
 STAFF = [

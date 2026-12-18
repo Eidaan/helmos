@@ -692,7 +692,8 @@ export function ReturnMaterialSheet({ open, onClose, wo, material, onDone }: { o
 export function FinishSheet({ open, onClose, wo, onDone }: { open: boolean; onClose: () => void; wo: WorkOrderDetail; onDone?: () => void }) {
   const toast = useToast();
   const s = useSubmit();
-  const remaining = Math.max(0, toNumber(wo.qty) - toNumber(wo.qty_done));
+  const last = wo.routed ? wo.operations[wo.operations.length - 1] : undefined;
+  const remaining = Math.max(0, Math.min(toNumber(wo.qty), last ? toNumber(last.qty_good) : Infinity) - toNumber(wo.qty_done));
   const [qtyIn, setQtyIn] = useState("");
   const [batch, setBatch] = useState("");
   const [made, setMade] = useState("");
@@ -713,7 +714,9 @@ export function FinishSheet({ open, onClose, wo, onDone }: { open: boolean; onCl
   const why = !positive(qtyIn)
     ? "Enter how many were made"
     : Number(qtyIn) > remaining
-      ? `${fmtQty(remaining)} ${wo.item.uom} is left to make on this order`
+      ? last
+        ? `Step ${last.seq} has passed ${fmtQty(remaining)} ${wo.item.uom} that can be received`
+        : `${fmtQty(remaining)} ${wo.item.uom} is left to make on this order`
       : wo.has_batch && !batch.trim()
         ? `${wo.item.sku} is tracked by batch; enter the batch number`
         : batch && !BATCH_RE.test(batch)
@@ -746,10 +749,10 @@ export function FinishSheet({ open, onClose, wo, onDone }: { open: boolean; onCl
       <div className="space-y-4">
         <p className="text-[13px] text-fg-muted">
           Finished {wo.item.name} goes into <span className="font-mono text-[12px] text-fg">{wo.finished_warehouse ?? "the finished goods warehouse"}</span>. Its cost is the share of materials in work
-          in progress for this quantity plus the conversion cost from the BOM.
+          in progress for this quantity plus {last ? "the same share of the hours confirmed on its operations" : "the conversion cost from the BOM"}.
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={`Quantity made (${wo.item.uom})`} required hint={`${fmtQty(remaining)} left to make`} error={s.errors.qty}>
+          <Field label={`Quantity made (${wo.item.uom})`} required hint={last ? `${fmtQty(remaining)} passed the last step` : `${fmtQty(remaining)} left to make`} error={s.errors.qty}>
             <NumInput value={qtyIn} onChange={setQtyIn} label="Quantity made" invalid={!!s.errors.qty} />
           </Field>
           <Field label="Date" hint="Today if left empty" error={s.errors.date}>

@@ -647,6 +647,24 @@ def mfg_plan(horizon_days: int = Query(default=30, ge=1, le=365), r: Req = Depen
     return MQ.plan(r.ctx, horizon_days=horizon_days)
 
 
+@router.get("/mfg/work-centres", tags=["manufacturing"])
+def mfg_work_centres(r: Req = Depends(current)) -> dict[str, Any]:
+    _mfg(r, "read:mfg.work_orders")
+    return MQ.list_work_centres(r.ctx)
+
+
+@router.get("/mfg/capacity", tags=["manufacturing"])
+def mfg_capacity(weeks: int = Query(default=6, ge=1, le=26), r: Req = Depends(current)) -> dict[str, Any]:
+    _mfg(r, "read:mfg.work_orders")
+    return MQ.capacity(r.ctx, weeks=weeks)
+
+
+@router.get("/mfg/work-centres/{code}/queue", tags=["manufacturing"])
+def mfg_dispatch(code: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _mfg(r, "read:mfg.work_orders")
+    return MQ.dispatch(r.ctx, code)
+
+
 @router.get("/mfg/wip", tags=["manufacturing"])
 def mfg_wip(r: Req = Depends(current)) -> dict[str, Any]:
     _mfg(r, "read:mfg.work_orders")

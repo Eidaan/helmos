@@ -1,4 +1,5 @@
-"""Manufacturing reads: BOMs with their cost, work orders, the production plan and the WIP check."""
+"""Manufacturing reads: BOMs with their cost and routing, work centres and their load, work orders
+with their operations and cost comparison, the production plan and the WIP check."""
 
 from __future__ import annotations
 
@@ -17,7 +18,15 @@ from ..inv.models import Warehouse
 from ..ledger import service as gl
 from ..o2c.models import Customer, Item, SalesOrder, SalesOrderLine
 from . import service as mf
-from .models import Bom, ProductionLog, WorkOrder
+from .models import (
+    Bom,
+    BomOperation,
+    OperationConfirmation,
+    ProductionLog,
+    WorkCentre,
+    WorkOrder,
+    WorkOrderOperation,
+)
 
 Z = Decimal("0")
 
@@ -60,6 +69,8 @@ def list_boms(ctx: Ctx, *, item: str | None = None, include_inactive: bool = Fal
                 "output_qty": b.output_qty,
                 "components": len(b.lines),
                 "conversion_cost": b.conversion_cost,
+                "conversion_per_unit": roll.conversion,
+                "operations": len(b.operations),
                 "unit_cost": roll.unit_cost,
                 "missing_costs": roll.missing,
                 "is_default": b.is_default,
@@ -82,6 +93,24 @@ def bom_detail(ctx: Ctx, code: str) -> dict[str, Any]:
             p_it = ctx.session.get(Item, parent.item_id)
             where_used.append({"code": parent.code, "sku": p_it.sku if p_it else "", "is_default": parent.is_default})
     price = it.rate
+    wcs = {w.id: w for w in ctx.session.execute(select(WorkCentre)).scalars()}
+    operations = []
+    for op in b.operations:
+        wc = wcs[op.work_centre_id]
+        setup, run = mf.op_hours(op, b.output_qty)
+        operations.append(
+            {
+                "seq": op.seq,
+                "work_centre": wc.code,
+                "work_centre_name": wc.name,
+                "description": op.description,
+                "setup_minutes": op.setup_minutes,
+                "run_minutes": op.run_minutes,
+                "rate": wc.rate,
+                "hours": setup + run,
+                "cost": st.money((setup + run) * wc.rate),
+            }
+        )
     return {
         "id": str(b.id),
         "code": b.code,
@@ -117,6 +146,7 @@ def bom_detail(ctx: Ctx, code: str) -> dict[str, Any]:
             "tree": [c.to_dict() for c in roll.lines],
         },
         "where_used": where_used,
+        "operations": operations,
     }
 
 
@@ -140,7 +170,20 @@ def _wo_row(wo: WorkOrder, items: dict[uuid.UUID, Item], so_numbers: dict[uuid.U
         "wip": wo.wip,
         "finished_value": wo.material_absorbed + wo.conversion_absorbed,
         "variance": wo.variance,
+        "routed": wo.routed,
+        "scrap_qty": wo.scrap_qty,
+        "operation": _current_op(wo),
     }
+
+
+def _current_op(wo: WorkOrder) -> str | None:
+    """Where a routed order stands: the first operation not yet finished."""
+    if not wo.routed or wo.status not in mf.OPEN:
+        return None
+    for op in wo.operations:
+        if op.status != "done":
+            return f"{op.seq} {op.description}"
+    return "all operations done"
 
 
 def list_work_orders(ctx: Ctx, *, status: str | None = None, item: str | None = None, limit: int = 200) -> list:
@@ -183,13 +226,11 @@ def get_work_order(ctx: Ctx, wo_id: uuid.UUID) -> dict[str, Any]:
     so = ctx.session.get(SalesOrder, wo.sales_order_id) if wo.sales_order_id else None
     cust = ctx.session.get(Customer, so.customer_id) if so else None
     row = _wo_row(wo, items, {so.id: so.number} if so else {}, ctx.today)
-    conv_planned = st.money(b.conversion_cost * wo.qty / b.output_qty) if b else Z
-    material_planned = Z
+    conv_planned = wo.planned_conversion
+    material_planned = wo.planned_material
     mats = []
     for m in wo.materials:
         it = items[m.item_id]
-        uc, _ = mf.unit_cost(ctx, it)
-        material_planned += st.money((uc or Z) * m.required_qty)
         mats.append(
             {
                 "sku": it.sku,
@@ -222,6 +263,7 @@ def get_work_order(ctx: Ctx, wo_id: uuid.UUID) -> dict[str, Any]:
             "planned_total": material_planned + conv_planned,
             "material_issued": wo.material_cost,
             "material_absorbed": wo.material_absorbed,
+            "conversion_confirmed": wo.conversion_cost,
             "conversion_absorbed": wo.conversion_absorbed,
             "wip": wo.wip,
             "variance": wo.variance,
@@ -229,6 +271,9 @@ def get_work_order(ctx: Ctx, wo_id: uuid.UUID) -> dict[str, Any]:
                 st.unit((wo.material_absorbed + wo.conversion_absorbed) / wo.qty_done) if wo.qty_done else None
             ),
         },
+        "operations": _operations(ctx, wo),
+        "confirmations": _confirmations(ctx, wo),
+        "comparison": comparison(ctx, wo, items),
         "log": [
             {
                 "kind": lg.kind,
@@ -245,6 +290,331 @@ def get_work_order(ctx: Ctx, wo_id: uuid.UUID) -> dict[str, Any]:
             for lg in logs
         ],
     }
+
+
+def _remaining_hours(wo: WorkOrder, op: WorkOrderOperation) -> Decimal:
+    """Standard hours still to run on an operation: setup if not started, and the units left."""
+    if op.status == "done" or wo.qty <= 0:
+        return Z
+    units_left = max(wo.qty - op.qty_good - op.qty_scrap, Z)
+    setup = op.setup_hours if op.actual_setup_hours == 0 and op.qty_good == 0 and op.qty_scrap == 0 else Z
+    return (setup + op.run_hours * units_left / wo.qty).quantize(mf.MILLI)
+
+
+def _operations(ctx: Ctx, wo: WorkOrder) -> list[dict[str, Any]]:
+    wcs = {w.id: w for w in ctx.session.execute(select(WorkCentre)).scalars()}
+    out = []
+    prev_good = wo.qty
+    for op in wo.operations:
+        wc = wcs[op.work_centre_id]
+        out.append(
+            {
+                "id": str(op.id),
+                "seq": op.seq,
+                "work_centre": wc.code,
+                "work_centre_name": wc.name,
+                "description": op.description,
+                "status": op.status,
+                "planned_setup_hours": op.setup_hours,
+                "planned_run_hours": op.run_hours,
+                "planned_hours": op.planned_hours,
+                "rate": op.rate,
+                "planned_cost": st.money(op.planned_hours * op.rate),
+                "qty_good": op.qty_good,
+                "qty_scrap": op.qty_scrap,
+                "ready_qty": max(prev_good - op.qty_good - op.qty_scrap, Z),
+                "actual_setup_hours": op.actual_setup_hours,
+                "actual_run_hours": op.actual_run_hours,
+                "actual_hours": op.actual_setup_hours + op.actual_run_hours,
+                "cost": op.cost,
+                "remaining_hours": _remaining_hours(wo, op),
+                "standard_run_hours_per_unit": (op.run_hours / wo.qty).quantize(Decimal("0.0001")) if wo.qty else Z,
+            }
+        )
+        prev_good = op.qty_good
+    return out
+
+
+def _confirmations(ctx: Ctx, wo: WorkOrder) -> list[dict[str, Any]]:
+    rows = list(
+        ctx.session.execute(
+            select(OperationConfirmation)
+            .where(OperationConfirmation.work_order_id == wo.id)
+            .order_by(OperationConfirmation.created_at, OperationConfirmation.id)
+        ).scalars()
+    )
+    cancelled = {r.cancels_id for r in rows if r.cancels_id}
+    seqs = {op.id: op.seq for op in wo.operations}
+    return [
+        {
+            "id": str(r.id),
+            "seq": seqs.get(r.operation_id),
+            "date": r.date,
+            "qty_good": r.qty_good,
+            "qty_scrap": r.qty_scrap,
+            "scrap_reason": r.scrap_reason,
+            "hours": r.setup_hours + r.run_hours,
+            "setup_hours": r.setup_hours,
+            "run_hours": r.run_hours,
+            "cost": r.labour_cost + r.overhead_cost,
+            "final": r.final,
+            "operator": r.operator,
+            "note": r.note,
+            "is_cancellation": r.cancels_id is not None,
+            "cancelled": r.id in cancelled,
+            "journal_entry_id": str(r.journal_entry_id) if r.journal_entry_id else None,
+            "by": r.created_by,
+            "at": r.created_at,
+        }
+        for r in rows
+    ]
+
+
+def comparison(ctx: Ctx, wo: WorkOrder, items: dict[uuid.UUID, Item]) -> dict[str, Any]:
+    """Planned, target and actual cost, line by line.
+
+    Planned is the whole order at the costs when it was raised. Target is the planned cost of
+    what has been finished so far (setup counted once). Variance is actual less target, split
+    for materials into quantity (used more or less than the BOM allows) and price (the stock
+    cost more or less than planned), and for operations into efficiency (hours above or below
+    standard).
+    """
+    share = wo.qty_done / wo.qty if wo.qty else Z
+    rows: list[dict[str, Any]] = []
+    for m in wo.materials:
+        it = items[m.item_id]
+        target_qty = mf.qty3(m.required_qty * share)
+        planned = st.money(m.required_qty * m.planned_rate)
+        target = st.money(target_qty * m.planned_rate)
+        qty_var = st.money((m.issued_qty - target_qty) * m.planned_rate)
+        price_var = m.issued_value - st.money(m.issued_qty * m.planned_rate)
+        rows.append(
+            {
+                "kind": "material",
+                "label": f"{it.sku} {it.name}",
+                "uom": it.uom,
+                "planned_qty": m.required_qty,
+                "target_qty": target_qty,
+                "actual_qty": m.issued_qty,
+                "planned": planned,
+                "target": target,
+                "actual": m.issued_value,
+                "variance": m.issued_value - target,
+                "quantity_variance": qty_var,
+                "price_variance": price_var,
+            }
+        )
+    if wo.routed:
+        wcs = {w.id: w for w in ctx.session.execute(select(WorkCentre)).scalars()}
+        for op in wo.operations:
+            target_hours = (op.setup_hours + op.run_hours * share).quantize(mf.MILLI) if share else Z
+            target = st.money(target_hours * op.rate)
+            actual_hours = op.actual_setup_hours + op.actual_run_hours
+            rows.append(
+                {
+                    "kind": "operation",
+                    "label": f"{op.seq} {op.description} at {wcs[op.work_centre_id].code}",
+                    "uom": "hours",
+                    "planned_qty": op.planned_hours,
+                    "target_qty": target_hours,
+                    "actual_qty": actual_hours,
+                    "planned": st.money(op.planned_hours * op.rate),
+                    "target": target,
+                    "actual": op.cost,
+                    "variance": op.cost - target,
+                    "efficiency_variance": st.money((actual_hours - target_hours) * op.rate),
+                }
+            )
+    else:
+        target = st.money(wo.planned_conversion * share)
+        rows.append(
+            {
+                "kind": "conversion",
+                "label": "Labour and overheads from the BOM",
+                "uom": None,
+                "planned_qty": None,
+                "target_qty": None,
+                "actual_qty": None,
+                "planned": wo.planned_conversion,
+                "target": target,
+                "actual": wo.conversion_absorbed,
+                "variance": wo.conversion_absorbed - target,
+            }
+        )
+    planned = sum((r["planned"] for r in rows), Z)
+    target = sum((r["target"] for r in rows), Z)
+    actual = sum((r["actual"] for r in rows), Z)
+    return {
+        "qty": wo.qty,
+        "qty_done": wo.qty_done,
+        "scrap_qty": wo.scrap_qty,
+        "rows": rows,
+        "planned": planned,
+        "target": target,
+        "actual": actual,
+        "variance": actual - target,
+        "planned_unit_cost": st.unit(planned / wo.qty) if wo.qty else None,
+        "actual_unit_cost": st.unit(actual / wo.qty_done) if wo.qty_done else None,
+    }
+
+
+# ------------------------------------------------------------------ work centres and capacity
+
+
+def list_work_centres(ctx: Ctx) -> dict[str, Any]:
+    mf.ensure_work_centres(ctx)
+    wcs = list(ctx.session.execute(select(WorkCentre).order_by(WorkCentre.code)).scalars())
+    month_start = ctx.today.replace(day=1)
+    booked = defaultdict(lambda: [Z, Z])
+    for wc_id, h, c in ctx.session.execute(
+        select(
+            WorkOrderOperation.work_centre_id,
+            func.sum(OperationConfirmation.setup_hours + OperationConfirmation.run_hours),
+            func.sum(OperationConfirmation.labour_cost + OperationConfirmation.overhead_cost),
+        )
+        .join(WorkOrderOperation, WorkOrderOperation.id == OperationConfirmation.operation_id)
+        .where(OperationConfirmation.date >= month_start)
+        .group_by(WorkOrderOperation.work_centre_id)
+    ).all():
+        booked[wc_id] = [Decimal(h or 0), Decimal(c or 0)]
+    load: dict[uuid.UUID, Decimal] = defaultdict(lambda: Z)
+    for wo in ctx.session.execute(select(WorkOrder).where(WorkOrder.status.in_(mf.OPEN), WorkOrder.routed)).scalars():
+        for op in wo.operations:
+            load[op.work_centre_id] += _remaining_hours(wo, op)
+    routes = dict(
+        ctx.session.execute(
+            select(BomOperation.work_centre_id, func.count(func.distinct(Bom.id)))
+            .join(Bom, Bom.id == BomOperation.bom_id)
+            .where(Bom.is_active.is_(True))
+            .group_by(BomOperation.work_centre_id)
+        ).all()
+    )
+    rows = [
+        {
+            "code": w.code,
+            "name": w.name,
+            "cost_centre": w.cost_centre,
+            "hours_per_day": w.hours_per_day,
+            "days_per_week": w.days_per_week,
+            "weekly_hours": w.weekly_hours,
+            "labour_rate": w.labour_rate,
+            "overhead_rate": w.overhead_rate,
+            "rate": w.rate,
+            "is_active": w.is_active,
+            "notes": w.notes,
+            "hours_this_month": booked[w.id][0],
+            "absorbed_this_month": booked[w.id][1],
+            "open_load_hours": load[w.id],
+            "boms": routes.get(w.id, 0),
+        }
+        for w in wcs
+    ]
+    return {"as_of": ctx.today, "rows": rows}
+
+
+def _week_start(d: date) -> date:
+    return d - timedelta(days=d.weekday())
+
+
+def capacity(ctx: Ctx, *, weeks: int = 6) -> dict[str, Any]:
+    """Load against capacity per work centre and week.
+
+    Each open operation's remaining standard hours land in the week its work order is due
+    (or starts, with no due date). Anything due before this week counts in this week, as it
+    is already late. Released and started orders are firm; drafts are shown apart.
+    """
+    mf.ensure_work_centres(ctx)
+    first = _week_start(ctx.today)
+    starts = [first + timedelta(weeks=i) for i in range(weeks)]
+    wcs = list(
+        ctx.session.execute(
+            select(WorkCentre).where(WorkCentre.is_active.is_(True)).order_by(WorkCentre.code)
+        ).scalars()
+    )
+    firm: dict[tuple[uuid.UUID, int], Decimal] = defaultdict(lambda: Z)
+    draft: dict[tuple[uuid.UUID, int], Decimal] = defaultdict(lambda: Z)
+    late: dict[uuid.UUID, Decimal] = defaultdict(lambda: Z)
+    beyond: dict[uuid.UUID, Decimal] = defaultdict(lambda: Z)
+    for wo in ctx.session.execute(select(WorkOrder).where(WorkOrder.status.in_(mf.OPEN), WorkOrder.routed)).scalars():
+        when = wo.due_date or wo.date
+        idx = 0 if when < first else (when - first).days // 7
+        for op in wo.operations:
+            h = _remaining_hours(wo, op)
+            if not h:
+                continue
+            if idx >= weeks:
+                beyond[op.work_centre_id] += h
+                continue
+            (draft if wo.status == "draft" else firm)[(op.work_centre_id, idx)] += h
+            if when < ctx.today and wo.status != "draft":
+                late[op.work_centre_id] += h
+    rows = []
+    for w in wcs:
+        cap = w.weekly_hours
+        cells = []
+        for i, st_ in enumerate(starts):
+            f, d = firm[(w.id, i)], draft[(w.id, i)]
+            cells.append(
+                {
+                    "week": st_,
+                    "capacity": cap,
+                    "firm": f,
+                    "draft": d,
+                    "load_pct": round(f / cap * 100) if cap else None,
+                }
+            )
+        rows.append(
+            {
+                "code": w.code,
+                "name": w.name,
+                "weekly_hours": cap,
+                "weeks": cells,
+                "late_hours": late[w.id],
+                "later_hours": beyond[w.id],
+                "overloaded": [c["week"] for c in cells if c["firm"] > cap],
+            }
+        )
+    return {"as_of": ctx.today, "weeks": starts, "rows": rows}
+
+
+def dispatch(ctx: Ctx, code: str) -> dict[str, Any]:
+    """The queue at one work centre: open operations, earliest due first."""
+    wc = mf.work_centre(ctx, code)
+    rows = []
+    q = (
+        select(WorkOrderOperation, WorkOrder)
+        .join(WorkOrder, WorkOrder.id == WorkOrderOperation.work_order_id)
+        .where(
+            WorkOrderOperation.work_centre_id == wc.id,
+            WorkOrderOperation.status != "done",
+            WorkOrder.status.in_(("released", "in_progress")),
+        )
+    )
+    pairs = list(ctx.session.execute(q).all())
+    items = _items(ctx, {wo.item_id for _, wo in pairs})
+    for op, wo in pairs:
+        before = [o for o in wo.operations if o.seq < op.seq]
+        prev_good = before[-1].qty_good if before else wo.qty
+        it = items[wo.item_id]
+        rows.append(
+            {
+                "work_order_id": str(wo.id),
+                "number": wo.number,
+                "item": {"sku": it.sku, "name": it.name, "uom": it.uom},
+                "seq": op.seq,
+                "description": op.description,
+                "status": op.status,
+                "qty": wo.qty,
+                "qty_good": op.qty_good,
+                "qty_scrap": op.qty_scrap,
+                "ready_qty": max(prev_good - op.qty_good - op.qty_scrap, Z),
+                "remaining_hours": _remaining_hours(wo, op),
+                "due_date": wo.due_date,
+                "late": wo.due_date is not None and wo.due_date < ctx.today,
+            }
+        )
+    rows.sort(key=lambda r: (r["due_date"] or date.max, r["number"], r["seq"]))
+    return {"code": wc.code, "name": wc.name, "rows": rows}
 
 
 # ------------------------------------------------------------------ plan

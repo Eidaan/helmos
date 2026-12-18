@@ -185,10 +185,23 @@ class InventoryConfig(_Strict):
         return self
 
 
+class WorkCentreSeed(_Strict):
+    """A machine, line or desk where operations run, with what an hour there costs."""
+
+    code: str = Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{0,19}$")
+    name: str
+    cost_centre: str | None = None  # whose cost the hours absorb
+    hours_per_day: Decimal = Field(default=Decimal("8"), gt=0, le=24)
+    days_per_week: int = Field(default=6, ge=1, le=7)
+    labour_rate: Decimal = Field(default=Decimal("0"), ge=0)  # rupees an hour
+    overhead_rate: Decimal = Field(default=Decimal("0"), ge=0)  # rupees an hour
+
+
 class ManufacturingConfig(_Strict):
     """Making goods from components with bills of materials and work orders. Needs inventory."""
 
     enabled: bool = False
+    work_centres: list[WorkCentreSeed] = Field(default_factory=list)  # created when manufacturing starts
     materials_warehouse: str | None = None  # where components are issued from by default
     finished_warehouse: str | None = None  # where finished goods are received by default
     backflush: bool = True  # completing a work order issues whatever its output still needs

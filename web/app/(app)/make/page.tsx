@@ -175,8 +175,9 @@ export default function MakeOverviewPage() {
                           </span>
                         </td>
                         <td className="whitespace-nowrap text-fg-muted">{w.sales_order ?? "Stock"}</td>
-                        <td>
+                        <td className="whitespace-nowrap">
                           <WorkOrderStatusBadge status={w.status} />
+                          {w.operation ? <div className="mt-0.5 max-w-[180px] truncate text-[12px] text-fg-subtle">At {w.operation}</div> : null}
                         </td>
                         <td className="num text-fg-muted">{toNumber(w.wip) ? money(w.wip) : "—"}</td>
                       </tr>

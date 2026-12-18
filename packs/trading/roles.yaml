@@ -61,6 +61,8 @@ roles:
       - mfg.issue_materials
       - mfg.return_materials
       - mfg.complete_work_order
+      - mfg.confirm_operation
+      - mfg.cancel_confirmation
       - read:mfg.*
       - o2c.create_delivery
       - o2c.submit_delivery

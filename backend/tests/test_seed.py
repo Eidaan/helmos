@@ -89,9 +89,12 @@ def test_demo_seed_builds_a_believable_company() -> None:
         assert any(i.command == "gst.resolve_2b_line" for i in pending)
         assert GSTQ.gstr1(ctx, "2026-11")["check"]["difference"] == 0
         assert GSTQ.tds(ctx, "2026-27")["total"] > 0
-        # Making: one batch of gift boxes closed, and a draft for the hotel's order.
+        # Making: one routed batch closed, one on the packing desk, and a draft for the hotel's order.
         assert MQ.wip_check(ctx)["difference"] == 0
-        assert [w["status"] for w in MQ.list_work_orders(ctx)] == ["draft", "closed"]
+        assert [w["status"] for w in MQ.list_work_orders(ctx)] == ["draft", "in_progress", "closed"]
+        assert {w["code"] for w in MQ.list_work_centres(ctx)["rows"]} == {"PACK", "QC"}
+        busy = MQ.list_work_orders(ctx, status="in_progress")[0]
+        assert busy["routed"] and busy["scrap_qty"] == 1
         assert MQ.list_work_orders(ctx, status="draft")[0]["sales_order"]
         # People: November paid through payroll, PF and ESI due on the 15th, a leave request waiting.
         runs = HQ.list_runs(ctx)

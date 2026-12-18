@@ -1905,6 +1905,9 @@ export interface BomSummary {
   is_active: boolean;
   /** Work orders raised on this BOM, cancelled ones left out. */
   work_orders: number;
+  conversion_per_unit?: Money;
+  /** Routing steps; conversion then comes from their hours. */
+  operations?: number;
 }
 
 export interface BomLine {
@@ -1955,6 +1958,7 @@ export interface BomDetail {
     tree: CostNode[];
   };
   where_used: { code: string; sku: string; is_default: boolean }[];
+  operations: BomOperationRow[];
 }
 
 export interface WorkOrderSummary {
@@ -1972,6 +1976,11 @@ export interface WorkOrderSummary {
   wip: Money;
   finished_value: Money;
   variance: Money;
+  /** Costed from routing operations and their confirmations, not the BOM's flat conversion cost. */
+  routed: boolean;
+  scrap_qty: Decimal;
+  /** Where a routed open order stands, e.g. "20 Check and label". */
+  operation: string | null;
 }
 
 export interface WorkOrderMaterial {
@@ -1995,7 +2004,7 @@ export interface WorkOrderShortage {
   short: Decimal;
 }
 
-export type ProductionLogKind = "issue" | "return" | "finish" | "close";
+export type ProductionLogKind = "issue" | "return" | "confirm" | "finish" | "close";
 
 export interface ProductionLogRow {
   kind: ProductionLogKind | string;
@@ -2016,10 +2025,92 @@ export interface WorkOrderCost {
   planned_total: Money;
   material_issued: Money;
   material_absorbed: Money;
+  /** Hours confirmed on operations, charged to work in progress. */
+  conversion_confirmed: Money;
   conversion_absorbed: Money;
   wip: Money;
   variance: Money;
   unit_cost: Money | null;
+}
+
+export type OperationStatus = "pending" | "started" | "done";
+
+export interface WorkOrderOperation {
+  id: UUID;
+  seq: number;
+  work_centre: string;
+  work_centre_name: string;
+  description: string;
+  status: OperationStatus;
+  planned_setup_hours: Decimal;
+  planned_run_hours: Decimal;
+  planned_hours: Decimal;
+  /** Labour and overhead an hour. */
+  rate: Money;
+  planned_cost: Money;
+  qty_good: Decimal;
+  qty_scrap: Decimal;
+  /** Good units the step before has passed on and this one has not reported yet. */
+  ready_qty: Decimal;
+  actual_setup_hours: Decimal;
+  actual_run_hours: Decimal;
+  actual_hours: Decimal;
+  cost: Money;
+  remaining_hours: Decimal;
+  standard_run_hours_per_unit: Decimal;
+}
+
+export interface OperationConfirmationRow {
+  id: UUID;
+  seq: number | null;
+  date: ISODate;
+  qty_good: Decimal;
+  qty_scrap: Decimal;
+  scrap_reason: string | null;
+  hours: Decimal;
+  setup_hours: Decimal;
+  run_hours: Decimal;
+  cost: Money;
+  final: boolean;
+  operator: string | null;
+  note: string;
+  /** This row takes back an earlier one. */
+  is_cancellation: boolean;
+  /** A later row took this one back. */
+  cancelled: boolean;
+  journal_entry_id: UUID | null;
+  by: string;
+  at: ISODateTime;
+}
+
+export interface CostComparisonRow {
+  kind: "material" | "operation" | "conversion";
+  label: string;
+  uom: string | null;
+  planned_qty: Decimal | null;
+  target_qty: Decimal | null;
+  actual_qty: Decimal | null;
+  planned: Money;
+  target: Money;
+  actual: Money;
+  variance: Money;
+  quantity_variance?: Money;
+  price_variance?: Money;
+  efficiency_variance?: Money;
+}
+
+export interface CostComparison {
+  qty: Decimal;
+  qty_done: Decimal;
+  scrap_qty: Decimal;
+  rows: CostComparisonRow[];
+  planned: Money;
+  /** Planned cost of what has been finished so far. */
+  target: Money;
+  actual: Money;
+  variance: Money;
+  planned_unit_cost: Money | null;
+  actual_unit_cost: Money | null;
 }
 
 export interface WorkOrderDetail extends WorkOrderSummary {
@@ -2036,8 +2127,96 @@ export interface WorkOrderDetail extends WorkOrderSummary {
   materials: WorkOrderMaterial[];
   shortages: WorkOrderShortage[];
   cost: WorkOrderCost;
+  operations: WorkOrderOperation[];
+  confirmations: OperationConfirmationRow[];
+  comparison: CostComparison;
   log: ProductionLogRow[];
   activity: AuditEvent[];
+}
+
+export interface WorkCentre {
+  code: string;
+  name: string;
+  cost_centre: string | null;
+  hours_per_day: Decimal;
+  days_per_week: number;
+  weekly_hours: Decimal;
+  labour_rate: Money;
+  overhead_rate: Money;
+  rate: Money;
+  is_active: boolean;
+  notes: string;
+  hours_this_month: Decimal;
+  absorbed_this_month: Money;
+  open_load_hours: Decimal;
+  /** Active BOMs that route through it. */
+  boms: number;
+}
+
+export interface WorkCentreList {
+  as_of: ISODate;
+  rows: WorkCentre[];
+}
+
+export interface CapacityCell {
+  week: ISODate;
+  capacity: Decimal;
+  /** Released and started work orders. */
+  firm: Decimal;
+  draft: Decimal;
+  load_pct: number | null;
+}
+
+export interface CapacityRow {
+  code: string;
+  name: string;
+  weekly_hours: Decimal;
+  weeks: CapacityCell[];
+  late_hours: Decimal;
+  later_hours: Decimal;
+  overloaded: ISODate[];
+}
+
+export interface CapacityPlan {
+  as_of: ISODate;
+  weeks: ISODate[];
+  rows: CapacityRow[];
+}
+
+export interface DispatchRow {
+  work_order_id: UUID;
+  number: string;
+  item: MfgItemRef;
+  seq: number;
+  description: string;
+  status: OperationStatus;
+  qty: Decimal;
+  qty_good: Decimal;
+  qty_scrap: Decimal;
+  ready_qty: Decimal;
+  remaining_hours: Decimal;
+  due_date: ISODate | null;
+  late: boolean;
+}
+
+export interface DispatchQueue {
+  code: string;
+  name: string;
+  rows: DispatchRow[];
+}
+
+export interface BomOperationRow {
+  seq: number;
+  work_centre: string;
+  work_centre_name: string;
+  description: string;
+  setup_minutes: Decimal;
+  /** Minutes for one unit. */
+  run_minutes: Decimal;
+  rate: Money;
+  /** Hours for one batch of output_qty. */
+  hours: Decimal;
+  cost: Money;
 }
 
 export interface PlanMake {

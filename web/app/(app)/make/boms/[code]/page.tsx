@@ -7,6 +7,7 @@ import { actorName } from "@/components/books";
 import { Note } from "@/components/books-actions";
 import { BomLink, CostTree, MakeError, MfgOff, mfgOff } from "@/components/make";
 import { BomStatusSheet, NewWorkOrderSheet, type BomChange } from "@/components/make-actions";
+import { RoutingCard, RoutingSheet } from "@/components/routing";
 import { ItemLink, Qty } from "@/components/stock";
 import { Badge, Button, Card, KV, LoadingRows, PageHeader, Section } from "@/components/ui";
 import { getBom } from "@/lib/api";
@@ -24,6 +25,7 @@ export default function BomPage() {
   const bom = useApi(() => getBom(ref), [ref]);
   const [change, setChange] = useState<BomChange | null>(null);
   const [drafting, setDrafting] = useState(false);
+  const [routing, setRouting] = useState(false);
   const b = bom.data;
 
   if (bom.loading && !b) return <LoadingRows rows={12} />;
@@ -96,6 +98,7 @@ export default function BomPage() {
           {!b.is_active ? <Note tone="neutral">This BOM is retired. Work orders already raised on it keep it; new work orders can&apos;t use it.</Note> : null}
 
           <LinesCard bom={b} />
+          <RoutingCard bom={b} canEdit={can("mfg.set_bom_routing")} onEdit={() => setRouting(true)} />
 
           <Card title="Cost roll-up">
             <CostTree tree={b.cost.tree} />
@@ -130,6 +133,7 @@ export default function BomPage() {
         </aside>
       </div>
 
+      <RoutingSheet open={routing} onClose={() => setRouting(false)} bom={b} onDone={bom.reload} />
       <BomStatusSheet open={!!change} change={change} onClose={() => setChange(null)} bom={b} onDone={bom.reload} />
       <NewWorkOrderSheet open={drafting} onClose={() => setDrafting(false)} preset={{ sku: b.item.sku, bom: b.is_default ? undefined : b.code }} />
     </div>
@@ -140,7 +144,16 @@ function facts(b: BomDetail): [ReactNode, ReactNode][] {
   const rows: [ReactNode, ReactNode][] = [
     ["Makes", <ItemLink key="it" sku={b.item.sku} name={b.item.name} />],
     ["Batch", <Qty key="q" className="num" value={b.output_qty} uom={b.item.uom} />],
-    ["Conversion", <span key="c" className="num">{money(b.conversion_cost)} a batch</span>],
+    [
+      "Conversion",
+      b.operations.length ? (
+        `From ${b.operations.length} routing step${b.operations.length === 1 ? "" : "s"}`
+      ) : (
+        <span key="c" className="num">
+          {money(b.conversion_cost)} a batch
+        </span>
+      ),
+    ],
   ];
   if (b.notes) rows.push(["Notes", <span key="n" className="whitespace-pre-line">{b.notes}</span>]);
   rows.push(["Created by", actorName(b.created_by)]);

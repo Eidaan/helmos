@@ -9,6 +9,7 @@ import { actorName, reportOutcome } from "@/components/books";
 import { Note } from "@/components/books-actions";
 import { BomLink, LateBadge, LOG_LABEL, MakeError, MfgOff, mfgOff, Progress, WorkOrderStatusBadge } from "@/components/make";
 import { CancelWorkOrderSheet, CloseWorkOrderSheet, FinishSheet, IssueMaterialsSheet, ReturnMaterialSheet } from "@/components/make-actions";
+import { CancelConfirmationSheet, ComparisonCard, ConfirmationsCard, ConfirmSheet, OperationsCard } from "@/components/routing";
 import { AgentDraftedBy, ItemLink, Qty } from "@/components/stock";
 import { useToast } from "@/components/toast";
 import { Button, Card, KV, LoadingRows, PageHeader, Section } from "@/components/ui";
@@ -16,7 +17,7 @@ import { ApiError, getWorkOrder, releaseWorkOrder } from "@/lib/api";
 import { date, dateTime, money, qty, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
-import type { WorkOrderDetail, WorkOrderMaterial } from "@/lib/types";
+import type { OperationConfirmationRow, WorkOrderDetail, WorkOrderMaterial, WorkOrderOperation } from "@/lib/types";
 
 const BACK = { href: "/make/work-orders", label: "Work orders" };
 
@@ -28,6 +29,8 @@ export default function WorkOrderPage() {
   const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState<"issue" | "finish" | "close" | "cancel" | null>(null);
   const [returning, setReturning] = useState<WorkOrderMaterial | null>(null);
+  const [confirming, setConfirming] = useState<WorkOrderOperation | null>(null);
+  const [undoing, setUndoing] = useState<OperationConfirmationRow | null>(null);
   const w = order.data;
 
   if (order.loading && !w) return <LoadingRows rows={12} />;
@@ -53,7 +56,11 @@ export default function WorkOrderPage() {
   const left = w.materials.some((m) => toNumber(m.left_qty) > 0);
   const canRelease = w.status === "draft" && can("mfg.release_work_order");
   const canIssue = running && left && can("mfg.issue_materials");
-  const canFinish = running && toNumber(w.qty_done) < toNumber(w.qty) && can("mfg.complete_work_order");
+  const last = w.routed ? w.operations[w.operations.length - 1] : undefined;
+  const passed = last ? toNumber(last.qty_good) - toNumber(w.qty_done) : Infinity;
+  const canFinish = running && toNumber(w.qty_done) < toNumber(w.qty) && passed > 0 && can("mfg.complete_work_order");
+  const canConfirm = w.routed && can("mfg.confirm_operation");
+  const canUndo = w.routed && (running || w.status === "completed") && can("mfg.cancel_confirmation");
   const canClose = (w.status === "in_progress" || w.status === "completed" || (w.status === "released" && !nothingMoved)) && can("mfg.close_work_order");
   const canCancel = (w.status === "draft" || w.status === "released") && nothingMoved && can("mfg.cancel_work_order");
   const canReturn = (w.status === "in_progress" || w.status === "completed") && can("mfg.return_materials");
@@ -145,8 +152,11 @@ export default function WorkOrderPage() {
             </div>
           </Card>
 
+          {w.routed && w.operations.length ? <OperationsCard wo={w} canConfirm={canConfirm} onConfirm={setConfirming} /> : null}
           <MaterialsCard wo={w} canReturn={canReturn} onReturn={setReturning} />
+          <ConfirmationsCard wo={w} canCancel={canUndo} onCancel={setUndoing} />
           <CostCard wo={w} />
+          {w.status !== "draft" && w.status !== "cancelled" ? <ComparisonCard wo={w} /> : null}
           <LogCard wo={w} />
         </div>
 
@@ -162,6 +172,8 @@ export default function WorkOrderPage() {
       <CloseWorkOrderSheet open={sheet === "close"} onClose={() => setSheet(null)} wo={w} onDone={order.reload} />
       <CancelWorkOrderSheet open={sheet === "cancel"} onClose={() => setSheet(null)} wo={w} onDone={order.reload} />
       <ReturnMaterialSheet open={!!returning} onClose={() => setReturning(null)} wo={w} material={returning} onDone={order.reload} />
+      <ConfirmSheet open={!!confirming} onClose={() => setConfirming(null)} wo={w} op={confirming} onDone={order.reload} />
+      <CancelConfirmationSheet open={!!undoing} onClose={() => setUndoing(null)} wo={w} conf={undoing} onDone={order.reload} />
     </div>
   );
 }
@@ -173,6 +185,7 @@ function facts(w: WorkOrderDetail): [ReactNode, ReactNode][] {
       <Progress done={w.qty_done} total={w.qty} uom={w.item.uom} />
     </span>],
     ["Bill of materials", w.bom ? <BomLink key="bom" code={w.bom} /> : "—"],
+    ["Costed by", w.routed ? `Routing, ${w.operations.length} step${w.operations.length === 1 ? "" : "s"}` : "Flat conversion cost from the BOM"],
     ["Started", date(w.date)],
     ["Due", <span key="due" className={w.late ? "text-danger" : undefined}>{date(w.due_date)}</span>],
   ];
@@ -195,6 +208,8 @@ function facts(w: WorkOrderDetail): [ReactNode, ReactNode][] {
       {w.finished_warehouse ?? "—"}
     </span>,
   ]);
+  if (w.operation) rows.push(["Now at", w.operation]);
+  if (toNumber(w.scrap_qty)) rows.push(["Scrapped", <span key="sc" className="text-danger">{qty(w.scrap_qty)} {w.item.uom}</span>]);
   if (w.notes) rows.push(["Notes", <span key="n" className="whitespace-pre-line">{w.notes}</span>]);
   const agent = w.created_by.startsWith("agent:") ? w.created_by.slice(6) : null;
   rows.push([
@@ -280,7 +295,7 @@ function CostRow({ label, planned, actual, strong, hint }: { label: ReactNode; p
 
 function CostCard({ wo: w }: { wo: WorkOrderDetail }) {
   const c = w.cost;
-  const actualTotal = toNumber(c.material_issued) + toNumber(c.conversion_absorbed);
+  const actualTotal = toNumber(c.material_issued) + toNumber(w.routed ? c.conversion_confirmed : c.conversion_absorbed);
   const plannedUnit = toNumber(w.qty) ? toNumber(c.planned_total) / toNumber(w.qty) : null;
   const wip = toNumber(c.wip);
   const variance = toNumber(c.variance);
@@ -297,7 +312,12 @@ function CostCard({ wo: w }: { wo: WorkOrderDetail }) {
           </thead>
           <tbody>
             <CostRow label="Material" planned={c.planned_material} actual={c.material_issued} hint="issued" />
-            <CostRow label="Conversion" planned={c.planned_conversion} actual={c.conversion_absorbed} hint="labour and overhead" />
+            <CostRow
+              label="Conversion"
+              planned={c.planned_conversion}
+              actual={w.routed ? c.conversion_confirmed : c.conversion_absorbed}
+              hint={w.routed ? "hours confirmed" : "labour and overhead"}
+            />
             <CostRow label="Total" planned={c.planned_total} actual={actualTotal} strong />
           </tbody>
         </table>
@@ -331,7 +351,7 @@ function LogCard({ wo: w }: { wo: WorkOrderDetail }) {
   return (
     <Card title="Production log">
       {!w.log.length ? (
-        <div className="px-4 py-6 text-center text-[13px] text-fg-muted">Nothing booked yet. Issued materials, returns and finished goods show here.</div>
+        <div className="px-4 py-6 text-center text-[13px] text-fg-muted">Nothing booked yet. Issued materials, confirmed hours, returns and finished goods show here.</div>
       ) : (
         <div className="overflow-x-auto">
           <table className="table">

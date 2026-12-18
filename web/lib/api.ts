@@ -50,6 +50,9 @@ import type {
   BomDetail,
   BomRef,
   BomSummary,
+  CapacityPlan,
+  DispatchQueue,
+  WorkCentreList,
   MfgOverview,
   MfgPlan,
   WipCheck,
@@ -133,6 +136,7 @@ import type {
   SalesOrder,
   SalesReport,
   ISODate,
+  Decimal,
   Money,
   ReasonCode,
   StockAgeing,
@@ -436,6 +440,9 @@ export const listWorkOrders = (opts: { status?: WorkOrderFilter; item?: string; 
 export const getWorkOrder = (id: string) => get<WorkOrderDetail>(`/mfg/work-orders/${encodeURIComponent(id)}`);
 export const getMfgPlan = (horizonDays?: number) => get<MfgPlan>("/mfg/plan", { horizon_days: horizonDays });
 export const getWipCheck = () => get<WipCheck>("/mfg/wip");
+export const listWorkCentres = () => get<WorkCentreList>("/mfg/work-centres");
+export const getCapacity = (weeks?: number) => get<CapacityPlan>("/mfg/capacity", { weeks });
+export const getDispatchQueue = (code: string) => get<DispatchQueue>(`/mfg/work-centres/${encodeURIComponent(code)}/queue`);
 
 /* ------------------------------------------------------------------ HR and payroll */
 
@@ -768,12 +775,21 @@ export interface BomLineIn {
   scrap_pct?: string;
 }
 
+export interface OperationIn {
+  seq?: number;
+  work_centre: string;
+  description: string;
+  setup_minutes?: string;
+  run_minutes?: string;
+}
+
 export const createBom = (payload: {
   sku: string;
   code?: string;
   output_qty?: string;
   conversion_cost?: string;
   lines: BomLineIn[];
+  operations?: OperationIn[];
   make_default?: boolean;
   notes?: string;
 }) => runCommand<BomRef>("mfg.create_bom", payload);
@@ -812,6 +828,60 @@ export const completeWorkOrder = (payload: { work_order_id: string; qty: string;
 export const closeWorkOrder = (payload: { work_order_id: string; reason: string; date?: string }) => runCommand<WorkOrderRef>("mfg.close_work_order", payload);
 
 export const cancelWorkOrder = (payload: { work_order_id: string; reason: string }) => runCommand<WorkOrderRef>("mfg.cancel_work_order", payload);
+
+export interface WorkCentreRef {
+  code: string;
+  name: string;
+  rate: Money;
+  is_active: boolean;
+}
+
+export interface WorkCentreIn {
+  code: string;
+  name?: string;
+  cost_centre?: string;
+  hours_per_day?: string;
+  days_per_week?: number;
+  labour_rate?: string;
+  overhead_rate?: string;
+  notes?: string;
+}
+
+export const createWorkCentre = (payload: WorkCentreIn) => runCommand<WorkCentreRef>("mfg.create_work_centre", { ...payload });
+export const updateWorkCentre = (payload: WorkCentreIn & { clear_cost_centre?: boolean; is_active?: boolean }) =>
+  runCommand<WorkCentreRef>("mfg.update_work_centre", { ...payload });
+
+/** An empty list of operations with a conversion cost takes the routing off. */
+export const setBomRouting = (payload: { code: string; operations: OperationIn[]; conversion_cost?: string; reason: string }) =>
+  runCommand<{ code: string; operations: number; conversion_per_unit: Money; unit_cost: Money | null }>("mfg.set_bom_routing", payload);
+
+export interface ConfirmationRef {
+  id: string;
+  number: string;
+  seq: number;
+  status: string;
+  hours: Decimal;
+  cost: Money;
+  qty_good: Decimal;
+  wip: Money;
+}
+
+export const confirmOperation = (payload: {
+  work_order_id: string;
+  seq: number;
+  qty_good?: string;
+  qty_scrap?: string;
+  scrap_reason?: string;
+  setup_hours?: string;
+  run_hours?: string;
+  final?: boolean;
+  operator?: string;
+  note?: string;
+  date?: string;
+}) => runCommand<ConfirmationRef>("mfg.confirm_operation", payload);
+
+export const cancelConfirmation = (payload: { confirmation_id: string; reason: string }) =>
+  runCommand<{ number: string; seq: number; status: string; wip: Money }>("mfg.cancel_confirmation", payload);
 
 /* ------------------------------------------------------------------ GST commands */
 

@@ -1,4 +1,5 @@
-"""Manufacturing helpers: BOM lookups and explosion, cost roll-up, and material needs."""
+"""Manufacturing helpers: BOM lookups and explosion, work centres and routings, cost roll-up,
+and material needs."""
 
 from __future__ import annotations
 
@@ -9,15 +10,17 @@ from typing import Any
 
 from sqlalchemy import func, select
 
+from ...kernel.config import CompanyConfig
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState, NotFound
 from ..inv import service as st
 from ..inv.models import StockBin, Warehouse
 from ..o2c.models import Item
-from .models import Bom, WorkOrder
+from .models import Bom, BomOperation, WorkCentre, WorkOrder
 
 Z = Decimal("0")
 MILLI = Decimal("0.001")
+SIXTY = Decimal("60")
 HUNDRED = Decimal("100")
 OPEN = ("draft", "released", "in_progress")  # work orders that will still make something
 
@@ -34,6 +37,75 @@ def enabled(ctx: Ctx) -> bool:
 def require_enabled(ctx: Ctx) -> None:
     if not enabled(ctx):
         raise InvalidState("manufacturing is not switched on for this company")
+
+
+# ------------------------------------------------------------------ work centres
+
+
+def seed_work_centres(ctx: Ctx, config: CompanyConfig) -> int:
+    """Create the pack's work centres that the company does not have yet."""
+    if not config.manufacturing.enabled:
+        return 0
+    from ..ledger.models import CostCentre
+
+    have = set(ctx.session.execute(select(WorkCentre.code)).scalars())
+    centres = set(ctx.session.execute(select(CostCentre.code)).scalars()) if config.controlling.enabled else set()
+    n = 0
+    for w in config.manufacturing.work_centres:
+        if w.code in have:
+            continue
+        ctx.session.add(
+            WorkCentre(
+                tenant_id=ctx.tenant_id,
+                code=w.code,
+                name=w.name,
+                cost_centre=w.cost_centre if w.cost_centre in centres else None,
+                hours_per_day=w.hours_per_day,
+                days_per_week=w.days_per_week,
+                labour_rate=w.labour_rate,
+                overhead_rate=w.overhead_rate,
+                created_at=ctx.now,
+            )
+        )
+        n += 1
+    ctx.session.flush()
+    return n
+
+
+def ensure_work_centres(ctx: Ctx) -> None:
+    """Companies that switched manufacturing on before routings existed get the pack's centres."""
+    if enabled(ctx) and not ctx.session.execute(select(WorkCentre.id).limit(1)).first():
+        seed_work_centres(ctx, ctx.config)
+
+
+def work_centre(ctx: Ctx, code: str) -> WorkCentre:
+    ensure_work_centres(ctx)
+    wc = ctx.session.execute(select(WorkCentre).where(WorkCentre.code == code)).scalar_one_or_none()
+    if wc is None:
+        raise NotFound(f"work centre {code} not found")
+    return wc
+
+
+def hours(minutes: Decimal) -> Decimal:
+    return (minutes / SIXTY).quantize(MILLI)
+
+
+def op_hours(op: BomOperation, qty: Decimal) -> tuple[Decimal, Decimal]:
+    """Standard setup and run hours for making ``qty`` with one routing step."""
+    return hours(op.setup_minutes), hours(op.run_minutes * qty)
+
+
+def conversion_for(ctx: Ctx, b: Bom, qty: Decimal) -> Decimal:
+    """Standard labour and overhead for ``qty``: from the routing's hours, else the flat cost."""
+    if not b.operations:
+        return st.money(b.conversion_cost * qty / b.output_qty)
+    total = Z
+    for op in b.operations:
+        wc = ctx.session.get(WorkCentre, op.work_centre_id)
+        assert wc is not None
+        setup, run = op_hours(op, qty)
+        total += (setup + run) * wc.rate
+    return st.money(total)
 
 
 def bom(ctx: Ctx, code: str) -> Bom:
@@ -170,10 +242,11 @@ def roll_up(ctx: Ctx, b: Bom, depth: int = 0) -> RollUp:
         cost = st.money(uc * q) if uc is not None else None
         material += cost or Z
         lines.append(CostLine(it.sku, it.name, q, uc, cost, source, children))
-    per_unit = (material + b.conversion_cost) / b.output_qty
+    conversion = conversion_for(ctx, b, b.output_qty)
+    per_unit = (material + conversion) / b.output_qty
     return RollUp(
         material=st.money(material / b.output_qty),
-        conversion=st.money(b.conversion_cost / b.output_qty),
+        conversion=st.money(conversion / b.output_qty),
         unit_cost=None if missing else st.unit(per_unit),
         lines=lines,
         missing=sorted(set(missing)),

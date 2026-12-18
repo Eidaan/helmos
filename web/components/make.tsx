@@ -13,11 +13,12 @@ import { Badge, Button, Card, EmptyState, ErrorState, Tabs, type Tone } from "./
 
 /* ------------------------------------------------------------------ sections */
 
-type MakeTab = "/make" | "/make/work-orders" | "/make/boms";
+type MakeTab = "/make" | "/make/work-orders" | "/make/boms" | "/make/work-centres";
 const SECTIONS: { value: MakeTab; label: string; perm: string }[] = [
   { value: "/make", label: "Overview", perm: "read:mfg.work_orders" },
   { value: "/make/work-orders", label: "Work orders", perm: "read:mfg.work_orders" },
   { value: "/make/boms", label: "Bills of materials", perm: "read:mfg.boms" },
+  { value: "/make/work-centres", label: "Work centres", perm: "read:mfg.work_orders" },
 ];
 
 export function useMakeSections() {
@@ -30,7 +31,13 @@ export function MakeTabs({ className }: { className?: string }) {
   const pathname = usePathname();
   const router = useRouter();
   const sections = useMakeSections();
-  const value: MakeTab = pathname.startsWith("/make/work-orders") ? "/make/work-orders" : pathname.startsWith("/make/boms") ? "/make/boms" : "/make";
+  const value: MakeTab = pathname.startsWith("/make/work-orders")
+    ? "/make/work-orders"
+    : pathname.startsWith("/make/boms")
+      ? "/make/boms"
+      : pathname.startsWith("/make/work-centres")
+        ? "/make/work-centres"
+        : "/make";
   return <Tabs className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
 }
 
@@ -94,6 +101,7 @@ export function LateBadge() {
 export const LOG_LABEL: Record<string, string> = {
   issue: "Materials issued",
   return: "Materials returned",
+  confirm: "Operation confirmed",
   finish: "Finished goods received",
   close: "Closed",
 };

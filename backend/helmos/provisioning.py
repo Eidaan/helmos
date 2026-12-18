@@ -20,6 +20,7 @@ from .kernel.security import check_password_strength, hash_password
 from .modules.gl.controlling import seed_cost_centres
 from .modules.inv.service import seed_warehouses
 from .modules.ledger.service import seed_accounts
+from .modules.mfg.service import seed_work_centres
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
 
@@ -99,6 +100,7 @@ def create_company(
     ctx = Ctx(session, tenant.id, SYSTEM, config)
     seed_accounts(ctx, config)
     seed_cost_centres(ctx, config)
+    seed_work_centres(ctx, config)
     seed_warehouses(ctx)
     audit.record(
         ctx,

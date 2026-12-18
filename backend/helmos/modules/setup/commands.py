@@ -29,6 +29,7 @@ from ..inv.models import StockEntry
 from ..inv.service import seed_warehouses
 from ..ledger.models import JournalEntry
 from ..ledger.service import seed_accounts
+from ..mfg.service import seed_work_centres
 from ..o2c.models import Customer, Item
 from .describe import check_overrides
 
@@ -89,6 +90,7 @@ def apply_setup(ctx: Ctx, inp: ApplySetup) -> dict[str, Any]:
         cfg = update_overrides(ctx, inp.overrides, inp.reason)
     accounts = seed_accounts(ctx, cfg)
     seed_cost_centres(ctx, cfg)
+    seed_work_centres(ctx, cfg)
     stores = seed_warehouses(ctx)
     return {
         "id": str(tenant.id),

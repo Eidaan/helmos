@@ -1,6 +1,8 @@
-# Bills of materials and work orders. Components are issued from the materials
-# warehouse into work in progress; finished goods are received into the finished
-# warehouse at the cost of what went in plus the BOM's conversion cost.
+# Bills of materials, routings and work orders. Components are issued from the materials
+# warehouse into work in progress. Each operation on a work order runs at a work centre;
+# confirming it charges the hours (labour and overhead at the centre's rates) to work in
+# progress. Finished goods are received at what went in.
+# A BOM with no routing uses its flat conversion cost instead of hours.
 # backflush: completing a work order issues the components its output still needs.
 # over_issue_pct: how far above the BOM a work order may draw, as a percent.
 manufacturing:
@@ -9,3 +11,8 @@ manufacturing:
   finished_warehouse: FG
   backflush: true
   over_issue_pct: 10
+  work_centres:
+    - {code: CUT, name: Cutting and forming, cost_centre: PROD, hours_per_day: 16, days_per_week: 6, labour_rate: 250, overhead_rate: 400}
+    - {code: ASSY, name: Assembly line, cost_centre: PROD, hours_per_day: 8, days_per_week: 6, labour_rate: 220, overhead_rate: 150}
+    - {code: QC, name: Quality check, cost_centre: PROD, hours_per_day: 8, days_per_week: 6, labour_rate: 260, overhead_rate: 60}
+    - {code: PACK, name: Packing, cost_centre: PROD, hours_per_day: 8, days_per_week: 6, labour_rate: 180, overhead_rate: 50}

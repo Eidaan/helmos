@@ -5,11 +5,14 @@ before anything has moved. Ledger postings (account keys from the chart of accou
 
 * Issue materials: Dr work in progress, Cr inventory (at the stock's cost)
 * Return materials: Dr inventory, Cr work in progress (at the cost they went out at)
-* Finished goods: Dr inventory; Cr work in progress (the materials' share) and Cr conversion
-  costs absorbed (the BOM's labour and overheads for this quantity)
+* Operation confirmed (routed orders): Dr work in progress, Cr conversion costs absorbed
+  (the hours at the work centre's rates; see ``routing``)
+* Finished goods: Dr inventory; Cr work in progress (the materials' share, and on a routed
+  order the share of confirmed hours) and, without a routing, Cr conversion costs absorbed
+  (the BOM's flat labour and overheads for this quantity)
 * Close: what is left in work in progress goes to production variance
 
-So the work-in-progress account always equals the material cost of open work orders.
+So the work-in-progress account always equals what open work orders hold.
 """
 
 from __future__ import annotations
@@ -133,6 +136,11 @@ def create_bom(ctx: Ctx, inp: S.CreateBom) -> dict[str, Any]:
         b.lines.append(BomLine(tenant_id=ctx.tenant_id, line_no=i, item_id=c.id, qty=ln.qty, scrap_pct=ln.scrap_pct))
     ctx.session.add(b)
     ctx.session.flush()
+    if inp.operations:
+        from .routing import build_operations
+
+        build_operations(ctx, b, inp.operations)
+        ctx.session.flush()
     roll = mf.roll_up(ctx, b)
     return {
         "id": str(b.id),
@@ -201,8 +209,17 @@ def create_work_order(ctx: Ctx, inp: S.CreateWorkOrder) -> dict[str, Any]:
         notes=inp.notes,
         created_by=ctx.actor.key,
     )
+    from .routing import copy_routing
+
+    planned = Z
     for i, (comp_id, q) in enumerate(mf.needs(b, inp.qty), start=1):
-        wo.materials.append(WorkOrderMaterial(tenant_id=ctx.tenant_id, line_no=i, item_id=comp_id, required_qty=q))
+        uc, _ = mf.unit_cost(ctx, _item(ctx, comp_id))
+        wo.materials.append(
+            WorkOrderMaterial(tenant_id=ctx.tenant_id, line_no=i, item_id=comp_id, required_qty=q, planned_rate=uc or Z)
+        )
+        planned += st.money((uc or Z) * q)
+    wo.planned_material = planned
+    wo.planned_conversion = copy_routing(ctx, wo, b) if b.operations else mf.conversion_for(ctx, b, inp.qty)
     ctx.session.add(wo)
     ctx.session.flush()
     return {
@@ -243,6 +260,9 @@ def release_work_order(ctx: Ctx, inp: S.WorkOrderRef) -> dict[str, Any]:
     wo = _wo(ctx, inp.work_order_id, lock=True)
     if wo.status != "draft":
         raise InvalidState(f"{wo.number} is {wo.status}")
+    from .routing import refresh_rates
+
+    refresh_rates(ctx, wo)
     wo.status = "released"
     return {"number": wo.number, "status": wo.status, "shortages": shortages(ctx, wo)}
 
@@ -426,6 +446,14 @@ def complete_work_order(ctx: Ctx, inp: S.CompleteWorkOrder) -> dict[str, Any]:
             f"{wo.number} has {st.fmt_qty(remaining)} {item.uom} left to make; "
             "finish that and raise another work order for the rest"
         )
+    if wo.routed:
+        last = wo.operations[-1]
+        ready = last.qty_good - wo.qty_done
+        if inp.qty > ready:
+            raise InvalidState(
+                f"the last operation ({last.seq}) on {wo.number} has passed {st.fmt_qty(max(ready, Z))} "
+                f"{item.uom} as good and not yet received; confirm it first"
+            )
     if item.has_batch and not inp.batch_no:
         raise InvalidInput(f"{item.sku} is tracked by batch; give the batch number of what was made")
     if not item.has_batch and inp.batch_no:
@@ -446,7 +474,12 @@ def complete_work_order(ctx: Ctx, inp: S.CompleteWorkOrder) -> dict[str, Any]:
     assert b is not None
     wip_left = wo.material_cost - wo.material_absorbed
     material = wip_left if inp.qty == remaining else st.money(wip_left * inp.qty / remaining)
-    conversion = st.money(b.conversion_cost * inp.qty / b.output_qty)
+    if wo.routed:
+        # The confirmed hours for this quantity: all of them once the last unit is in.
+        hours_left = wo.conversion_cost - wo.conversion_absorbed
+        conversion = hours_left if inp.qty == remaining else st.money(hours_left * inp.qty / remaining)
+    else:
+        conversion = st.money(b.conversion_cost * inp.qty / b.output_qty)
     value = material + conversion
     bt = (
         st.ensure_batch(ctx, item, inp.batch_no, on=on, mfg=inp.mfg_date or on, expiry=inp.expiry_date)
@@ -470,11 +503,15 @@ def complete_work_order(ctx: Ctx, inp: S.CompleteWorkOrder) -> dict[str, Any]:
         wo,
         on,
         f"Finished goods from {wo.number}",
-        [
-            gl.Line(_acct(ctx, "inventory"), debit=value),
-            gl.Line(_acct(ctx, "wip"), credit=material),
-            gl.Line(_acct(ctx, "conversion_absorbed"), credit=conversion),
-        ],
+        (
+            [gl.Line(_acct(ctx, "inventory"), debit=value), gl.Line(_acct(ctx, "wip"), credit=value)]
+            if wo.routed
+            else [
+                gl.Line(_acct(ctx, "inventory"), debit=value),
+                gl.Line(_acct(ctx, "wip"), credit=material),
+                gl.Line(_acct(ctx, "conversion_absorbed"), credit=conversion),
+            ]
+        ),
     )
     _log(ctx, wo, "finish", on, item_id=item.id, qty=inp.qty, value=value, batch_no=inp.batch_no, journal_entry_id=jid)
     wo.qty_done += inp.qty
@@ -495,7 +532,7 @@ def complete_work_order(ctx: Ctx, inp: S.CompleteWorkOrder) -> dict[str, Any]:
 
 def _close_vars(ctx: Ctx, inp: S.CloseWorkOrder) -> dict[str, Any]:
     wo = _wo(ctx, inp.work_order_id)
-    return {"variance": wo.material_cost - wo.material_absorbed, "qty_short": wo.qty - wo.qty_done}
+    return {"variance": wo.wip, "qty_short": wo.qty - wo.qty_done}
 
 
 @command(
@@ -506,13 +543,13 @@ def _close_vars(ctx: Ctx, inp: S.CloseWorkOrder) -> dict[str, Any]:
     amount=lambda ctx, inp: abs(_close_vars(ctx, inp)["variance"]),
 )
 def close_work_order(ctx: Ctx, inp: S.CloseWorkOrder) -> dict[str, Any]:
-    """Close a work order; any material cost left in work in progress becomes a production variance."""
+    """Close a work order; any cost left in work in progress becomes a production variance."""
     mf.require_enabled(ctx)
     wo = _wo(ctx, inp.work_order_id, lock=True)
     if wo.status not in ("released", "in_progress", "completed"):
         raise InvalidState(f"{wo.number} is {wo.status}")
     on = _date(ctx, wo, inp.date)
-    variance = wo.material_cost - wo.material_absorbed
+    variance = wo.wip
     jid = None
     if variance:
         jid = st.post_cost(
