@@ -81,7 +81,7 @@ export function DocFlowCard({ kind, id }: { kind: FlowKind; id: string }) {
                 ) : null}
                 <span className="ml-auto tabular-nums">
                   {n.applied !== undefined && n.applied !== null ? <span className="text-fg-muted">applied </span> : null}
-                  {money(n.applied ?? n.amount ?? 0)}
+                  {n.kind === "deliveries" && n.applied == null ? <span className="text-fg-muted">goods out</span> : money(n.applied ?? n.amount ?? 0)}
                 </span>
               </li>
             );
