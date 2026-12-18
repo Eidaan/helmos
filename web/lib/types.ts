@@ -1477,6 +1477,8 @@ export interface EInvoiceRow {
   irn: string | null;
   ack_no: string | null;
   ack_at: ISODateTime | null;
+  /** Until when the IRP still takes a cancellation; null once it is too late. */
+  cancel_until?: ISODateTime | null;
   /** Last day the IRP takes the invoice; only while it is not reported. */
   report_by: ISODate | null;
   days_left: number | null;
@@ -3738,5 +3740,7 @@ export interface Gstr3b {
     reverse_charge_cash: Money;
     cash: Money;
     carry_forward?: Gstr3bTax;
+    /** Table 6.1: each tax head, what each credit head paid of it, and the cash left. */
+    rows?: { head: keyof Gstr3bTax; payable: Money; by: Gstr3bTax; cash: Money }[];
   };
 }

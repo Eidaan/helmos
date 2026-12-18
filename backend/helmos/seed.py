@@ -1516,14 +1516,14 @@ def _sales_depth(
         },
     )
     ship = today  # stock is posted in date order and the depot run went out yesterday
-    store.top_up(ship, {"FLASK-1L": Decimal(24), "KETTLE-2L": Decimal(12)})
+    store.top_up(ship, {"FLASK-1L": Decimal(48), "KETTLE-2L": Decimal(12)})
     festive = _do(
         acct,
         "o2c.create_invoice",
         {
             "customer_id": hotel,
             "date": ship.isoformat(),
-            "lines": [{"sku": "FLASK-1L", "qty": "24"}, {"sku": "KETTLE-2L", "qty": "12"}],
+            "lines": [{"sku": "FLASK-1L", "qty": "48"}, {"sku": "KETTLE-2L", "qty": "12"}],
             "charges": [
                 {"kind": "freight", "amount": "850", "description": "Freight to Nashik"},
                 {"kind": "packing", "amount": "240", "description": "Gift wrapping"},
@@ -1549,6 +1549,35 @@ def _sales_depth(
             "to_pincode": "422001",
         },
     )
+
+    # Earlier consignments above the limit moved on e-way bills too; by now those have run out.
+    from .modules.gst import eway as ewq
+
+    routes = {
+        "27": ("Mumbai", "400001", 150),
+        "24": ("Vadodara", "390007", 520),
+        "09": ("Noida", "201301", 1450),
+        "33": ("Chennai", "600086", 1180),
+        "32": ("Kochi", "682011", 1150),
+    }
+    for n, row in enumerate(reversed(ewq.eway_bills(acct, days=180)["pending"])):
+        place, pin, km = routes.get(row["place_of_supply"], ("Mumbai", "400001", 150))
+        on = row["date"] if isinstance(row["date"], date) else date.fromisoformat(str(row["date"]))
+        _do(
+            _at(acct, on, 11),
+            "gst.generate_eway_bill",
+            {
+                "invoice_id": row["invoice_id"],
+                "distance_km": km,
+                "transport_mode": "road",
+                "vehicle_no": f"MH12{'KLMNPR'[n % 6]}{'TVWXYZ'[n % 6]}{4107 + 263 * n}",
+                "transport_doc_no": f"LR-{55210 + 37 * n}",
+                "transport_doc_date": on.isoformat(),
+                "from_place": "Pune",
+                "to_place": place,
+                "to_pincode": pin,
+            },
+        )
 
     # A kitchen studio paid ahead for an order it later dropped; the money went back by NEFT.
     studio = cust["Ganga Kitchen Studio"]

@@ -42,7 +42,12 @@ function EInvoices() {
   const canPrepare = (r: EInvoiceRow) => can(r.kind === "credit_note" ? "gst.prepare_credit_note_einvoice" : "gst.prepare_einvoice");
   const canReport = (r: EInvoiceRow) => can(r.kind === "credit_note" ? "gst.generate_credit_note_irn" : "gst.generate_irn");
   // A posted credit note stands, so its IRN is not cancelled either.
-  const canCancel = (r: EInvoiceRow) => r.kind !== "credit_note" && can("gst.cancel_einvoice");
+  // The IRP takes a cancellation only within 24 hours of the IRN, so older ones show no button.
+  const canCancel = (r: EInvoiceRow) =>
+    r.kind !== "credit_note" &&
+    can("gst.cancel_einvoice") &&
+    !!r.cancel_until &&
+    new Date(r.cancel_until).getTime() > Date.now();
   const actionsOn = !!d?.enabled;
 
   const setStatus = (s: StatusFilter) => router.replace(s === "all" ? pathname : `${pathname}?status=${s}`, { scroll: false });

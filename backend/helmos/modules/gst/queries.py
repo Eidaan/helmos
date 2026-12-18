@@ -108,6 +108,11 @@ def einvoices(ctx: Ctx, *, status: str | None = None, days: int = 60) -> dict[st
                 "irn": e.irn if e else None,
                 "ack_no": e.ack_no if e else None,
                 "ack_at": e.ack_at if e else None,
+                "cancel_until": (
+                    e.ack_at + timedelta(hours=ctx.config.gst.einvoice.cancel_within_hours)
+                    if e and st == "generated" and e.ack_at
+                    else None
+                ),
                 "report_by": by if st in ("not_prepared", "ready", "invalid") else None,
                 "days_left": (by - ctx.today).days if by and st in ("not_prepared", "ready", "invalid") else None,
             }
@@ -789,6 +794,24 @@ def gstr3b(ctx: Ctx, period: str) -> dict[str, Any]:
             "cash": pos.cash_total + rcm,
             "carry_forward": pos.carry_forward,
         }
+
+    # Table 6.1: for each tax head, how much each credit head paid and what was left for cash.
+    # Replaying the set-off on the credit actually used gives the same split the payment made.
+    from ..gl.gst import set_off
+
+    so = set_off(
+        {h: Decimal(str(payment["tax"].get(h, Z))) for h in heads},
+        {h: Decimal(str(payment["itc_used"].get(h, Z))) for h in heads},
+    )
+    payment["rows"] = [
+        {
+            "head": t,
+            "payable": so.liability[t],
+            "by": {src: so.used.get((src, t), Z) for src in heads},
+            "cash": so.cash[t],
+        }
+        for t in heads
+    ]
 
     def j(row: dict[str, Decimal]) -> dict[str, float]:
         return {k: _f(v) for k, v in row.items()}

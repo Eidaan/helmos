@@ -282,25 +282,39 @@ const HEADS: { key: keyof Gstr3bTax; label: string }[] = [
 ];
 
 function PaymentTable({ pay }: { pay: Gstr3b["payment"] }) {
-  let taxTotal = 0;
-  let creditTotal = 0;
+  // The form's table 6.1: each tax head, the credit heads that paid it, then cash.
   const rows = HEADS.map((h) => {
-    const t = toNumber(pay.tax[h.key] ?? 0);
-    const c = toNumber(pay.itc_used[h.key] ?? 0);
-    taxTotal += t;
-    creditTotal += c;
-    return { ...h, tax: t, credit: c, cash: Math.max(t - c, 0) };
+    const row = pay.rows?.find((r) => r.head === h.key);
+    const by = Object.fromEntries(HEADS.map((c) => [c.key, toNumber(row?.by[c.key] ?? 0)])) as Record<
+      keyof Gstr3bTax,
+      number
+    >;
+    return { ...h, payable: toNumber(row?.payable ?? pay.tax[h.key] ?? 0), by, cash: toNumber(row?.cash ?? 0) };
   });
   const rcm = toNumber(pay.reverse_charge_cash);
+  const total = (f: (r: (typeof rows)[number]) => number) => rows.reduce((a, r) => a + f(r), 0);
   return (
     <div className="overflow-x-auto">
       <table className="table">
         <thead>
           <tr>
-            <th>Description</th>
-            <th className="num">Tax payable</th>
-            <th className="num">Paid through credit</th>
-            <th className="num">Paid in cash</th>
+            <th rowSpan={2}>Description</th>
+            <th rowSpan={2} className="num">
+              Tax payable
+            </th>
+            <th colSpan={3} className="num">
+              Paid through input credit
+            </th>
+            <th rowSpan={2} className="num">
+              Paid in cash
+            </th>
+          </tr>
+          <tr>
+            {HEADS.map((c) => (
+              <th key={c.key} className="num">
+                {c.label.replace(" tax", "")}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
@@ -308,11 +322,13 @@ function PaymentTable({ pay }: { pay: Gstr3b["payment"] }) {
             <tr key={r.key}>
               <td>{r.label}</td>
               <td className="num">
-                <Amt value={r.tax} />
+                <Amt value={r.payable} />
               </td>
-              <td className="num">
-                <Amt value={r.credit} />
-              </td>
+              {HEADS.map((c) => (
+                <td key={c.key} className="num">
+                  {r.by[c.key] ? <Amt value={r.by[c.key]} /> : <span className="text-fg-subtle">—</span>}
+                </td>
+              ))}
               <td className="num">
                 <Amt value={r.cash} />
               </td>
@@ -326,7 +342,11 @@ function PaymentTable({ pay }: { pay: Gstr3b["payment"] }) {
             <td className="num">
               <Amt value={rcm} />
             </td>
-            <td className="num text-fg-subtle">—</td>
+            {HEADS.map((c) => (
+              <td key={c.key} className="num text-fg-subtle">
+                —
+              </td>
+            ))}
             <td className="num">
               <Amt value={rcm} />
             </td>
@@ -335,8 +355,10 @@ function PaymentTable({ pay }: { pay: Gstr3b["payment"] }) {
         <tfoot>
           <tr>
             <Foot className="font-medium">Total</Foot>
-            <Foot>{money(taxTotal + rcm)}</Foot>
-            <Foot>{money(creditTotal)}</Foot>
+            <Foot>{money(total((r) => r.payable) + rcm)}</Foot>
+            {HEADS.map((c) => (
+              <Foot key={c.key}>{money(total((r) => r.by[c.key]))}</Foot>
+            ))}
             <Foot className="num font-medium">{money(pay.cash)}</Foot>
           </tr>
         </tfoot>

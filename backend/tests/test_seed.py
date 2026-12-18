@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal as D
 
 from sqlalchemy import func, select
 
@@ -133,10 +134,15 @@ def test_demo_seed_builds_a_believable_company() -> None:
         notes = [r for r in GSTQ.einvoices(ctx)["invoices"] if r["kind"] == "credit_note"]
         assert notes and notes[0]["status"] == "generated"
         ewb = EWAY.eway_bills(ctx)
-        assert len(ewb["bills"]) == 1 and ewb["bills"][0]["vehicle_no"] == "MH12QW4821"
+        assert ewb["bills"][0]["vehicle_no"] == "MH12QW4821" and len(ewb["bills"]) > 1
+        assert ewb["pending"] == []  # every consignment above the limit moved on a bill
         assert s.scalar(select(func.count()).select_from(CustomerRefund)) == 1
         assert s.scalar(select(func.count()).select_from(SupplierRefund)) == 1
-        assert GSTQ.gstr3b(ctx, "2026-10")["payment"]["status"] == "paid"
+        r3b = GSTQ.gstr3b(ctx, "2026-10")
+        assert r3b["payment"]["status"] == "paid"
+        rows = r3b["payment"]["rows"]
+        assert all(D(r["payable"]) == sum(D(v) for v in r["by"].values()) + D(r["cash"]) for r in rows)
+        assert sum(D(r["cash"]) for r in rows) + D(r3b["payment"]["reverse_charge_cash"]) == D(r3b["payment"]["cash"])
     finally:
         s.rollback()
         s.close()

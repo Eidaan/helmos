@@ -448,3 +448,5 @@ def test_gstr3b_nets_credit_notes_and_lists_unregistered_inter_state(company, gs
     assert r["unregistered_inter_state"] == [{"pos": "30", "txval": D("1995"), "iamt": D("359.10")}]
     assert r["json"]["sup_details"]["osup_det"]["txval"] == float(D("3445"))
     assert r["json"]["ret_period"] == f"{on:%m%Y}"
+    igst = next(row for row in r["payment"]["rows"] if row["head"] == "igst")
+    assert D(igst["payable"]) == D(igst["cash"]) + sum(D(v) for v in igst["by"].values())
