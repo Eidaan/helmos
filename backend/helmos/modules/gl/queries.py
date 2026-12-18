@@ -169,6 +169,18 @@ def get_journal(ctx: Ctx, entry_id: uuid.UUID) -> dict[str, Any]:
     return d
 
 
+def journals_for(ctx: Ctx, source_ids: list[str]) -> list[dict[str, Any]]:
+    """Journal entries posted by the given documents (reversals included), oldest first."""
+    ids = list(
+        ctx.session.execute(
+            select(JournalEntry.id)
+            .where(JournalEntry.source_id.in_(source_ids))
+            .order_by(JournalEntry.date, JournalEntry.number)
+        ).scalars()
+    )
+    return [get_journal(ctx, i) for i in ids]
+
+
 # ------------------------------------------------------------------ statements
 
 
@@ -242,40 +254,64 @@ def balance_sheet(ctx: Ctx, as_of: date) -> dict[str, Any]:
 
 
 def gst_summary(ctx: Ctx, start: date, end: date) -> dict[str, Any]:
-    """Outward supplies by rate from invoices, tax from the ledger, and what is left to pay."""
-    from ..o2c.models import SalesInvoice, SalesInvoiceLine
+    """Outward supplies by rate (net of credit notes, freight included), tax from the ledger, and what is left to pay."""
+    from ..o2c.models import CreditNote, CreditNoteLine, SalesInvoice, SalesInvoiceCharge, SalesInvoiceLine
 
     home = ctx.config.company.state_code
-    rows = ctx.session.execute(
-        select(
-            SalesInvoiceLine.gst_rate,
-            SalesInvoice.place_of_supply,
-            func.sum(SalesInvoiceLine.taxable),
-            func.sum(SalesInvoiceLine.cgst),
-            func.sum(SalesInvoiceLine.sgst),
-            func.sum(SalesInvoiceLine.igst),
-            func.array_agg(func.distinct(SalesInvoice.id)),
-        )
-        .join(SalesInvoice, SalesInvoice.id == SalesInvoiceLine.invoice_id)
-        .where(
-            SalesInvoice.status.notin_(("draft", "cancelled")),
-            SalesInvoice.date >= start,
-            SalesInvoice.date <= end,
-        )
-        .group_by(SalesInvoiceLine.gst_rate, SalesInvoice.place_of_supply)
-    ).all()
     grouped: dict[tuple[Decimal, str], dict[str, Any]] = {}
-    for rate, pos, taxable, cgst, sgst, igst, ids in rows:
-        key = (rate, "intra_state" if pos == home else "inter_state")
-        g = grouped.setdefault(
-            key,
-            {"rate": rate, "supply": key[1], "ids": set(), "taxable": ZERO, "cgst": ZERO, "sgst": ZERO, "igst": ZERO},
-        )
-        g["ids"].update(ids)
-        for k, v in (("taxable", taxable), ("cgst", cgst), ("sgst", sgst), ("igst", igst)):
-            g[k] += v or ZERO
+    sources = (
+        (
+            SalesInvoiceLine,
+            SalesInvoice,
+            SalesInvoiceLine.invoice_id,
+            SalesInvoice.status.notin_(("draft", "cancelled")),
+            1,
+        ),
+        (
+            SalesInvoiceCharge,
+            SalesInvoice,
+            SalesInvoiceCharge.invoice_id,
+            SalesInvoice.status.notin_(("draft", "cancelled")),
+            1,
+        ),
+        (CreditNoteLine, CreditNote, CreditNoteLine.note_id, CreditNote.status.in_(("open", "applied")), -1),
+    )
+    for line, head, fk, live, sign in sources:
+        rows = ctx.session.execute(
+            select(
+                line.gst_rate,
+                head.place_of_supply,
+                func.sum(line.taxable),
+                func.sum(line.cgst),
+                func.sum(line.sgst),
+                func.sum(line.igst),
+                func.array_agg(func.distinct(head.id)),
+            )
+            .join(head, head.id == fk)
+            .where(live, head.date >= start, head.date <= end)
+            .group_by(line.gst_rate, head.place_of_supply)
+        ).all()
+        for rate, pos, taxable, cgst, sgst, igst, ids in rows:
+            key = (rate, "intra_state" if pos == home else "inter_state")
+            g = grouped.setdefault(
+                key,
+                {
+                    "rate": rate,
+                    "supply": key[1],
+                    "ids": set(),
+                    "notes": set(),
+                    "taxable": ZERO,
+                    "cgst": ZERO,
+                    "sgst": ZERO,
+                    "igst": ZERO,
+                },
+            )
+            g["ids" if sign > 0 else "notes"].update(ids)
+            for k, v in (("taxable", taxable), ("cgst", cgst), ("sgst", sgst), ("igst", igst)):
+                g[k] += sign * (v or ZERO)
     supplies = [
-        {"rate": g["rate"], "supply": g["supply"], "invoices": len(g.pop("ids"))} | g
+        {"rate": g["rate"], "supply": g["supply"], "invoices": len(g.pop("ids")), "credit_notes": len(g.pop("notes"))}
+        | g
         for _, g in sorted(grouped.items(), key=lambda kv: (kv[0][0], kv[0][1]))
     ]
     m = ctx.config.coa.mapping
@@ -329,9 +365,9 @@ def lock_status(ctx: Ctx) -> dict[str, Any]:
 
 
 def receivables_check(ctx: Ctx) -> dict[str, Any]:
-    """The receivables control account against the customer ledger (open invoices less advances)."""
+    """The receivables control account against the customer ledger (open invoices less advances and credit notes)."""
     from ..o2c.commands import UNPAID
-    from ..o2c.models import Payment, SalesInvoice
+    from ..o2c.models import CreditNote, Payment, SalesInvoice
 
     code = ctx.config.coa.mapping["receivable"]
     ledger = gl.balances(ctx, codes=[code]).get(code, ZERO)
@@ -339,13 +375,16 @@ def receivables_check(ctx: Ctx) -> dict[str, Any]:
         select(func.coalesce(func.sum(SalesInvoice.outstanding), 0)).where(SalesInvoice.status.in_(UNPAID))
     ).scalar_one()
     advances = ctx.session.execute(select(func.coalesce(func.sum(Payment.unallocated), 0))).scalar_one()
-    sub = Decimal(open_items) - Decimal(advances)
+    credits = ctx.session.execute(
+        select(func.coalesce(func.sum(CreditNote.unapplied), 0)).where(CreditNote.status == "open")
+    ).scalar_one()
+    sub = Decimal(open_items) - Decimal(advances) - Decimal(credits)
     return {"account": code, "ledger": ledger, "subledger": sub, "difference": ledger - sub}
 
 
 def output_gst_check(ctx: Ctx) -> dict[str, Any]:
-    """Output GST in the ledger against tax on live invoices, less GST already paid."""
-    from ..o2c.models import SalesInvoice
+    """Output GST in the ledger against tax on live invoices less credit notes, less GST already paid."""
+    from ..o2c.models import CreditNote, SalesInvoice
 
     m = ctx.config.coa.mapping
     codes = [m[f"{h}_out"] for h in HEADS]
@@ -355,8 +394,13 @@ def output_gst_check(ctx: Ctx) -> dict[str, Any]:
             SalesInvoice.status.notin_(("draft", "cancelled"))
         )
     ).scalar_one()
+    on_notes = ctx.session.execute(
+        select(func.coalesce(func.sum(CreditNote.cgst + CreditNote.sgst + CreditNote.igst), 0)).where(
+            CreditNote.status.in_(("open", "applied"))
+        )
+    ).scalar_one()
     paid = sum(gl.balances(ctx, codes=codes, source_type=SETTLEMENT).values(), ZERO)
-    expected = Decimal(on_invoices) - paid
+    expected = Decimal(on_invoices) - Decimal(on_notes) - paid
     return {"accounts": codes, "ledger": ledger, "expected": expected, "difference": ledger - expected}
 
 

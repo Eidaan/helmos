@@ -95,7 +95,7 @@ const PAGES: Entry[] = [
   { id: "p-audit", group: "Pages", label: "Audit trail", href: "/audit", icon: <ShieldCheck className="size-4" />, keywords: "log verify" },
 ];
 
-const KIND_LABEL: Record<DocKind, string> = { quotes: "Quote", sales_orders: "Sales order", invoices: "Invoice" };
+const KIND_LABEL: Record<DocKind, string> = { quotes: "Quote", sales_orders: "Sales order", invoices: "Invoice", credit_notes: "Credit note" };
 
 let cache: Entry[] | null = null;
 

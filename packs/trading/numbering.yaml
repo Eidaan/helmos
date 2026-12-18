@@ -6,6 +6,8 @@ numbering:
   delivery: "DN/{fy}/{seq:05d}"
   invoice: "SI/{fy}/{seq:05d}"
   payment: "RC/{fy}/{seq:05d}"
+  credit_note: "SCN/{fy}/{seq:05d}"
+  sales_debit_note: "SDN/{fy}/{seq:05d}"
   journal: "JV/{fy}/{seq:05d}"
   stock_entry: "SE/{fy}/{seq:05d}"
   bom: "BOM-{seq:04d}"

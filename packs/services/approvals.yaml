@@ -9,6 +9,11 @@ approvals:
     when: credit_exceeded
     require_roles: [finance_head]
     message: This engagement takes the client over the credit limit.
+  - id: large_credit_note
+    command: o2c.submit_credit_note
+    when: grand_total > 50000
+    require_roles: [finance_head]
+    message: Credit notes above Rs 50,000 need a finance head.
   - id: cancel_invoice
     command: o2c.cancel_invoice
     when: "true"

@@ -64,6 +64,11 @@ roles:
       - o2c.cancel_invoice
       - o2c.record_payment
       - o2c.send_reminder
+      - o2c.create_credit_note
+      - o2c.submit_credit_note
+      - o2c.cancel_credit_note
+      - o2c.create_debit_note
+      - o2c.apply_credit
       - gl.post_journal
       - gl.reverse_journal
       - conn.import_bank_statement

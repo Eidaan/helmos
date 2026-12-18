@@ -143,7 +143,9 @@ def items(q: str | None = None, r: Req = Depends(current)) -> list[dict[str, Any
     return Q.list_items(r.ctx, q)
 
 
-DocKind = Literal["quotes", "sales_orders", "invoices"]
+DocKind = Literal["quotes", "sales_orders", "invoices", "credit_notes"]
+FlowKind = Literal["quotes", "sales_orders", "deliveries", "invoices", "credit_notes", "payments"]
+_FLOW_READ = {"deliveries": "read:o2c.deliveries", "payments": "read:o2c.payments"}
 
 
 @router.get("/docs/{kind}", tags=["o2c"])
@@ -160,6 +162,21 @@ def doc(kind: DocKind, doc_id: str, r: Req = Depends(current)) -> dict[str, Any]
     d = Q.get_doc(r.ctx, kind, _uuid(doc_id))
     d["activity"] = _doc_activity(r, doc_id)
     return d
+
+
+@router.get("/docs/{kind}/{doc_id}/flow", tags=["o2c"])
+def doc_flow(kind: FlowKind, doc_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    """Every linked sales document, quote to receipt, with the journal entries each posted."""
+    r.require(_FLOW_READ.get(kind, f"read:o2c.{kind}"))
+    return Q.document_flow(r.ctx, kind, _uuid(doc_id))
+
+
+@router.get("/docs/{kind}/{doc_id}/journals", tags=["o2c"])
+def doc_journals(kind: FlowKind, doc_id: str, r: Req = Depends(current)) -> list[dict[str, Any]]:
+    """The journal entries a sales document posted, with their lines."""
+    r.require(_FLOW_READ.get(kind, f"read:o2c.{kind}"))
+    r.require("read:gl.journals")
+    return GQ.journals_for(r.ctx, [doc_id])
 
 
 # Pay data stays with people who hold read:pay.* permissions, wherever it would show up.

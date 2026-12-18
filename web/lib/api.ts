@@ -80,7 +80,10 @@ import type {
   DecisionResult,
   Delivery,
   DocDetail,
+  CreditNote,
   DocKind,
+  FlowKind,
+  FlowNode,
   DocRef,
   EInvoiceDetail,
   EInvoiceList,
@@ -462,10 +465,12 @@ export const listCustomers = (q?: string) => get<Customer[]>("/customers", { q }
 export const getCustomer = (id: string) => get<CustomerDetail>(`/customers/${id}`);
 export const listItems = (q?: string) => get<Item[]>("/items", { q });
 
-type DocListMap = { quotes: Quote; sales_orders: SalesOrder; invoices: Invoice };
+type DocListMap = { quotes: Quote; sales_orders: SalesOrder; invoices: Invoice; credit_notes: CreditNote };
 export const listDocs = <K extends DocKind>(kind: K, opts: { status?: string; customer_id?: string } = {}) =>
   get<DocListMap[K][]>(`/docs/${kind}`, opts);
 export const getDoc = (kind: DocKind, id: string) => get<DocDetail>(`/docs/${kind}/${id}`);
+export const getDocFlow = (kind: FlowKind, id: string) => get<{ nodes: FlowNode[] }>(`/docs/${kind}/${id}/flow`);
+export const getDocJournals = (kind: DocKind, id: string) => get<JournalDetail[]>(`/docs/${kind}/${id}/journals`);
 export const listPayments = () => get<Payment[]>("/payments");
 export const listDeliveries = () => get<Delivery[]>("/deliveries");
 export const listOutbox = () => get<OutboxMessage[]>("/outbox");
@@ -515,8 +520,54 @@ export const recordPayment = (payload: {
   reference?: string;
   tds_amount?: string;
   tds_section?: string;
+  on_account?: boolean;
 }) =>
   runCommand<DocRef>("o2c.record_payment", payload);
+
+export interface ChargeInput {
+  kind: "freight" | "packing" | "insurance" | "other";
+  amount: string;
+  description?: string;
+}
+export interface NoteLineInput {
+  invoice_line_id: string;
+  qty: string;
+  rate?: string;
+}
+export const createDelivery = (payload: {
+  sales_order_id: string;
+  date?: string | null;
+  lines?: { so_line_id: string; qty: string }[];
+  transporter?: string;
+  vehicle_no?: string;
+  warehouse?: string | null;
+}) => runCommand<DocRef>("o2c.create_delivery", payload);
+export const submitDelivery = (deliveryId: string) => runCommand<DocRef>("o2c.submit_delivery", { delivery_id: deliveryId });
+export const createInvoice = (payload: { sales_order_id: string; basis?: "delivered" | "ordered"; charges?: ChargeInput[]; date?: string | null; notes?: string }) =>
+  runCommand<DocRef>("o2c.create_invoice", payload);
+export const submitInvoice = (invoiceId: string) => runCommand<DocRef>("o2c.submit_invoice", { invoice_id: invoiceId });
+export const cancelInvoice = (invoiceId: string, reason: string) => runCommand<DocRef>("o2c.cancel_invoice", { invoice_id: invoiceId, reason });
+export const createCreditNote = (payload: {
+  invoice_id: string;
+  reason: "return" | "price" | "discount" | "damaged" | "other";
+  lines: NoteLineInput[];
+  restock?: boolean | null;
+  warehouse?: string | null;
+  date?: string | null;
+  notes?: string;
+}) => runCommand<DocRef>("o2c.create_credit_note", payload);
+export const submitCreditNote = (id: string) => runCommand<DocRef>("o2c.submit_credit_note", { credit_note_id: id });
+export const cancelCreditNote = (id: string, reason: string) => runCommand<DocRef>("o2c.cancel_credit_note", { credit_note_id: id, reason });
+export const createDebitNote = (payload: {
+  invoice_id: string;
+  reason: "price" | "short_billed" | "charges" | "other";
+  lines: NoteLineInput[];
+  charges: ChargeInput[];
+  date?: string | null;
+  notes?: string;
+}) => runCommand<DocRef>("o2c.create_debit_note", payload);
+export const applyCredit = (payload: { customer_id: string; payment_id?: string; credit_note_id?: string; allocations?: { invoice_id: string; amount: string }[] }) =>
+  runCommand<DocRef>("o2c.apply_credit", payload);
 
 export const setAutonomy = (payload: { agent: string; action: string; level: Level; reason: string }) =>
   runCommand<{ id: string; status: Level; from: Level }>("agents.set_autonomy", payload);

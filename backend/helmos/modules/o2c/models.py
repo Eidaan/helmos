@@ -177,9 +177,23 @@ class SalesInvoice(_Doc, Base):
     outstanding: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
     journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     last_reminder_on: Mapped[dt.date | None] = mapped_column(Date)
+    # "invoice" or "debit_note". A debit note bills more against an earlier invoice (a price
+    # rise, short billing, charges left out) and is an open item like any invoice.
+    doc_kind: Mapped[str] = mapped_column(String(12), nullable=False, default="invoice", server_default="invoice")
+    against_invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sales_invoices.id"), index=True
+    )
+    reason: Mapped[str] = mapped_column(String(40), nullable=False, default="", server_default="")
     lines: Mapped[list[SalesInvoiceLine]] = relationship(
         cascade="all, delete-orphan", order_by="SalesInvoiceLine.line_no"
     )
+    charges: Mapped[list[SalesInvoiceCharge]] = relationship(
+        cascade="all, delete-orphan", order_by="SalesInvoiceCharge.line_no"
+    )
+
+    @property
+    def charges_taxable(self) -> Decimal:
+        return sum((c.taxable for c in self.charges), Z)
 
 
 class SalesInvoiceLine(_Line, Base):
@@ -188,6 +202,106 @@ class SalesInvoiceLine(_Line, Base):
         UUID(as_uuid=True), ForeignKey("sales_invoices.id", ondelete="CASCADE"), index=True, nullable=False
     )
     so_line_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("sales_order_lines.id"))
+
+
+class SalesInvoiceCharge(TenantMixin, Base):
+    """Freight, packing or insurance billed on an invoice.
+
+    Under GST these are part of the value of the goods, so each charge is split across the
+    invoice's GST rates in proportion to the taxable value at each rate and taxed at that rate.
+    One row per charge and rate.
+    """
+
+    __tablename__ = "sales_invoice_charges"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    invoice_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sales_invoices.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    line_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    description: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    gst_rate: Mapped[Decimal] = mapped_column(RATE, nullable=False)
+    taxable: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    cgst: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    sgst: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    igst: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+
+
+class CreditNote(TenantMixin, Base):
+    """A GST credit note against a posted invoice: goods returned, a price cut or a discount.
+
+    draft -> open (credit left to use) -> applied, or cancelled while still a draft. Posting
+    reverses the sale and its output GST; returned goods come back into stock at the cost they
+    went out at.
+    """
+
+    __tablename__ = "credit_notes"
+    __table_args__ = (UniqueConstraint("tenant_id", "number"),)
+    id: Mapped[uuid.UUID] = uuid_pk()
+    number: Mapped[str] = mapped_column(String(40), nullable=False)
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft", index=True)
+    customer_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("customers.id"), index=True, nullable=False
+    )
+    invoice_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sales_invoices.id"), index=True, nullable=False
+    )
+    place_of_supply: Mapped[str] = mapped_column(String(2), nullable=False)
+    reason: Mapped[str] = mapped_column(String(20), nullable=False)
+    restock: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    warehouse_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("warehouses.id"))
+    subtotal: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    cgst: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    sgst: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    igst: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    round_off: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    grand_total: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    unapplied: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = created_at()
+    lines: Mapped[list[CreditNoteLine]] = relationship(cascade="all, delete-orphan", order_by="CreditNoteLine.line_no")
+    allocations: Mapped[list[CreditNoteAllocation]] = relationship(cascade="all, delete-orphan")
+
+
+class CreditNoteLine(TenantMixin, Base):
+    __tablename__ = "credit_note_lines"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    note_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("credit_notes.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    line_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    invoice_line_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sales_invoice_lines.id"), nullable=False
+    )
+    item_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("items.id"), nullable=False)
+    description: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    hsn: Mapped[str] = mapped_column(String(8), nullable=False)
+    qty: Mapped[Decimal] = mapped_column(QTY, nullable=False)
+    rate: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    gst_rate: Mapped[Decimal] = mapped_column(RATE, nullable=False)
+    taxable: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    cgst: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    sgst: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    igst: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    cost: Mapped[Decimal | None] = mapped_column(MONEY)
+
+
+class CreditNoteAllocation(TenantMixin, Base):
+    """Credit from a note set against an open invoice or debit note."""
+
+    __tablename__ = "credit_note_allocations"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    note_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("credit_notes.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    invoice_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sales_invoices.id"), index=True, nullable=False
+    )
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
 
 
 class Payment(TenantMixin, Base):
@@ -222,3 +336,5 @@ class PaymentAllocation(TenantMixin, Base):
         UUID(as_uuid=True), ForeignKey("sales_invoices.id"), index=True, nullable=False
     )
     amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    # Set when an advance or unused receipt is cleared against an invoice later.
+    date: Mapped[dt.date | None] = mapped_column(Date)

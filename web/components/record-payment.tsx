@@ -22,6 +22,7 @@ export function RecordPaymentSheet({ open, onClose, onRecorded, customerId }: { 
   const [reference, setReference] = useState("");
   const [tdsAmount, setTdsAmount] = useState("");
   const [tdsSection, setTdsSection] = useState("");
+  const [advance, setAdvance] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -36,6 +37,7 @@ export function RecordPaymentSheet({ open, onClose, onRecorded, customerId }: { 
     setReference("");
     setTdsAmount("");
     setTdsSection("");
+    setAdvance(false);
     setErrors({});
     setFormError(null);
   }, [open, customerId]);
@@ -57,6 +59,7 @@ export function RecordPaymentSheet({ open, onClose, onRecorded, customerId }: { 
         date: day || null,
         mode,
         reference: reference.trim(),
+        ...(advance ? { on_account: true } : {}),
         ...(withTds ? { tds_amount: tdsAmount, tds_section: tdsSection } : {}),
       });
       invalidateLookups();
@@ -73,7 +76,9 @@ export function RecordPaymentSheet({ open, onClose, onRecorded, customerId }: { 
       } else {
         toast.ok(
           `Payment ${String(out.result.number ?? "")} recorded`,
-          withTds
+          advance
+            ? `${money(amount)} kept as an advance. Apply it from the customer page when the invoice is raised.`
+            : withTds
             ? `${money(toNumber(amount) + toNumber(tdsAmount))} settled, ${money(tdsAmount)} of it as TDS, against the oldest invoices first.`
             : `${money(amount)} allocated to the oldest invoices first.`,
         );
@@ -170,7 +175,10 @@ export function RecordPaymentSheet({ open, onClose, onRecorded, customerId }: { 
             </div>
           ) : null}
 
-          {customer ? (
+          <label className="flex items-center gap-2 text-[13px]">
+            <input type="checkbox" checked={advance} onChange={(e) => setAdvance(e.target.checked)} /> Advance for a future order: keep it on account, don&apos;t set it against open invoices
+          </label>
+          {customer && !advance ? (
             <div className="rounded-md border border-line">
               <div className="border-b border-line px-3 py-2 text-[12px] font-medium text-fg-subtle">Open invoices (paid oldest first)</div>
               {detail.loading ? (

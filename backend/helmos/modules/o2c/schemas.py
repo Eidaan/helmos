@@ -170,11 +170,20 @@ class DeliveryRef(_In):
     delivery_id: uuid.UUID
 
 
+class ChargeIn(_In):
+    """Freight, packing or insurance billed on top of the goods, before GST."""
+
+    kind: Literal["freight", "packing", "insurance", "other"]
+    amount: Decimal = Field(gt=0, max_digits=16, decimal_places=2)
+    description: str = Field(default="", max_length=120)
+
+
 class CreateInvoice(_In):
     sales_order_id: uuid.UUID | None = None
     basis: Literal["delivered", "ordered"] = "delivered"
     customer_id: uuid.UUID | None = None
     lines: list[LineIn] | None = None
+    charges: list[ChargeIn] = Field(default_factory=list, max_length=10)
     date: dt.date | None = None
     notes: str = Field(default="", max_length=2000)
 
@@ -195,6 +204,89 @@ class CancelInvoice(InvoiceRef):
     reason: str = Field(min_length=3, max_length=500)
 
 
+class NoteLineIn(_In):
+    """One line of a credit or debit note, pointing at the invoice line it corrects.
+
+    For a return, ``qty`` is what came back and ``rate`` defaults to the taxable value per
+    unit the customer was billed. For a price change, ``qty`` is the quantity it applies to
+    and ``rate`` is the change per unit.
+    """
+
+    invoice_line_id: uuid.UUID
+    qty: Decimal = Field(gt=0, max_digits=15, decimal_places=3)
+    rate: Decimal | None = Field(default=None, gt=0, max_digits=16, decimal_places=2)
+
+
+class CreateCreditNote(_In):
+    invoice_id: uuid.UUID
+    reason: Literal["return", "price", "discount", "damaged", "other"]
+    lines: list[NoteLineIn] = Field(min_length=1, max_length=200)
+    date: dt.date | None = None
+    # Returned goods go back into stock unless they were scrapped. Defaults to yes for returns.
+    restock: bool | None = None
+    warehouse: str | None = Field(default=None, pattern=r"^[A-Z0-9][A-Z0-9_-]{0,19}$")
+    notes: str = Field(default="", max_length=2000)
+
+    @model_validator(mode="after")
+    def _restock(self) -> CreateCreditNote:
+        if self.restock and self.reason != "return":
+            raise ValueError("only a return brings goods back into stock")
+        if self.reason != "return":
+            missing = [ln.invoice_line_id for ln in self.lines if ln.rate is None]
+            if missing:
+                raise ValueError("give the price change per unit (rate) on every line")
+        return self
+
+
+class CreditNoteRef(_In):
+    credit_note_id: uuid.UUID
+
+
+class CancelCreditNote(CreditNoteRef):
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class CreateDebitNote(_In):
+    invoice_id: uuid.UUID
+    reason: Literal["price", "short_billed", "charges", "other"]
+    lines: list[NoteLineIn] = Field(default_factory=list, max_length=200)
+    charges: list[ChargeIn] = Field(default_factory=list, max_length=10)
+    date: dt.date | None = None
+    notes: str = Field(default="", max_length=2000)
+
+    @model_validator(mode="after")
+    def _something(self) -> CreateDebitNote:
+        if not self.lines and not self.charges:
+            raise ValueError("a debit note needs at least one line or charge")
+        if any(ln.rate is None for ln in self.lines):
+            raise ValueError("give the extra amount per unit (rate) on every line")
+        return self
+
+
+class ClearingIn(_In):
+    invoice_id: uuid.UUID
+    amount: Decimal = Field(gt=0, max_digits=16, decimal_places=2)
+
+
+class ApplyCredit(_In):
+    """Set a customer's advances, unused receipts and open credit notes against open invoices.
+
+    Without a source, the oldest credit goes first; without allocations, the invoice due
+    first is cleared first.
+    """
+
+    customer_id: uuid.UUID
+    payment_id: uuid.UUID | None = None
+    credit_note_id: uuid.UUID | None = None
+    allocations: list[ClearingIn] | None = Field(default=None, max_length=100)
+
+    @model_validator(mode="after")
+    def _one_source(self) -> ApplyCredit:
+        if self.payment_id is not None and self.credit_note_id is not None:
+            raise ValueError("give a payment or a credit note, not both")
+        return self
+
+
 class AllocationIn(_In):
     invoice_id: uuid.UUID
     amount: Decimal = Field(gt=0, max_digits=16, decimal_places=2)
@@ -207,6 +299,8 @@ class RecordPayment(_In):
     mode: Literal["bank", "neft", "rtgs", "imps", "upi", "cheque", "cash"] = "bank"
     reference: str = Field(default="", max_length=80)
     allocations: list[AllocationIn] | None = None
+    # Keep the whole receipt as an advance on account even if invoices are open.
+    on_account: bool = False
     # Tax the customer deducted at source (for example 194Q on goods, 194J on fees). The
     # invoice is settled by the money received plus this amount.
     tds_amount: Decimal = Field(default=Decimal("0"), ge=0, max_digits=16, decimal_places=2)
@@ -218,6 +312,8 @@ class RecordPayment(_In):
             raise ValueError("give the TDS section (such as 194Q) with the TDS amount")
         if self.tds_amount >= self.amount * 10:
             raise ValueError("the TDS amount looks too large for this receipt")
+        if self.on_account and self.allocations:
+            raise ValueError("an advance on account takes no allocations")
         return self
 
 

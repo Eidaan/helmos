@@ -131,6 +131,7 @@ class Doc:
     round_off: Decimal
     grand_total: Decimal
     lines: list[Line] = field(default_factory=list)
+    typ: str = "INV"  # INV invoice, DBN debit note, CRN credit note
 
 
 def _owner(name: str) -> str:
@@ -212,7 +213,7 @@ def build(seller: Seller, buyer: Buyer, doc: Doc) -> tuple[dict[str, Any], list[
     payload: dict[str, Any] = {
         "Version": "1.1",
         "TranDtls": {"TaxSch": "GST", "SupTyp": "B2B", "RegRev": "N", "IgstOnIntra": "N"},
-        "DocDtls": {"Typ": "INV", "No": doc.number, "Dt": doc.date.strftime("%d/%m/%Y")},
+        "DocDtls": {"Typ": doc.typ, "No": doc.number, "Dt": doc.date.strftime("%d/%m/%Y")},
         "SellerDtls": {
             "Gstin": seller.gstin or "",
             "LglNm": seller.legal_name[:100],

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import calendar
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
@@ -53,6 +54,38 @@ def report_by(ctx: Ctx, inv_date: date) -> date | None:
     return inv_date + timedelta(days=days) if days else None
 
 
+def _charge_lines(ctx: Ctx, inv: SalesInvoice) -> list[ei.Line]:
+    """Freight and packing as their own item lines, under the HSN of the main goods at that rate."""
+    if not inv.charges:
+        return []
+    goods = list(inv.lines)
+    if not goods and inv.against_invoice_id:
+        orig = ctx.session.get(SalesInvoice, inv.against_invoice_id)
+        goods = list(orig.lines) if orig else []
+    main: dict[Any, Any] = {}
+    for ln in goods:
+        if ln.gst_rate not in main or ln.taxable > main[ln.gst_rate].taxable:
+            main[ln.gst_rate] = ln
+    out = []
+    for c in inv.charges:
+        hsn = main[c.gst_rate].hsn if c.gst_rate in main else ""
+        out.append(
+            ei.Line(
+                description=c.description or c.kind.capitalize(),
+                hsn=hsn,
+                qty=Decimal("1"),
+                uom="OTH",
+                rate=c.taxable,
+                taxable=c.taxable,
+                gst_rate=c.gst_rate,
+                igst=c.igst,
+                cgst=c.cgst,
+                sgst=c.sgst,
+            )
+        )
+    return out
+
+
 def build_for(ctx: Ctx, inv: SalesInvoice) -> tuple[dict[str, Any], list[str]]:
     co = ctx.config.company
     cust = ctx.session.get(Customer, inv.customer_id)
@@ -85,7 +118,9 @@ def build_for(ctx: Ctx, inv: SalesInvoice) -> tuple[dict[str, Any], list[str]]:
                 sgst=ln.sgst,
             )
             for ln in inv.lines
-        ],
+        ]
+        + _charge_lines(ctx, inv),
+        typ="DBN" if inv.doc_kind == "debit_note" else "INV",
     )
     return ei.build(
         ei.Seller(co.gstin, co.legal_name, co.address, co.state_code),

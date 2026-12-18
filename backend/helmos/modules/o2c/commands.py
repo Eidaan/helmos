@@ -27,6 +27,7 @@ from ..ledger import service as gl
 from . import schemas as S
 from .gst import LineTax, line_tax, money, totals
 from .models import (
+    CreditNote,
     Customer,
     Delivery,
     DeliveryLine,
@@ -36,6 +37,7 @@ from .models import (
     Quote,
     QuoteLine,
     SalesInvoice,
+    SalesInvoiceCharge,
     SalesInvoiceLine,
     SalesOrder,
     SalesOrderLine,
@@ -135,8 +137,72 @@ def _fill_doc(
         )
 
 
+def split_charges(
+    weights: list[tuple[Decimal, Decimal]], charges: list[S.ChargeIn], intra: bool
+) -> list[tuple[S.ChargeIn, Decimal, LineTax]]:
+    """Spread each charge over the GST rates of the goods, in proportion to their taxable value.
+
+    ``weights`` holds (gst rate, taxable value) for every goods line. Freight or packing
+    billed with goods is part of their value (section 15 of the CGST Act), so it takes the
+    rate of the goods it goes with. The last rate takes any rounding difference.
+    """
+    if not charges:
+        return []
+    by_rate: dict[Decimal, Decimal] = {}
+    for gst_rate, taxable in weights:
+        by_rate[gst_rate] = by_rate.get(gst_rate, ZERO) + taxable
+    base = sum(by_rate.values(), ZERO)
+    if base <= 0:
+        raise InvalidInput("charges need goods on the same document to take their GST rate from")
+    rates = sorted(by_rate)
+    out = []
+    for ch in charges:
+        left = ch.amount
+        for i, r in enumerate(rates):
+            part = left if i == len(rates) - 1 else money(ch.amount * by_rate[r] / base)
+            left -= part
+            if part:
+                out.append((ch, r, line_tax(Decimal("1"), part, ZERO, r, intra)))
+    return out
+
+
+def add_charges(doc: SalesInvoice, rows: list[tuple[S.ChargeIn, Decimal, LineTax]], tenant_id: uuid.UUID) -> None:
+    for n, (ch, r, tax) in enumerate(rows, start=1):
+        doc.charges.append(
+            SalesInvoiceCharge(
+                tenant_id=tenant_id,
+                line_no=n,
+                kind=ch.kind,
+                description=ch.description or ch.kind.capitalize(),
+                gst_rate=r,
+                taxable=tax.taxable,
+                cgst=tax.cgst,
+                sgst=tax.sgst,
+                igst=tax.igst,
+            )
+        )
+
+
+def _set_totals(doc: Any, taxes: list[LineTax], round_rupee: bool) -> None:
+    t = totals(taxes, round_rupee)
+    doc.subtotal, doc.cgst, doc.sgst, doc.igst = t.subtotal, t.cgst, t.sgst, t.igst
+    doc.round_off, doc.grand_total = t.round_off, t.grand_total
+
+
 def _doc_result(doc: Any) -> dict[str, Any]:
     return {"id": str(doc.id), "number": doc.number, "status": doc.status, "grand_total": str(doc.grand_total)}
+
+
+def ensure_accounts(ctx: Ctx) -> None:
+    """Companies set up before an account was added to their pack get it on first use."""
+    from ..ledger.models import Account
+    from ..ledger.service import seed_accounts
+
+    m = ctx.config.coa.mapping
+    want = {m[k] for k in ("freight_income", "sales_returns") if k in m}
+    have = set(ctx.session.execute(select(Account.code).where(Account.code.in_(want))).scalars())
+    if want - have:
+        seed_accounts(ctx, ctx.config)
 
 
 def exposure(ctx: Ctx, customer_id: uuid.UUID, *, exclude_so: uuid.UUID | None = None) -> Decimal:
@@ -154,7 +220,18 @@ def exposure(ctx: Ctx, customer_id: uuid.UUID, *, exclude_so: uuid.UUID | None =
         if so.subtotal:
             open_taxable = sum((ln.taxable * (ln.qty - ln.invoiced_qty) / ln.qty for ln in so.lines if ln.qty), ZERO)
             pending += money(so.grand_total * open_taxable / so.subtotal)
-    return Decimal(outstanding) + pending
+    # Advances and open credit notes reduce what the customer owes.
+    credit = (
+        ctx.session.execute(
+            select(func.coalesce(func.sum(Payment.unallocated), 0)).where(Payment.customer_id == customer_id)
+        ).scalar_one()
+        + ctx.session.execute(
+            select(func.coalesce(func.sum(CreditNote.unapplied), 0)).where(
+                CreditNote.customer_id == customer_id, CreditNote.status == "open"
+            )
+        ).scalar_one()
+    )
+    return Decimal(outstanding) + pending - Decimal(credit)
 
 
 # ------------------------------------------------------------------ customers and items
@@ -679,9 +756,9 @@ def create_invoice(ctx: Ctx, inp: S.CreateInvoice) -> dict[str, Any]:
                     igst=tax.igst,
                 )
             )
-        t = totals(taxes, ctx.config.gst.round_grand_total)
-        inv.subtotal, inv.cgst, inv.sgst, inv.igst = t.subtotal, t.cgst, t.sgst, t.igst
-        inv.round_off, inv.grand_total = t.round_off, t.grand_total
+        rows = split_charges([(il.gst_rate, il.taxable) for il in inv.lines], inp.charges, intra)
+        add_charges(inv, rows, ctx.tenant_id)
+        _set_totals(inv, taxes + [r[2] for r in rows], ctx.config.gst.round_grand_total)
     else:
         cust = _get(ctx, Customer, inp.customer_id, "customer")  # type: ignore[arg-type]
         inv = SalesInvoice(
@@ -694,13 +771,14 @@ def create_invoice(ctx: Ctx, inp: S.CreateInvoice) -> dict[str, Any]:
             notes=inp.notes,
             created_by=ctx.actor.key,
         )
-        _fill_doc(
-            inv,
-            _priced_lines(ctx, inp.lines or [], cust.state_code),
-            SalesInvoiceLine,
-            ctx.config.gst.round_grand_total,
-            ctx.tenant_id,
-        )
+        priced = _priced_lines(ctx, inp.lines or [], cust.state_code)
+        _fill_doc(inv, priced, SalesInvoiceLine, ctx.config.gst.round_grand_total, ctx.tenant_id)
+        if inp.charges:
+            rows = split_charges(
+                [(il.gst_rate, il.taxable) for il in inv.lines], inp.charges, _intra(ctx, cust.state_code)
+            )
+            add_charges(inv, rows, ctx.tenant_id)
+            _set_totals(inv, [p[3] for p in priced] + [r[2] for r in rows], ctx.config.gst.round_grand_total)
     # Draft invoices get a temporary number; the legal GST number is assigned on submit so
     # the series stays gap-free.
     inv.number = f"DRAFT-{uuid.uuid4().hex[:8].upper()}"
@@ -722,11 +800,16 @@ def submit_invoice(ctx: Ctx, inp: S.InvoiceRef) -> dict[str, Any]:
         raise InvalidState(f"invoice {inv.number} is {inv.status}, not draft")
     if inv.grand_total <= 0:
         raise InvalidState("an invoice must be for a positive amount")
-    inv.number = next_number(ctx, "invoice", inv.date)
+    debit_note = inv.doc_kind == "debit_note"
+    inv.number = next_number(ctx, "sales_debit_note" if debit_note else "invoice", inv.date)
     m = ctx.config.coa.mapping
+    charged = inv.charges_taxable
+    if charged:
+        ensure_accounts(ctx)
     lines = [
         gl.Line(m["receivable"], debit=inv.grand_total, party_type="customer", party_id=inv.customer_id),
-        gl.Line(m["sales"], credit=inv.subtotal),
+        gl.Line(m["sales"], credit=inv.subtotal - charged),
+        gl.Line(m.get("freight_income", m["sales"]), credit=charged),
         gl.Line(m["cgst_out"], credit=inv.cgst),
         gl.Line(m["sgst_out"], credit=inv.sgst),
         gl.Line(m["igst_out"], credit=inv.igst),
@@ -735,14 +818,13 @@ def submit_invoice(ctx: Ctx, inp: S.InvoiceRef) -> dict[str, Any]:
         lines.append(gl.Line(m["round_off"], credit=inv.round_off))
     elif inv.round_off < 0:
         lines.append(gl.Line(m["round_off"], debit=-inv.round_off))
-    je = gl.post(
-        ctx, on=inv.date, memo=f"Sales invoice {inv.number}", lines=lines, source_type="invoice", source_id=str(inv.id)
-    )
+    memo = f"Debit note {inv.number}" if debit_note else f"Sales invoice {inv.number}"
+    je = gl.post(ctx, on=inv.date, memo=memo, lines=lines, source_type="invoice", source_id=str(inv.id))
     inv.journal_entry_id = je.id
     inv.status = "unpaid"
     inv.outstanding = inv.grand_total
     cost = None
-    if ctx.config.inventory.enabled and not inv.sales_order_id:
+    if ctx.config.inventory.enabled and not inv.sales_order_id and not debit_note:
         from ..inv import service as stock  # an invoice without an order is its own delivery
 
         cost = stock.ship_invoice(ctx, inv)
@@ -770,6 +852,14 @@ def submit_invoice(ctx: Ctx, inp: S.InvoiceRef) -> dict[str, Any]:
 def cancel_invoice(ctx: Ctx, inp: S.CancelInvoice) -> dict[str, Any]:
     """Cancel an unpaid posted invoice by reversing its journal entry. Drafts are simply cancelled."""
     inv = _get(ctx, SalesInvoice, inp.invoice_id, "invoice", lock=True)
+    notes = ctx.session.execute(
+        select(func.count()).where(CreditNote.invoice_id == inv.id, CreditNote.status != "cancelled")
+    ).scalar_one()
+    debits = ctx.session.execute(
+        select(func.count()).where(SalesInvoice.against_invoice_id == inv.id, SalesInvoice.status != "cancelled")
+    ).scalar_one()
+    if notes or debits:
+        raise InvalidState(f"invoice {inv.number} has credit or debit notes against it; cancel those first")
     if inv.status not in ("draft", "unpaid"):
         raise InvalidState(f"invoice {inv.number} is {inv.status}; reverse its receipts first")
     if inv.status == "unpaid" and inv.outstanding != inv.grand_total:
@@ -781,7 +871,7 @@ def cancel_invoice(ctx: Ctx, inp: S.CancelInvoice) -> dict[str, Any]:
         gst_service.before_invoice_cancel(ctx, inv, inp.reason)
     if inv.journal_entry_id:
         rev = gl.reverse(ctx, inv.journal_entry_id, on=ctx.today, memo=f"Cancel {inv.number}: {inp.reason}")
-        if ctx.config.inventory.enabled and not inv.sales_order_id:
+        if ctx.config.inventory.enabled and not inv.sales_order_id and inv.doc_kind == "invoice":
             from ..inv import service as stock
 
             stock.unship_invoice(ctx, inv, on=ctx.today)
@@ -834,7 +924,7 @@ def record_payment(ctx: Ctx, inp: S.RecordPayment) -> dict[str, Any]:
             if a.amount > inv.outstanding:
                 raise InvalidInput(f"allocation of {a.amount} exceeds {inv.number} outstanding {inv.outstanding}")
             plan.append((inv, a.amount))
-    else:
+    elif not inp.on_account:
         left = settled
         for inv in open_invs:
             if left <= 0:

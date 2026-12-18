@@ -13,7 +13,7 @@ from sqlalchemy import select
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, NotFound
 from ..ledger import service as gl
-from ..o2c.models import Customer, Item, Payment, SalesInvoice
+from ..o2c.models import CreditNote, Customer, Item, Payment, SalesInvoice
 from . import einvoice as ei
 from . import service as svc
 from .models import EInvoice, Gstr2bImport, Gstr2bLine, GstReturn, InwardInvoice
@@ -119,12 +119,28 @@ def einvoice_detail(ctx: Ctx, invoice_id: uuid.UUID) -> dict[str, Any]:
 # ------------------------------------------------------------------ GSTR-1
 
 
+def _main_lines(inv: SalesInvoice, orig: SalesInvoice | None) -> dict[Decimal, Any]:
+    """The biggest goods line at each GST rate: freight and packing are reported under its HSN."""
+    main: dict[Decimal, Any] = {}
+    for ln in list(inv.lines) or (list(orig.lines) if orig else []):
+        if ln.gst_rate not in main or ln.taxable > main[ln.gst_rate].taxable:
+            main[ln.gst_rate] = ln
+    return main
+
+
 def gstr1(ctx: Ctx, period: str) -> dict[str, Any]:
-    """GSTR-1 for a month in the portal's JSON layout, with section totals and a ledger check."""
+    """GSTR-1 for a month in the portal's JSON layout, with section totals and a ledger check.
+
+    Invoices go to B2B, B2CL or B2CS. Debit notes and credit notes go to CDNR for registered
+    customers, CDNUR when the original was a large inter-state B2C invoice, and are netted into
+    B2CS otherwise, as the portal expects. Freight and packing charged on an invoice are part of
+    the taxable value (section 15), so they sit in the same rows under the main goods' HSN.
+    """
     _check_period(period)
     start, end = svc.bounds(period)
     co = ctx.config.company
     home = co.state_code
+    threshold = ctx.config.gst.b2cl_threshold
     invs = list(
         ctx.session.execute(
             select(SalesInvoice)
@@ -132,25 +148,77 @@ def gstr1(ctx: Ctx, period: str) -> dict[str, Any]:
             .order_by(SalesInvoice.number)
         ).scalars()
     )
+    notes = list(
+        ctx.session.execute(
+            select(CreditNote)
+            .where(CreditNote.date >= start, CreditNote.date <= end, CreditNote.status.in_(("open", "applied")))
+            .order_by(CreditNote.number)
+        ).scalars()
+    )
     custs = {c.id: c for c in ctx.session.execute(select(Customer)).scalars()}
     items = {i.id: i for i in ctx.session.execute(select(Item)).scalars()}
+    orig_ids = {i.against_invoice_id for i in invs if i.against_invoice_id} | {n.invoice_id for n in notes}
+    origs = (
+        {o.id: o for o in ctx.session.execute(select(SalesInvoice).where(SalesInvoice.id.in_(orig_ids))).scalars()}
+        if orig_ids
+        else {}
+    )
     live = [i for i in invs if i.status in svc.POSTED]
     b2b: dict[str, list[dict[str, Any]]] = defaultdict(list)
     b2cl: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    cdnr: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    cdnur: list[dict[str, Any]] = []
     b2cs: dict[tuple[str, str, Decimal], dict[str, Decimal]] = {}
     hsn: dict[str, dict[tuple[str, Decimal, str], dict[str, Any]]] = {"b2b": {}, "b2c": {}}
     totals: dict[str, dict[str, Any]] = {
-        k: {"count": 0, "taxable": Z, "igst": Z, "cgst": Z, "sgst": Z} for k in ("b2b", "b2cl", "b2cs")
+        k: {"count": 0, "taxable": Z, "igst": Z, "cgst": Z, "sgst": Z} for k in ("b2b", "b2cl", "b2cs", "cdnr", "cdnur")
     }
 
-    def itms(inv: SalesInvoice, inter_only: bool = False) -> list[dict[str, Any]]:
+    def rows(doc: Any, orig: SalesInvoice | None) -> list[dict[str, Any]]:
+        """One row per goods line or charge: hsn, rate, unit, desc, qty and the tax split."""
+        out = []
+        for ln in doc.lines:
+            it = items.get(ln.item_id)
+            out.append(
+                {
+                    "hsn": ln.hsn,
+                    "rate": ln.gst_rate,
+                    "unit": ei.uqc(it.uom) if it else "OTH",
+                    "desc": (it.name if it else ln.description)[:30],
+                    "qty": ln.qty,
+                    "txval": ln.taxable,
+                    "iamt": ln.igst,
+                    "camt": ln.cgst,
+                    "samt": ln.sgst,
+                }
+            )
+        charges = getattr(doc, "charges", None) or []
+        if charges:
+            main = _main_lines(doc, orig)
+            for c in charges:
+                ml = main.get(c.gst_rate)
+                it = items.get(ml.item_id) if ml else None
+                out.append(
+                    {
+                        "hsn": ml.hsn if ml else "",
+                        "rate": c.gst_rate,
+                        "unit": ei.uqc(it.uom) if it else "OTH",
+                        "desc": (it.name if it else c.description or c.kind)[:30],
+                        "qty": Z,
+                        "txval": c.taxable,
+                        "iamt": c.igst,
+                        "camt": c.cgst,
+                        "samt": c.sgst,
+                    }
+                )
+        return out
+
+    def itms(rs: list[dict[str, Any]], inter_only: bool = False) -> list[dict[str, Any]]:
         by_rate: dict[Decimal, dict[str, Decimal]] = {}
-        for ln in inv.lines:
-            r = by_rate.setdefault(ln.gst_rate, {"txval": Z, "iamt": Z, "camt": Z, "samt": Z})
-            r["txval"] += ln.taxable
-            r["iamt"] += ln.igst
-            r["camt"] += ln.cgst
-            r["samt"] += ln.sgst
+        for r in rs:
+            v = by_rate.setdefault(r["rate"], {"txval": Z, "iamt": Z, "camt": Z, "samt": Z})
+            for k in v:
+                v[k] += r[k]
         out = []
         for n, (rate, v) in enumerate(sorted(by_rate.items()), start=1):
             det: dict[str, Any] = {"txval": _f(v["txval"]), "rt": float(rate), "iamt": _f(v["iamt"])}
@@ -160,9 +228,70 @@ def gstr1(ctx: Ctx, period: str) -> dict[str, Any]:
             out.append({"num": n, "itm_det": det})
         return out
 
+    def add(sec: str, doc: Any, rs: list[dict[str, Any]], registered: bool, sign: int) -> None:
+        t = totals[sec]
+        t["count"] += 1
+        t["taxable"] += sign * sum((r["txval"] for r in rs), Z)
+        t["igst"] += sign * doc.igst
+        t["cgst"] += sign * doc.cgst
+        t["sgst"] += sign * doc.sgst
+        bucket = hsn["b2b" if registered else "b2c"]
+        for r in rs:
+            h = bucket.setdefault(
+                (r["hsn"], r["rate"], r["unit"]),
+                {"desc": r["desc"], "qty": Z, "txval": Z, "iamt": Z, "camt": Z, "samt": Z},
+            )
+            for k in ("qty", "txval", "iamt", "camt", "samt"):
+                h[k] += sign * r[k]
+
+    def to_b2cs(inter: bool, pos: str, rs: list[dict[str, Any]], sign: int) -> None:
+        for r in rs:
+            agg = b2cs.setdefault(
+                ("INTER" if inter else "INTRA", pos, r["rate"]), {"txval": Z, "iamt": Z, "camt": Z, "samt": Z}
+            )
+            for k in agg:
+                agg[k] += sign * r[k]
+
+    def large_b2c(inv: SalesInvoice) -> bool:
+        return inv.place_of_supply != home and inv.grand_total > threshold
+
+    def note_entry(doc: Any, ntty: str, rs: list[dict[str, Any]], registered: bool) -> dict[str, Any]:
+        e: dict[str, Any] = {
+            "ntty": ntty,
+            "nt_num": doc.number,
+            "nt_dt": doc.date.strftime("%d-%m-%Y"),
+            "val": _f(doc.grand_total),
+            "pos": doc.place_of_supply,
+        }
+        if registered:
+            e |= {"rchrg": "N", "inv_typ": "R"}
+        e["itms"] = itms(rs, inter_only=not registered)
+        return e
+
+    def note(doc: Any, ntty: str, orig: SalesInvoice | None) -> None:
+        cust = custs[doc.customer_id]
+        inter = doc.place_of_supply != home
+        rs = rows(doc, orig)
+        sign = -1 if ntty == "C" else 1
+        if cust.gstin:
+            cdnr[cust.gstin].append(note_entry(doc, ntty, rs, True))
+            add("cdnr", doc, rs, True, sign)
+        elif orig is not None and large_b2c(orig):
+            cdnur.append({"typ": "B2CL"} | note_entry(doc, ntty, rs, False))
+            add("cdnur", doc, rs, False, sign)
+        else:
+            to_b2cs(inter, doc.place_of_supply, rs, sign)
+            add("b2cs", doc, rs, False, sign)
+            totals["b2cs"]["count"] -= 1  # a note adjusts the B2CS rows, it is not a supply of its own
+
     for inv in live:
+        orig = origs.get(inv.against_invoice_id) if inv.against_invoice_id else None
+        if inv.doc_kind == "debit_note":
+            note(inv, "D", orig)
+            continue
         cust = custs[inv.customer_id]
         inter = inv.place_of_supply != home
+        rs = rows(inv, None)
         if cust.gstin:
             sec = "b2b"
             b2b[cust.gstin].append(
@@ -173,54 +302,25 @@ def gstr1(ctx: Ctx, period: str) -> dict[str, Any]:
                     "pos": inv.place_of_supply,
                     "rchrg": "N",
                     "inv_typ": "R",
-                    "itms": itms(inv),
+                    "itms": itms(rs),
                 }
             )
-        elif inter and inv.grand_total > ctx.config.gst.b2cl_threshold:
+        elif large_b2c(inv):
             sec = "b2cl"
             b2cl[inv.place_of_supply].append(
                 {
                     "inum": inv.number,
                     "idt": inv.date.strftime("%d-%m-%Y"),
                     "val": _f(inv.grand_total),
-                    "itms": itms(inv, inter_only=True),
+                    "itms": itms(rs, inter_only=True),
                 }
             )
         else:
             sec = "b2cs"
-            for ln in inv.lines:
-                k = ("INTER" if inter else "INTRA", inv.place_of_supply, ln.gst_rate)
-                agg = b2cs.setdefault(k, {"txval": Z, "iamt": Z, "camt": Z, "samt": Z})
-                agg["txval"] += ln.taxable
-                agg["iamt"] += ln.igst
-                agg["camt"] += ln.cgst
-                agg["samt"] += ln.sgst
-        t = totals[sec]
-        t["count"] += 1
-        t["taxable"] += inv.subtotal
-        t["igst"] += inv.igst
-        t["cgst"] += inv.cgst
-        t["sgst"] += inv.sgst
-        bucket = hsn["b2b" if cust.gstin else "b2c"]
-        for ln in inv.lines:
-            it = items.get(ln.item_id)
-            unit = ei.uqc(it.uom) if it else "OTH"
-            h = bucket.setdefault(
-                (ln.hsn, ln.gst_rate, unit),
-                {
-                    "desc": (it.name if it else ln.description)[:30],
-                    "qty": Z,
-                    "txval": Z,
-                    "iamt": Z,
-                    "camt": Z,
-                    "samt": Z,
-                },
-            )
-            h["qty"] += ln.qty
-            h["txval"] += ln.taxable
-            h["iamt"] += ln.igst
-            h["camt"] += ln.cgst
-            h["samt"] += ln.sgst
+            to_b2cs(inter, inv.place_of_supply, rs, 1)
+        add(sec, inv, rs, bool(cust.gstin), 1)
+    for cn in notes:
+        note(cn, "C", origs.get(cn.invoice_id))
 
     def hsn_rows(b: dict[tuple[str, Decimal, str], dict[str, Any]]) -> list[dict[str, Any]]:
         return [
@@ -238,23 +338,38 @@ def gstr1(ctx: Ctx, period: str) -> dict[str, Any]:
                 "csamt": 0.0,
             }
             for n, (k, v) in enumerate(sorted(b.items()), start=1)
+            if v["txval"] or v["qty"]
         ]
 
+    def series(numbers: list[tuple[str, bool]]) -> dict[str, Any] | None:
+        if not numbers:
+            return None
+        nums = sorted(n for n, _ in numbers)
+        cancelled = sum(1 for _, c in numbers if c)
+        return {
+            "num": 1,
+            "from": nums[0],
+            "to": nums[-1],
+            "totnum": len(nums),
+            "cancel": cancelled,
+            "net_issue": len(nums) - cancelled,
+        }
+
     numbered = [i for i in invs if not i.number.startswith("DRAFT-")]
-    docs = []
-    if numbered:
-        nums = sorted(i.number for i in numbered)
-        cancelled = sum(1 for i in numbered if i.status == "cancelled")
-        docs = [
-            {
-                "num": 1,
-                "from": nums[0],
-                "to": nums[-1],
-                "totnum": len(nums),
-                "cancel": cancelled,
-                "net_issue": len(nums) - cancelled,
-            }
-        ]
+    doc_types = [
+        (
+            1,
+            "Invoices for outward supply",
+            [(i.number, i.status == "cancelled") for i in numbered if i.doc_kind == "invoice"],
+        ),
+        (4, "Debit Note", [(i.number, i.status == "cancelled") for i in numbered if i.doc_kind == "debit_note"]),
+        (5, "Credit Note", [(n.number, False) for n in notes]),
+    ]
+    doc_det = []
+    for num, typ, nums in doc_types:
+        s = series(nums)
+        if s:
+            doc_det.append({"doc_num": num, "doc_typ": typ, "docs": [s]})
     payload: dict[str, Any] = {
         "gstin": co.gstin or "",
         "fp": svc.fp(period),
@@ -273,16 +388,24 @@ def gstr1(ctx: Ctx, period: str) -> dict[str, Any]:
                 "csamt": 0.0,
             }
             for k, v in sorted(b2cs.items())
+            if v["txval"]
         ],
+        "cdnr": [{"ctin": g, "nt": v} for g, v in sorted(cdnr.items())],
+        "cdnur": cdnur,
         "hsn": {"hsn_b2b": hsn_rows(hsn["b2b"]), "hsn_b2c": hsn_rows(hsn["b2c"])},
-        "doc_issue": {"doc_det": [{"doc_num": 1, "doc_typ": "Invoices for outward supply", "docs": docs}]}
-        if docs
-        else {"doc_det": []},
+        "doc_issue": {"doc_det": doc_det},
     }
-    tax = sum((inv.igst + inv.cgst + inv.sgst for inv in live), Z)
+    tax = sum((inv.igst + inv.cgst + inv.sgst for inv in live), Z) - sum((n.igst + n.cgst + n.sgst for n in notes), Z)
     m = ctx.config.coa.mapping
     out_codes = [m[f"{h}_out"] for h in OUT_HEADS]
-    ledger = -sum(gl.balances(ctx, start=start, end=end, codes=out_codes, source_type="invoice").values(), Z)
+    ledger = -sum(
+        (
+            v
+            for st in ("invoice", "credit_note")
+            for v in gl.balances(ctx, start=start, end=end, codes=out_codes, source_type=st).values()
+        ),
+        Z,
+    )
     filed = ctx.session.execute(
         select(GstReturn).where(GstReturn.kind == "gstr1", GstReturn.period == period)
     ).scalar_one_or_none()
@@ -295,13 +418,15 @@ def gstr1(ctx: Ctx, period: str) -> dict[str, Any]:
     not_reported = (
         [i.number for i in live if custs[i.customer_id].gstin and i.id not in reported] if svc.einvoice_on(ctx) else []
     )
+    invoice_docs = next((d["docs"][0] for d in doc_det if d["doc_num"] == 1), None)
     return {
         "period": period,
         "due_on": svc.due_date(ctx, "gstr1", period),
         "filed": {"on": filed.filed_on, "arn": filed.arn} if filed else None,
         "sections": totals,
         "hsn_rows": len(payload["hsn"]["hsn_b2b"]) + len(payload["hsn"]["hsn_b2c"]),
-        "documents": docs[0] if docs else None,
+        "documents": invoice_docs,
+        "notes": {"credit": len(notes), "debit": sum(1 for i in live if i.doc_kind == "debit_note")},
         "check": {"return_tax": tax, "ledger_tax": ledger, "difference": tax - ledger},
         "einvoice_missing": not_reported,
         "json": payload,

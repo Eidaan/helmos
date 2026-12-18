@@ -24,6 +24,8 @@ coa:
     - {code: "2300", name: Expenses payable, type: liability, parent: "2000"}
     - {code: "3100", name: Retained earnings, type: equity}
     - {code: "4900", name: Other income, type: income}
+    - {code: "4050", name: Sales returns and allowances, type: income}
+    - {code: "4200", name: Freight and packing recovered, type: income}
     - {code: "6000", name: Operating expenses, type: expense}
     - {code: "6100", name: Rent, type: expense, parent: "6000"}
     - {code: "6200", name: Salaries and wages, type: expense, parent: "6000"}
@@ -55,6 +57,8 @@ coa:
     bank: "1200"
     cash: "1100"
     sales: "4000"
+    sales_returns: "4050"
+    freight_income: "4200"
     cgst_out: "2200"
     sgst_out: "2210"
     igst_out: "2220"

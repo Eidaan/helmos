@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import random
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -1029,6 +1030,88 @@ def _bank(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None:
     )
 
 
+def _sales_depth(
+    acct: Ctx, store: _Store, cust: dict[str, Any], billed: list[tuple[str, str, date]], today: date
+) -> None:
+    """Freight on an invoice, a return, a short billing put right, and an advance cleared later."""
+    from .modules.o2c import queries as oq
+
+    # A hotel pays an advance for its festive order, then the order ships with freight and packing.
+    hotel = cust["Narmada Hotels and Resorts"]
+    adv_on = today - timedelta(days=16)
+    advance = _do(
+        acct,
+        "o2c.record_payment",
+        {
+            "customer_id": hotel,
+            "amount": "15000",
+            "date": adv_on.isoformat(),
+            "mode": "rtgs",
+            "reference": "Advance for festive order",
+            "on_account": True,
+        },
+    )
+    ship = today  # stock is posted in date order and the depot run went out yesterday
+    store.top_up(ship, {"FLASK-1L": Decimal(24), "KETTLE-2L": Decimal(12)})
+    festive = _do(
+        acct,
+        "o2c.create_invoice",
+        {
+            "customer_id": hotel,
+            "date": ship.isoformat(),
+            "lines": [{"sku": "FLASK-1L", "qty": "24"}, {"sku": "KETTLE-2L", "qty": "12"}],
+            "charges": [
+                {"kind": "freight", "amount": "850", "description": "Freight to Nashik"},
+                {"kind": "packing", "amount": "240", "description": "Gift wrapping"},
+            ],
+        },
+    )
+    _do(acct, "o2c.submit_invoice", {"invoice_id": festive["id"]})
+    _do(_at(acct, ship, 9), "gst.generate_irn", {"invoice_id": festive["id"]})
+    _do(acct, "o2c.apply_credit", {"customer_id": hotel, "payment_id": advance["id"]})
+
+    # Goods come back: six packs from a recent invoice arrived crushed and go back on the shelf.
+    ctx = acct
+    recent = [b for b in billed if b[0] != "Sahyadri Provisions" and 10 <= (today - b[2]).days <= 60]
+    if recent:
+        _who, inv_id, on = recent[0]
+        doc = oq.get_doc(ctx, "invoices", uuid.UUID(inv_id))
+        line = max(doc["lines"], key=lambda ln: Decimal(ln["qty"]))
+        qty = min(Decimal(6), Decimal(line["qty"]))
+        cn = _do(
+            acct,
+            "o2c.create_credit_note",
+            {
+                "invoice_id": inv_id,
+                "reason": "return",
+                "restock": True,
+                "date": today.isoformat(),
+                "lines": [{"invoice_line_id": line["id"], "qty": str(qty)}],
+                "notes": "Outer cartons crushed in transit; customer sent them back",
+            },
+        )
+        _do(acct, "o2c.submit_credit_note", {"credit_note_id": cn["id"]})
+    # A price agreed at Rs 10 a unit more than was billed, put right with a debit note.
+    if len(recent) > 1:
+        _who, inv_id, on = recent[1]
+        doc = oq.get_doc(ctx, "invoices", uuid.UUID(inv_id))
+        line = doc["lines"][0]
+        dn = _do(
+            acct,
+            "o2c.create_debit_note",
+            {
+                "invoice_id": inv_id,
+                "reason": "short_billed",
+                "date": (on + timedelta(days=3)).isoformat(),
+                "lines": [{"invoice_line_id": line["id"], "qty": str(line["qty"]), "rate": "10"}],
+                "notes": "Billed at last month's rate by mistake",
+            },
+        )
+        _do(acct, "o2c.submit_invoice", {"invoice_id": dn["id"]})
+        if (today - on).days > 5:
+            _do(_at(acct, on + timedelta(days=3)), "gst.generate_irn", {"invoice_id": dn["id"]})
+
+
 def seed_demo(s: Session, *, today: date | None = None, seed: int = 7, password: str = DEMO_PASSWORD) -> Demo:
     """Create the demo company and its history in ``s``. The caller commits."""
     rnd = random.Random(seed)
@@ -1117,6 +1200,7 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7, password:
             {"sku": sku, "qty": str(rnd.choice([6, 12, 24, 36, 48]))} for sku in rnd.sample(skus, rnd.randint(1, 3))
         ]
         specs.append((on, n, who, lines))
+    billed_list: list[tuple[str, str, date]] = []
     for on, n, who, lines in sorted(specs, key=lambda x: (x[0], x[1])):
         ship_on = on + timedelta(days=1)
         while restocks and restocks[0] <= ship_on:
@@ -1145,6 +1229,7 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7, password:
         )
         posted = _do(acct, "o2c.submit_invoice", {"invoice_id": inv["id"]})
         billed = on + timedelta(days=1)
+        billed_list.append((who, inv["id"], billed))
         age = (today - billed).days
         if age > 5 and not 24 <= age <= 26:  # the recent ones are left for the GST watch to send
             _do(_at(acct, billed), "gst.generate_irn", {"invoice_id": inv["id"]})
@@ -1239,6 +1324,7 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7, password:
         },
     )
     commands.execute(acct, "o2c.submit_invoice", {"invoice_id": rush["id"]})
+    _sales_depth(acct, store, cust, billed_list, today)
 
     bought = _purchasing(s, p.tenant_id, uid, today)
     _books(s, p.tenant_id, uid, today)

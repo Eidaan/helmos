@@ -11,13 +11,14 @@ import { listCustomers, listDocs, listPayments } from "@/lib/api";
 import { date, money, toNumber } from "@/lib/format";
 import { useApi, useHotkeys } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
-import type { Customer, DocKind, Invoice, Payment, Quote, SalesOrder } from "@/lib/types";
+import type { CreditNote, Customer, DocKind, Invoice, Payment, Quote, SalesOrder } from "@/lib/types";
 
-type Tab = "quotes" | "sales_orders" | "invoices" | "payments" | "customers";
+type Tab = "quotes" | "sales_orders" | "invoices" | "credit_notes" | "payments" | "customers";
 const TABS: { value: Tab; label: string }[] = [
   { value: "quotes", label: "Quotes" },
   { value: "sales_orders", label: "Sales orders" },
   { value: "invoices", label: "Invoices" },
+  { value: "credit_notes", label: "Credit notes" },
   { value: "payments", label: "Payments" },
   { value: "customers", label: "Customers" },
 ];
@@ -152,12 +153,13 @@ const KIND_EMPTY: Record<DocKind, string> = {
   quotes: "No quotes yet. The quote drafter turns enquiries into drafts for you to send.",
   sales_orders: "No sales orders yet. Create one, or let the order intake agent read your order emails.",
   invoices: "No invoices yet. Invoices are raised from delivered sales orders.",
+  credit_notes: "No credit notes yet. Raise one from a posted invoice when goods come back or a price is reduced.",
 };
 
 function DocsList({ kind }: { kind: DocKind }) {
   const router = useRouter();
   const docs = useApi(() => listDocs(kind), [kind]);
-  const f = useFiltered(docs.data as (Quote | SalesOrder | Invoice)[] | undefined, (d) => `${d.number} ${d.customer_name} ${"customer_ref" in d ? d.customer_ref : ""}`);
+  const f = useFiltered(docs.data as (Quote | SalesOrder | Invoice | CreditNote)[] | undefined, (d) => `${d.number} ${d.customer_name} ${"customer_ref" in d ? d.customer_ref : ""}`);
 
   if (docs.loading && !docs.data) return <LoadingRows rows={10} />;
   if (docs.error) return <ErrorState error={docs.error} onRetry={docs.reload} />;
@@ -177,8 +179,10 @@ function DocsList({ kind }: { kind: DocKind }) {
               {kind === "sales_orders" ? <th>Their ref</th> : null}
               {kind === "sales_orders" ? <th>Deliver by</th> : null}
               {kind === "invoices" ? <th>Due</th> : null}
+              {kind === "credit_notes" ? <th>Reason</th> : null}
               <th>Status</th>
               {kind === "invoices" ? <th className="num">Outstanding</th> : null}
+              {kind === "credit_notes" ? <th className="num">Not applied</th> : null}
               <th className="num pr-5 md:pr-8">Total</th>
             </tr>
           </thead>
@@ -191,6 +195,7 @@ function DocsList({ kind }: { kind: DocKind }) {
                   <td className="pl-5 font-medium whitespace-nowrap md:pl-8">
                     <span className="inline-flex items-center gap-1.5">
                       {d.number}
+                      {kind === "invoices" && inv.doc_kind === "debit_note" ? <Badge tone="info">debit note</Badge> : null}
                       {d.created_by.startsWith("agent:") ? (
                         <span title={`Created by the ${d.created_by.slice(6)} agent`}>
                           <Bot className="size-3.5 text-fg-subtle" />
@@ -209,10 +214,12 @@ function DocsList({ kind }: { kind: DocKind }) {
                       {overdue ? <span className="ml-1 text-[12px]">· {inv.overdue_days}d late</span> : null}
                     </td>
                   ) : null}
+                  {kind === "credit_notes" ? <td className="text-fg-muted">{(d as CreditNote).reason.replace(/_/g, " ")}</td> : null}
                   <td>
                     <StatusBadge status={d.status} overdue={overdue} />
                   </td>
                   {kind === "invoices" ? <td className="num">{toNumber(inv.outstanding) > 0 ? money(inv.outstanding) : "—"}</td> : null}
+                  {kind === "credit_notes" ? <td className="num">{toNumber((d as CreditNote).unapplied) > 0 ? <span className="text-warn">{money((d as CreditNote).unapplied)}</span> : "—"}</td> : null}
                   <td className="num pr-5 md:pr-8">{money(d.grand_total)}</td>
                 </tr>
               );

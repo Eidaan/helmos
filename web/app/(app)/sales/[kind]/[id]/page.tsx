@@ -6,22 +6,24 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ActivityTimeline } from "@/components/activity";
+import { DocFlowCard, DocJournalsCard } from "@/components/doc-flow";
+import { announce, ApplyCreditSheet, CreateDeliverySheet, CreateInvoiceSheet, CreditNoteSheet, DebitNoteSheet } from "@/components/sales-actions";
 import { NewSalesOrderSheet } from "@/components/new-sales-order";
 import { RecordPaymentSheet } from "@/components/record-payment";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, EmptyState, ErrorState, KV, LoadingRows, PageHeader, Section, Stat, StatusBadge, UsageBar } from "@/components/ui";
-import { ApiError, getCustomer, getDoc, listDocs, submitSalesOrder } from "@/lib/api";
+import { ApiError, cancelCreditNote, getCustomer, getDoc, listDocs, submitCreditNote, submitInvoice, submitSalesOrder } from "@/lib/api";
 import { date, humanize, money, qty, rate, stateName, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
 import type { DocDetail, DocKind } from "@/lib/types";
 
-const KIND_LABEL: Record<DocKind, string> = { quotes: "Quote", sales_orders: "Sales order", invoices: "Invoice" };
+const KIND_LABEL: Record<DocKind, string> = { quotes: "Quote", sales_orders: "Sales order", invoices: "Invoice", credit_notes: "Credit note" };
 
 export default function SalesDetailPage() {
   const params = useParams<{ kind: string; id: string }>();
   if (params.kind === "customers") return <CustomerView id={params.id} />;
-  if (params.kind === "quotes" || params.kind === "sales_orders" || params.kind === "invoices") return <DocView kind={params.kind} id={params.id} />;
+  if (params.kind === "quotes" || params.kind === "sales_orders" || params.kind === "invoices" || params.kind === "credit_notes") return <DocView kind={params.kind} id={params.id} />;
   return <EmptyState title="Unknown page" hint="That kind of record doesn't exist." action={<Link href="/sales">Back to sales</Link>} />;
 }
 
@@ -33,6 +35,7 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [sheet, setSheet] = useState<null | "delivery" | "invoice" | "credit" | "debit">(null);
   const d = doc.data;
 
   if (doc.loading && !d) return <LoadingRows rows={12} />;
@@ -53,6 +56,25 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
     }
   };
 
+  const act = async (what: string, fn: () => Promise<Parameters<typeof announce>[1]>, done: (n: string) => string) => {
+    setBusy(true);
+    try {
+      const out = await fn();
+      announce(toast, out, done(String(out.result.number ?? d.number)));
+      doc.reload();
+    } catch (e) {
+      toast.error(`Couldn't ${what}`, e instanceof ApiError ? e.friendly : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const isDebit = kind === "invoices" && d.doc_kind === "debit_note";
+  const label = isDebit ? "Debit note" : KIND_LABEL[kind];
+  const posted = kind === "invoices" && ["unpaid", "partly_paid", "paid"].includes(d.status);
+  const toDeliver = kind === "sales_orders" && ["open", "partly_delivered"].includes(d.status) && d.lines.some((l) => toNumber(l.delivered_qty) < toNumber(l.qty));
+  const toBill = kind === "sales_orders" && !["draft", "cancelled", "completed"].includes(d.status) && d.lines.some((l) => toNumber(l.invoiced_qty) < toNumber(l.qty));
+  const deadlinePassed = !!d.note_deadline && new Date(`${d.note_deadline}T00:00:00`) < new Date(new Date().toDateString());
+
   const overdue = kind === "invoices" && toNumber(d.outstanding) > 0 && !!d.due_date && new Date(`${d.due_date}T00:00:00`) < new Date(new Date().toDateString());
   const agent = d.created_by.startsWith("agent:") ? d.created_by.slice(6) : null;
 
@@ -67,7 +89,7 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
         }
         subtitle={
           <>
-            {KIND_LABEL[kind]} for{" "}
+            {label} for{" "}
             <Link href={`/sales/customers/${d.customer_id}`} className="text-fg hover:underline">
               {d.customer_name}
             </Link>
@@ -80,6 +102,29 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
                 Confirm order
               </Button>
             ) : null}
+            {toDeliver && can("o2c.create_delivery") ? <Button onClick={() => setSheet("delivery")}>Deliver</Button> : null}
+            {toBill && can("o2c.create_invoice") ? (
+              <Button variant={toDeliver ? "secondary" : "primary"} onClick={() => setSheet("invoice")}>
+                Create invoice
+              </Button>
+            ) : null}
+            {kind === "invoices" && d.status === "draft" && can("o2c.submit_invoice") ? (
+              <Button variant="primary" loading={busy} onClick={() => act("post the invoice", () => submitInvoice(d.id), (n) => `${label} ${n} posted`)}>
+                Post to books
+              </Button>
+            ) : null}
+            {kind === "credit_notes" && d.status === "draft" && can("o2c.submit_credit_note") ? (
+              <>
+                <Button variant="danger" loading={busy} onClick={() => act("cancel the draft", () => cancelCreditNote(d.id, "Draft not needed"), () => "Draft credit note cancelled")}>
+                  Cancel draft
+                </Button>
+                <Button variant="primary" loading={busy} onClick={() => act("post the credit note", () => submitCreditNote(d.id), (n) => `Credit note ${n} posted`)}>
+                  Post to books
+                </Button>
+              </>
+            ) : null}
+            {posted && !isDebit && !deadlinePassed && can("o2c.create_credit_note") ? <Button onClick={() => setSheet("credit")}>Credit note</Button> : null}
+            {posted && !isDebit && !deadlinePassed && can("o2c.create_debit_note") ? <Button onClick={() => setSheet("debit")}>Debit note</Button> : null}
             {kind === "invoices" && toNumber(d.outstanding) > 0 && can("o2c.record_payment") ? <Button onClick={() => setPaying(true)}>Record payment</Button> : null}
           </>
         }
@@ -101,11 +146,40 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
                         ["Source", d.source ? humanize(d.source) : "—"],
                       ] as [string, string][])
                     : []),
+                  ...(isDebit && d.against_invoice
+                    ? ([
+                        [
+                          "Against invoice",
+                          <Link key="ag" href={`/sales/invoices/${d.against_invoice.id}`} className="hover:underline">
+                            {d.against_invoice.number}
+                          </Link>,
+                        ],
+                        ["Reason", humanize(d.reason ?? "")],
+                      ] as [string, React.ReactNode][])
+                    : []),
+                  ...(kind === "credit_notes"
+                    ? ([
+                        [
+                          "Against invoice",
+                          d.invoice ? (
+                            <Link key="ci" href={`/sales/invoices/${d.invoice.id}`} className="hover:underline">
+                              {d.invoice.number}
+                            </Link>
+                          ) : (
+                            "—"
+                          ),
+                        ],
+                        ["Reason", humanize(d.reason ?? "")],
+                        ["Goods back in stock", d.restock ? "Yes, at their original cost" : "No"],
+                        ["Not yet applied", <span key="un" className="tabular-nums">{money(d.unapplied)}</span>],
+                      ] as [string, React.ReactNode][])
+                    : []),
                   ...(kind === "invoices"
                     ? ([
                         ["Due", <span key="due" className={clsx(overdue && "text-danger")}>{date(d.due_date)}</span>],
                         ["Outstanding", <span key="out" className="tabular-nums">{money(d.outstanding)}</span>],
                         ["Last reminder", d.last_reminder_on ? date(d.last_reminder_on) : "None sent"],
+                        ...(posted && !isDebit && d.note_deadline ? ([["Credit and debit notes until", date(d.note_deadline)]] as [string, string][]) : []),
                       ] as [string, React.ReactNode][])
                     : []),
                   ["Place of supply", stateName(d.place_of_supply)],
@@ -126,8 +200,11 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
           </Card>
 
           <Lines doc={d} kind={kind} />
+          {d.charges?.length ? <Charges doc={d} /> : null}
           <Totals doc={d} kind={kind} />
-          <Related doc={d} kind={kind} />
+          {kind === "credit_notes" && d.allocations?.length ? <Allocations doc={d} /> : null}
+          <DocFlowCard kind={kind} id={d.id} />
+          {kind === "invoices" || kind === "credit_notes" ? <DocJournalsCard kind={kind} id={d.id} /> : null}
         </div>
 
         <aside className="min-w-0">
@@ -137,7 +214,72 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
         </aside>
       </div>
       <RecordPaymentSheet open={paying} onClose={() => setPaying(false)} onRecorded={doc.reload} customerId={d.customer_id} />
+      {kind === "sales_orders" ? (
+        <>
+          <CreateDeliverySheet open={sheet === "delivery"} onClose={() => setSheet(null)} order={d} onDone={doc.reload} />
+          <CreateInvoiceSheet open={sheet === "invoice"} onClose={() => setSheet(null)} order={d} />
+        </>
+      ) : null}
+      {kind === "invoices" ? (
+        <>
+          <CreditNoteSheet open={sheet === "credit"} onClose={() => setSheet(null)} invoice={d} onDone={doc.reload} />
+          <DebitNoteSheet open={sheet === "debit"} onClose={() => setSheet(null)} invoice={d} onDone={doc.reload} />
+        </>
+      ) : null}
     </div>
+  );
+}
+
+const CHARGE_LABEL: Record<string, string> = { freight: "Freight", packing: "Packing", insurance: "Insurance", other: "Other charge" };
+
+function Charges({ doc }: { doc: DocDetail }) {
+  const igst = toNumber(doc.igst) > 0;
+  return (
+    <Card title="Charges">
+      <div className="overflow-x-auto">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Charge</th>
+              <th className="num">Taxable</th>
+              <th className="num">GST</th>
+              <th className="num">{igst ? "IGST" : "CGST + SGST"}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(doc.charges ?? []).map((c, i) => (
+              <tr key={i}>
+                <td>
+                  <span className="font-medium">{CHARGE_LABEL[c.kind] ?? c.kind}</span>
+                  {c.description ? <span className="text-fg-muted"> · {c.description}</span> : null}
+                </td>
+                <td className="num">{money(c.taxable)}</td>
+                <td className="num text-fg-muted">{rate(c.gst_rate)}</td>
+                <td className="num">{money(toNumber(c.cgst) + toNumber(c.sgst) + toNumber(c.igst))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+function Allocations({ doc }: { doc: DocDetail }) {
+  return (
+    <Card title="Set against">
+      <ul className="divide-y divide-line">
+        {(doc.allocations ?? []).map((a, i) => (
+          <li key={i}>
+            <Link href={`/sales/invoices/${a.invoice_id}`} className="flex items-center gap-3 px-4 py-2.5 text-[13px] hover:bg-bg-hover">
+              <span className="font-medium">Invoice {a.invoice_number}</span>
+              {a.date ? <span className="text-fg-subtle">{date(a.date)}</span> : null}
+              <span className="ml-auto tabular-nums">{money(a.amount)}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 
@@ -154,6 +296,7 @@ function Lines({ doc, kind }: { doc: DocDetail; kind: DocKind }) {
               <th>HSN</th>
               <th className="num">Qty</th>
               {kind === "sales_orders" ? <th className="num">Delivered</th> : null}
+              {kind === "invoices" && doc.lines.some((l) => toNumber(l.returned_qty) > 0) ? <th className="num">Credited</th> : null}
               <th className="num">Rate</th>
               <th className="num">Disc</th>
               <th className="num">Taxable</th>
@@ -172,6 +315,7 @@ function Lines({ doc, kind }: { doc: DocDetail; kind: DocKind }) {
                 <td className="font-mono text-[12px] text-fg-muted">{l.hsn}</td>
                 <td className="num">{qty(l.qty)}</td>
                 {kind === "sales_orders" ? <td className={clsx("num", toNumber(l.delivered_qty) < toNumber(l.qty) && "text-fg-muted")}>{qty(l.delivered_qty)}</td> : null}
+                {kind === "invoices" && doc.lines.some((x) => toNumber(x.returned_qty) > 0) ? <td className="num text-fg-muted">{toNumber(l.returned_qty) ? qty(l.returned_qty) : "—"}</td> : null}
                 <td className="num">{money(l.rate)}</td>
                 <td className="num text-fg-muted">{toNumber(l.discount_pct) ? rate(l.discount_pct) : "—"}</td>
                 <td className="num">{money(l.taxable)}</td>
@@ -190,7 +334,7 @@ function Totals({ doc, kind }: { doc: DocDetail; kind: DocKind }) {
   const igst = toNumber(doc.igst) > 0;
   const byRate = useMemo(() => {
     const m = new Map<string, { taxable: number; cgst: number; sgst: number; igst: number }>();
-    for (const l of doc.lines) {
+    for (const l of [...doc.lines, ...(doc.charges ?? [])]) {
       const k = String(toNumber(l.gst_rate));
       const r = m.get(k) ?? { taxable: 0, cgst: 0, sgst: 0, igst: 0 };
       r.taxable += toNumber(l.taxable);
@@ -200,7 +344,7 @@ function Totals({ doc, kind }: { doc: DocDetail; kind: DocKind }) {
       m.set(k, r);
     }
     return Array.from(m.entries()).sort((a, b) => Number(a[0]) - Number(b[0]));
-  }, [doc.lines]);
+  }, [doc.lines, doc.charges]);
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
@@ -261,7 +405,7 @@ function Totals({ doc, kind }: { doc: DocDetail; kind: DocKind }) {
           </div>
           {kind === "invoices" ? (
             <>
-              <TotalRow label="Paid" value={money(toNumber(doc.grand_total) - toNumber(doc.outstanding))} muted />
+              <TotalRow label="Paid or credited" value={money(toNumber(doc.grand_total) - toNumber(doc.outstanding))} muted />
               <TotalRow label="Outstanding" value={money(doc.outstanding)} strong={toNumber(doc.outstanding) > 0} />
             </>
           ) : null}
@@ -280,44 +424,6 @@ function TotalRow({ label, value, strong, muted }: { label: string; value: strin
   );
 }
 
-function Related({ doc, kind }: { doc: DocDetail; kind: DocKind }) {
-  const rows: { href?: string; label: string; status: string; amount?: string; date?: string }[] = [];
-  if (kind === "sales_orders") {
-    if (doc.quote_id) rows.push({ href: `/sales/quotes/${doc.quote_id}`, label: "From quote", status: "" });
-    for (const x of doc.deliveries ?? []) rows.push({ label: `Delivery ${x.number}`, status: x.status, date: x.date });
-    for (const x of doc.invoices ?? []) rows.push({ href: `/sales/invoices/${x.id}`, label: `Invoice ${x.number}`, status: x.status, amount: x.grand_total });
-  }
-  if (kind === "invoices" && doc.sales_order_id) rows.push({ href: `/sales/sales_orders/${doc.sales_order_id}`, label: "Sales order", status: "" });
-  if (!rows.length) return null;
-  return (
-    <Card title="Related">
-      <ul className="divide-y divide-line">
-        {rows.map((r, i) => {
-          const inner = (
-            <>
-              <span className="font-medium">{r.label}</span>
-              {r.date ? <span className="text-fg-subtle">{date(r.date)}</span> : null}
-              {r.status ? <StatusBadge status={r.status} /> : null}
-              {r.amount ? <span className="ml-auto tabular-nums">{money(r.amount)}</span> : null}
-            </>
-          );
-          return (
-            <li key={i}>
-              {r.href ? (
-                <Link href={r.href} className="flex items-center gap-3 px-4 py-2.5 text-[13px] hover:bg-bg-hover">
-                  {inner}
-                </Link>
-              ) : (
-                <div className="flex items-center gap-3 px-4 py-2.5 text-[13px]">{inner}</div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </Card>
-  );
-}
-
 /* ------------------------------------------------------------------ customer */
 
 function CustomerView({ id }: { id: string }) {
@@ -328,6 +434,8 @@ function CustomerView({ id }: { id: string }) {
   const quotes = useApi(() => listDocs("quotes", { customer_id: id }), [id]);
   const [newOrder, setNewOrder] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const notes = useApi(() => listDocs("credit_notes", { customer_id: id }), [id]);
 
   if (c.loading && !c.data) return <LoadingRows rows={10} />;
   if (c.error || !c.data) return <ErrorState error={c.error} onRetry={c.reload} />;
@@ -348,6 +456,7 @@ function CustomerView({ id }: { id: string }) {
         subtitle={`${x.code}${x.extra?.segment ? ` · ${String(x.extra.segment)}` : ""}`}
         actions={
           <>
+            {toNumber(x.unapplied_credit) > 0 && x.open_invoices.length && can("o2c.apply_credit") ? <Button onClick={() => setClearing(true)}>Apply credit</Button> : null}
             {can("o2c.record_payment") ? <Button onClick={() => setPaying(true)}>Record payment</Button> : null}
             {can("o2c.create_sales_order") ? (
               <Button variant="primary" onClick={() => setNewOrder(true)}>
@@ -363,8 +472,16 @@ function CustomerView({ id }: { id: string }) {
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat label="Exposure" value={money(x.exposure)} hint={`${x.open_invoices.length} open invoice${x.open_invoices.length === 1 ? "" : "s"}`} />
           <Stat label="Overdue" value={money(overdueAmt)} tone={overdueAmt > 0 ? "danger" : undefined} hint={`${overdue.length} past due`} />
-          <Stat label="Credit limit" value={limit > 0 ? money(limit) : "No limit"} hint={limit > 0 ? <UsageBar ratio={exposure / limit} wide /> : undefined} />
-          <Stat label="Available credit" value={limit > 0 ? money(Math.max(0, limit - exposure)) : "—"} hint={`${x.payment_terms_days} day terms`} />
+          <Stat label="Credit used" value={limit > 0 ? `${Math.round((exposure / limit) * 100)}%` : "No limit"} hint={limit > 0 ? <UsageBar ratio={exposure / limit} wide /> : undefined} />
+          <Stat
+            label="Unapplied credit"
+            value={money(x.unapplied_credit)}
+            tone={toNumber(x.unapplied_credit) > 0 ? "warn" : undefined}
+            hint={toNumber(x.unapplied_credit) > 0 ? `${x.open_credits.length} advance or credit note${x.open_credits.length === 1 ? "" : "s"} to set off` : "Nothing waiting"}
+          />
+        </div>
+        <div className="-mt-3 text-[12px] text-fg-muted">
+          Credit limit {limit > 0 ? `${money(limit)}, ${money(Math.max(0, limit - exposure))} still available` : "not set"} · {x.payment_terms_days} day terms
         </div>
 
         <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
@@ -422,13 +539,43 @@ function CustomerView({ id }: { id: string }) {
           </Card>
         </div>
 
-        <div className="grid gap-6 lg:grid-cols-2">
+        {x.open_credits.length ? (
+          <Card title="Advances and credit notes not yet applied">
+            <ul className="divide-y divide-line">
+              {x.open_credits.map((oc) => {
+                const inner = (
+                  <>
+                    <span className="text-fg-subtle">{oc.kind === "payment" ? "Receipt" : "Credit note"}</span>
+                    <span className="font-medium">{oc.number}</span>
+                    <span className="text-fg-subtle">{date(oc.date)}</span>
+                    <span className="ml-auto tabular-nums">{money(oc.amount)}</span>
+                  </>
+                );
+                return (
+                  <li key={oc.id}>
+                    {oc.kind === "credit_note" ? (
+                      <Link href={`/sales/credit_notes/${oc.id}`} className="flex items-center gap-3 px-4 py-2.5 text-[13px] hover:bg-bg-hover">
+                        {inner}
+                      </Link>
+                    ) : (
+                      <div className="flex items-center gap-3 px-4 py-2.5 text-[13px]">{inner}</div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        ) : null}
+
+        <div className="grid gap-6 lg:grid-cols-3">
           <MiniDocs title="Sales orders" kind="sales_orders" state={orders} />
           <MiniDocs title="Quotes" kind="quotes" state={quotes} />
+          <MiniDocs title="Credit notes" kind="credit_notes" state={notes} />
         </div>
       </div>
       <NewSalesOrderSheet open={newOrder} onClose={() => setNewOrder(false)} customerId={x.id} onCreated={() => orders.reload()} />
       <RecordPaymentSheet open={paying} onClose={() => setPaying(false)} customerId={x.id} onRecorded={c.reload} />
+      <ApplyCreditSheet open={clearing} onClose={() => setClearing(false)} customer={x} onDone={c.reload} />
     </div>
   );
 }

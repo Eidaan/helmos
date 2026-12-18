@@ -162,8 +162,18 @@ export interface OpenInvoice {
   status: string;
 }
 
+export interface OpenCredit {
+  kind: "payment" | "credit_note";
+  id: UUID;
+  number: string;
+  date: ISODate;
+  amount: Money;
+}
+
 export interface CustomerDetail extends Customer {
   open_invoices: OpenInvoice[];
+  open_credits: OpenCredit[];
+  unapplied_credit: Money;
 }
 
 export interface Item {
@@ -180,7 +190,8 @@ export interface Item {
 
 /* ------------------------------------------------------------------ documents */
 
-export type DocKind = "quotes" | "sales_orders" | "invoices";
+export type DocKind = "quotes" | "sales_orders" | "invoices" | "credit_notes";
+export type FlowKind = DocKind | "deliveries" | "payments";
 
 export interface DocBase {
   id: UUID;
@@ -215,9 +226,16 @@ export interface Invoice extends DocBase {
   due_date: ISODate;
   outstanding: Money;
   overdue_days?: number;
+  doc_kind?: "invoice" | "debit_note";
 }
 
-export type AnyDoc = Quote | SalesOrder | Invoice;
+export interface CreditNote extends DocBase {
+  reason: string;
+  unapplied: Money;
+  invoice_id: UUID;
+}
+
+export type AnyDoc = Quote | SalesOrder | Invoice | CreditNote;
 
 export interface DocLine {
   id: UUID;
@@ -236,6 +254,37 @@ export interface DocLine {
   igst: Money;
   delivered_qty?: Decimal;
   invoiced_qty?: Decimal;
+  /** On an invoice: already taken back or credited by credit notes. */
+  returned_qty?: Decimal;
+  credited?: Money;
+  /** On a credit note: the invoice line it corrects. */
+  invoice_line_id?: UUID;
+}
+
+export interface DocCharge {
+  kind: "freight" | "packing" | "insurance" | "other";
+  description: string;
+  gst_rate: Decimal;
+  taxable: Money;
+  cgst: Money;
+  sgst: Money;
+  igst: Money;
+}
+
+export interface FlowNode {
+  kind: FlowKind;
+  id: UUID;
+  number: string;
+  date: ISODate;
+  status: string;
+  amount: Money | null;
+  depth: number;
+  current: boolean;
+  doc_kind?: "invoice" | "debit_note";
+  reason?: string;
+  outstanding?: Money;
+  applied?: Money;
+  journals: { id: UUID; number: string; source_type: string; reversal: boolean }[];
 }
 
 export interface AuditEvent {
@@ -291,6 +340,16 @@ export interface DocDetail {
   outstanding?: Money;
   sales_order_id?: UUID | null;
   last_reminder_on?: ISODate | null;
+  charges?: DocCharge[];
+  doc_kind?: "invoice" | "debit_note";
+  reason?: string;
+  against_invoice?: { id: UUID; number: string } | null;
+  note_deadline?: ISODate;
+  // credit notes
+  restock?: boolean;
+  unapplied?: Money;
+  invoice?: { id: UUID; number: string } | null;
+  allocations?: { invoice_id: UUID; invoice_number: string; date: ISODate | null; amount: Money }[];
 }
 
 export interface Payment {
