@@ -12,6 +12,7 @@ import logging
 import secrets
 import threading
 import time
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from alembic import command as alembic_command
@@ -104,16 +105,28 @@ def load_instance_secret(conn: Connection, role: str | None) -> bool:
     return True
 
 
-def seed_demo_if_missing() -> str | None:
-    """Seed the demo company unless it exists. Its users get a random password nobody knows:
-    visitors come in through the demo sign-in, never with a password."""
+def demo_is_stale(created_at: datetime, today: date) -> bool:
+    """The demo's history is dated from the day it was seeded, so it is redone each day:
+    otherwise "due today" turns into "late" and the inbox fills with what visitors left."""
+    return created_at.astimezone(UTC).date() < today
+
+
+def seed_demo_if_missing(today: date | None = None) -> str | None:
+    """Seed the demo company unless it exists and was seeded today; an older one is purged
+    and seeded again. Its users get a random password nobody knows: visitors come in through
+    the demo sign-in, never with a password."""
     from .kernel.models import Tenant
+    from .provisioning import purge_tenant
     from .seed import DEMO_SLUG, seed_demo
 
+    today = today or datetime.now(UTC).date()
     with global_session() as s:
-        if s.execute(select(Tenant.id).where(Tenant.slug == DEMO_SLUG)).first():
-            return None
-        demo = seed_demo(s, password=secrets.token_urlsafe(24))
+        row = s.execute(select(Tenant.id, Tenant.created_at).where(Tenant.slug == DEMO_SLUG)).first()
+        if row is not None:
+            if not demo_is_stale(row.created_at, today):
+                return None
+            purge_tenant(s, row.id)
+        demo = seed_demo(s, today=today, password=secrets.token_urlsafe(24))
     return demo.tenant_id
 
 

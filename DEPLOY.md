@@ -12,7 +12,8 @@ Neon Postgres from the Vercel Marketplace:
 
 Agents run without any LLM key, using the built-in planner. Nothing here costs money on
 the free plans. The demo company is shared by everyone who opens the link, and its data is
-entirely made up.
+entirely made up. It is wiped and seeded again on the first visit of each day (UTC), so its
+dates stay current and what visitors approved the day before is gone.
 
 ## 1. The API project
 

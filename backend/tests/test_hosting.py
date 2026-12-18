@@ -242,3 +242,44 @@ def test_neon_like_database_end_to_end():
             c.execute(text("DROP ROLE IF EXISTS helmos_app"))
             c.execute(text("DROP ROLE IF EXISTS neon_owner_sim"))
         su.dispose()
+
+
+def test_demo_is_redone_once_a_day():
+    from datetime import UTC, date, datetime
+
+    from helmos.bootstrap import demo_is_stale
+
+    seeded = datetime(2026, 12, 17, 23, 50, tzinfo=UTC)
+    assert not demo_is_stale(seeded, date(2026, 12, 17))
+    assert demo_is_stale(seeded, date(2026, 12, 18))
+
+
+def test_purge_removes_a_company_and_its_posted_books(make_company):  # type: ignore[no-untyped-def]
+    from datetime import date
+    from decimal import Decimal
+
+    from helmos import provisioning
+    from helmos.kernel.models import Tenant
+    from helmos.modules.ledger import service as gl
+
+    c = make_company()
+    gl.post(
+        c.ctx("admin"),
+        on=date(2026, 11, 1),
+        memo="Capital introduced by Eidaan",
+        lines=[gl.Line("1200", debit=Decimal("1000")), gl.Line("3000", credit=Decimal("1000"))],
+        source_type="manual",
+    )
+    c.session.commit()
+
+    def entries() -> int:
+        with db.global_session() as s:
+            provisioning.scope(s, c.tenant_id)  # the rows are only visible inside the company
+            return s.execute(text("SELECT count(*) FROM journal_entries")).scalar_one()
+
+    assert entries() == 1
+    with db.global_session() as s:
+        provisioning.purge_tenant(s, c.tenant_id)
+    assert entries() == 0
+    with db.global_session() as s:
+        assert s.get(Tenant, c.tenant_id) is None

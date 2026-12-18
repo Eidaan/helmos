@@ -7,7 +7,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from .db import _apply_scope
@@ -27,6 +27,18 @@ SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
 class Provisioned:
     tenant_id: uuid.UUID
     admin_user_id: uuid.UUID
+
+
+def purge_tenant(session: Session, tenant_id: uuid.UUID) -> None:
+    """Delete a company and everything it holds, its posted books and audit log included.
+
+    Only for throwaway companies such as the public demo: the append-only tables refuse a
+    delete unless the transaction opts in, and this is the one place that does.
+    """
+    session.flush()
+    session.execute(text("SET LOCAL helmos.allow_purge = 'on'"))
+    session.execute(text("DELETE FROM tenants WHERE id = :id"), {"id": tenant_id})
+    session.execute(text("SET LOCAL helmos.allow_purge = 'off'"))
 
 
 def scope(session: Session, tenant_id: uuid.UUID) -> None:
