@@ -1,11 +1,24 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": [
+    "sin1"
+  ],
   "functions": {
     "api/index.py": {
       "maxDuration": 300,
       "includeFiles": "{backend/helmos/**,backend/migrations/**,backend/alembic.ini,packs/**,evals/**}"
     }
   },
-  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }],
-  "crons": [{ "path": "/api/cron/agents", "schedule": "30 2 * * *" }]
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api/index"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/agents",
+      "schedule": "30 2 * * *"
+    }
+  ]
 }

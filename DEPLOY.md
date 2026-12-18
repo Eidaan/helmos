@@ -36,7 +36,8 @@ entirely made up.
 
 3. Click **Deploy**. This first deployment can't reach a database yet; that's expected.
 4. In the project, open **Storage > Create Database > Neon (Serverless Postgres)**, keep
-   the free plan, pick a region near Mumbai if offered (for example Singapore), and
+   the free plan, pick **Singapore** (the API functions run in `sin1`, set in
+   `vercel.json`, so keep the database next to them), and
    connect it to `helmos-api` for all environments. Vercel adds `DATABASE_URL` and the
    related variables itself.
 5. **Deployments > the latest one > Redeploy.** Note the address, for example
