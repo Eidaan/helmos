@@ -10,6 +10,7 @@ from helmos.kernel.context import SYSTEM, Ctx
 from helmos.kernel.models import AgentRun, InboxItem
 from helmos.kernel.settings import load_config
 from helmos.modules.gl import asset_queries as AQ
+from helmos.modules.gl import controlling as CO
 from helmos.modules.gl import queries as GQ
 from helmos.modules.gst import queries as GSTQ
 from helmos.modules.hr import queries as HQ
@@ -60,8 +61,18 @@ def test_demo_seed_builds_a_believable_company() -> None:
         assert month_end["depreciation"]["next_period"] == date(2026, 11, 30) and month_end["depreciation"]["can_run"]
         assert month_end["recurring"]["due"] == 0 and month_end["recurring"]["reversals_due"] == 0
         rec = {r["name"]: r for r in AQ.list_recurring(ctx)["rows"]}
-        assert rec["Warehouse rent"]["posted_count"] == 5 and rec["Audit fee accrual"]["posted_count"] == 2
-        assert gl.balances(ctx, codes=["2360"]).get("2360", 0) == 0
+        assert rec["Warehouse rent"]["posted_count"] == 5 and rec["Audit fee provision"]["posted_count"] == 2
+        # The audit fee provision builds up month by month until the auditor bills.
+        assert gl.balances(ctx, codes=["2360"]).get("2360", 0) == -30000
+        # Controlling: costs land on centres, and a year's budget is approved with a revision in draft.
+        centres = {r["code"]: r for r in CO.list_cost_centres(ctx, date(2026, 12, 11))["rows"]}
+        assert centres["WH"]["expense"] > 0 and centres["SALES"]["expense"] > 0 and centres["ADMIN"]["expense"] > 0
+        assert centres["TRADE"]["rollup_expense"] == sum(centres[c]["expense"] for c in ("ADMIN", "SALES", "WH"))
+        bva = CO.budget_vs_actual(ctx, date(2026, 4, 1), date(2026, 11, 30))
+        assert bva["budget"]["version"] == 1 and bva["budget"]["approved_by"] != bva["budget"]["prepared_by"]
+        assert bva["draft"]["version"] == 2
+        rows = {(r["account"], r["cost_centre"]): r for r in bva["rows"]}
+        assert rows[("6500", "SALES")]["status"] == "over" and rows[("6100", "WH")]["status"] == "ok"
         # Stock: valued in step with the books, two warehouses, and the stock agents at work.
         assert IQ.valuation_check(ctx)["difference"] == 0
         assert {w["code"] for w in IQ.warehouses(ctx)} == {"MAIN", "BHW"}

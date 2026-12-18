@@ -183,7 +183,10 @@ def post_journal(ctx: Ctx, inp: S.PostJournal) -> dict[str, Any]:
         ctx,
         on=on,
         memo=memo,
-        lines=[gl.Line(ln.account, debit=ln.debit, credit=ln.credit, note=ln.note) for ln in inp.lines],
+        lines=[
+            gl.Line(ln.account, debit=ln.debit, credit=ln.credit, note=ln.note, cost_centre=ln.cost_centre)
+            for ln in inp.lines
+        ],
         source_type=MANUAL,
         auto_reverse_on=inp.reverse_on,
     )

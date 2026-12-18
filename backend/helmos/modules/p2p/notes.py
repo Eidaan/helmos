@@ -146,7 +146,7 @@ def _note(
         elif bl.receipt_id is not None:
             credits.append(gl.Line(m["cogs"], credit=tax.taxable))
         else:
-            credits.append(gl.Line(bl.account_code or m["purchases"], credit=tax.taxable))
+            credits.append(gl.Line(bl.account_code or m["purchases"], credit=tax.taxable, cost_centre=bl.cost_centre))
         bl.debited_value += tax.taxable
     tax_total = note.cgst + note.sgst + note.igst
     note.amount = note.subtotal if bill.reverse_charge else note.subtotal + tax_total

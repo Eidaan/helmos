@@ -1,0 +1,9 @@
+# Cost centres go on income and expense lines; budgets are set per account and cost centre.
+controlling:
+  enabled: true
+  warn_at_pct: 90
+  cost_centres:
+    - {code: RETAIL, name: Retail business, kind: profit}
+    - {code: ADMIN, name: Head office and admin, parent: RETAIL}
+    - {code: STORE, name: Store operations, parent: RETAIL}
+    - {code: MKTG, name: Marketing, parent: RETAIL}

@@ -26,6 +26,7 @@ from .kernel.commands import Approval
 from .kernel.context import Ctx
 from .kernel.identity import load_user_actor
 from .kernel.settings import load_config, update_overrides
+from .modules.gl import controlling as CO
 from .modules.gl.commands import gst_position
 from .modules.gst.models import InwardInvoice
 from .modules.hr import service as hrs
@@ -379,14 +380,18 @@ def _books(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None
 
     vikram = Approval(str(uid["vikram"]), "Vikram Rao", ["finance_head"], "Checked against the bank statement")
 
-    def journal(on: date, memo: str, lines: list[tuple[str, str, str]], ref: str = "") -> None:
+    def journal(on: date, memo: str, lines: list[tuple[str, ...]], ref: str = "") -> None:
+        """Lines are (account, debit, credit) with an optional cost centre as a fourth item."""
         if on >= today:
             return
         payload = {
             "date": on.isoformat(),
             "memo": memo,
             "reference": ref,
-            "lines": [{"account": a, "debit": d, "credit": c} for a, d, c in lines],
+            "lines": [
+                {"account": ln[0], "debit": ln[1], "credit": ln[2], **({"cost_centre": ln[3]} if len(ln) > 3 else {})}
+                for ln in lines
+            ],
         }
         # Large or GST-touching entries were approved by the finance head before posting.
         out = commands.execute(entered(on), "gl.post_journal", payload, approvals=[vikram])
@@ -406,12 +411,12 @@ def _books(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None
         journal(
             start + timedelta(days=11),
             f"Electricity bill for {label}",
-            [("6300", "8400", "0"), ("1500", "756", "0"), ("1510", "756", "0"), ("1200", "0", "9912")],
+            [("6300", "8400", "0", "WH"), ("1500", "756", "0"), ("1510", "756", "0"), ("1200", "0", "9912")],
         )
         journal(
             start + timedelta(days=17),
             f"Freight to customers, {label}",
-            [("6500", "12600", "0"), ("1500", "315", "0"), ("1510", "315", "0"), ("1200", "0", "13230")],
+            [("6500", "12600", "0", "SALES"), ("1500", "315", "0"), ("1510", "315", "0"), ("1200", "0", "13230")],
         )
         # Supplier bills for the month's goods receipts, paid from the bank. These came before
         # purchasing went live, so they post as one entry straight to the ledger; a person can no
@@ -432,8 +437,17 @@ def _books(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None
                 source_type="manual",
             )
         if end != ends[-1]:  # the last month runs through payroll (see _people)
-            journal(end, f"Salaries for {label}", [("6200", "85000", "0"), ("1200", "0", "85000")])
-        journal(end, f"Bank charges for {label}", [("6400", "590", "0"), ("1200", "0", "590")])
+            journal(
+                end,
+                f"Salaries for {label}",
+                [
+                    ("6200", "40000", "0", "ADMIN"),
+                    ("6200", "30000", "0", "SALES"),
+                    ("6200", "15000", "0", "WH"),
+                    ("1200", "0", "85000"),
+                ],
+            )
+        journal(end, f"Bank charges for {label}", [("6400", "590", "0", "ADMIN"), ("1200", "0", "590")])
     # GST for each finished month is paid on the 20th of the next one, oldest first.
     for end in ends:
         pay_on = end + timedelta(days=20)
@@ -450,6 +464,7 @@ def _books(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None
     # A journal the books watch should question: a round sum with a memo that says nothing.
     journal(today - timedelta(days=6), "Adjustment", [("6900", "75000", "0"), ("1200", "0", "75000")])
     _fixed_assets(s, tenant_id, uid, today, ends)
+    _budget(s, tenant_id, uid, today, ends)
     # Everything up to the month before last is closed.
     _do(finance, "gl.lock_period", {"through": ends[-2].isoformat(), "reason": "Monthly close after GST payment"})
 
@@ -457,8 +472,9 @@ def _books(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None
 def _fixed_assets(s: Session, tenant_id: Any, uid: dict[str, Any], today: date, ends: list[date]) -> None:
     """Laptops and furniture bought on a supplier bill and capitalised from the clearing account,
     a van paid from the bank, monthly depreciation runs, one laptop sold, a label printer still
-    waiting to be capitalised, warehouse rent as a recurring journal and an audit fee accrual
-    that reverses each month. Last month's depreciation is left for the month-end close."""
+    waiting to be capitalised, warehouse rent as a recurring journal and a monthly provision
+    for the yearly audit fee, which builds up until the auditor bills. Last month's depreciation
+    is left for the month-end close."""
     acct, finance = _ctx(s, tenant_id, uid["farah"]), _ctx(s, tenant_id, uid["vikram"])
     vikram = Approval(str(uid["vikram"]), "Vikram Rao", ["finance_head"], "Checked the invoice and the asset tag")
     m1, m2, m3 = (e.replace(day=1) for e in ends[:3])
@@ -509,10 +525,26 @@ def _fixed_assets(s: Session, tenant_id: Any, uid: dict[str, Any], today: date, 
     )
     put = bought + timedelta(days=2)
     laptops = [
-        asset(put, f"Laptop for {who}", "COMP", "72000", bill, serial_no=sn, custodian=who, location="Pune office")
-        for who, sn in (("Eidaan", "PF4K21X9"), ("Mansi", "PF4K22B3"), ("the accounts desk", "PF4K22C7"))
+        asset(
+            put,
+            f"Laptop for {who}",
+            "COMP",
+            "72000",
+            bill,
+            serial_no=sn,
+            custodian=who,
+            location="Pune office",
+            cost_centre=cc,
+        )
+        for who, sn, cc in (
+            ("Eidaan", "PF4K21X9", "SALES"),
+            ("Mansi", "PF4K22B3", "ADMIN"),
+            ("the accounts desk", "PF4K22C7", "ADMIN"),
+        )
     ]
-    desks = asset(put, "Office workstations, set of 6", "FURN", "145000", bill, location="Pune office")
+    desks = asset(
+        put, "Office workstations, set of 6", "FURN", "145000", bill, location="Pune office", cost_centre="ADMIN"
+    )
     for aid in [*laptops, desks]:
         capitalise(put, aid)
     van = asset(
@@ -522,6 +554,7 @@ def _fixed_assets(s: Session, tenant_id: Any, uid: dict[str, Any], today: date, 
         "625000",
         serial_no="MAT612345K9P20871",
         location="Bhosari warehouse",
+        cost_centre="WH",
     )
     capitalise(m2 + timedelta(days=2), van, credit_account="1200")
 
@@ -547,7 +580,7 @@ def _fixed_assets(s: Session, tenant_id: Any, uid: dict[str, Any], today: date, 
     # A label printer billed this month, waiting to be capitalised.
     printer_on = min(ends[3] + timedelta(days=3), today - timedelta(days=1))
     pbill = capex_bill(printer_on, "DOS/26-27/1307", [("Thermal label printer", "1", "18500")])
-    asset(printer_on, "Thermal label printer", "OFFICE", "18500", pbill, location="Bhosari warehouse")
+    asset(printer_on, "Thermal label printer", "OFFICE", "18500", pbill, location="Bhosari warehouse", cost_centre="WH")
 
     _do(
         _at(finance, m1),
@@ -556,7 +589,7 @@ def _fixed_assets(s: Session, tenant_id: Any, uid: dict[str, Any], today: date, 
             "name": "Warehouse rent",
             "memo": "Warehouse rent, Bhosari",
             "lines": [
-                {"account": "6100", "debit": "35000", "note": "Rent as per the lease"},
+                {"account": "6100", "debit": "35000", "note": "Rent as per the lease", "cost_centre": "WH"},
                 {"account": "1200", "credit": "35000", "note": "Standing instruction"},
             ],
             "day": 5,
@@ -567,18 +600,84 @@ def _fixed_assets(s: Session, tenant_id: Any, uid: dict[str, Any], today: date, 
         _at(finance, m3),
         "gl.create_recurring_journal",
         {
-            "name": "Audit fee accrual",
-            "memo": "Statutory audit fee accrued for the month",
+            "name": "Audit fee provision",
+            "memo": "Statutory audit fee provided for the month",
             "lines": [
-                {"account": "6600", "debit": "15000", "note": "1/12 of the yearly audit fee"},
+                {"account": "6600", "debit": "15000", "note": "1/12 of the yearly audit fee", "cost_centre": "ADMIN"},
                 {"account": "2360", "credit": "15000"},
             ],
             "day": 31,
             "start_date": m3.isoformat(),
-            "auto_reverse": True,
         },
     )
     _do(_at(acct, today), "gl.post_due_journals", {})
+
+
+def _budget(s: Session, tenant_id: Any, uid: dict[str, Any], today: date, ends: list[date]) -> None:
+    """This year's budget by cost centre, prepared by the accountant when the company started and
+    approved by the finance head, plus a revision still in draft that raises the freight budget
+    after the transporter's new rates. Salaries are budgeted for the company as a whole, because
+    payroll does not split by cost centre yet."""
+    acct, finance = _ctx(s, tenant_id, uid["farah"]), _ctx(s, tenant_id, uid["vikram"])
+    first = ends[0].replace(day=1)  # the company's first month of trading
+    fy_start, _ = CO.fy_bounds(acct, today)
+    months = CO.month_starts(fy_start)
+
+    def plan(*steps: tuple[int, int], cogs: bool = False) -> list[str]:
+        """Amounts by the company's month number (0 = first month); the last step carries on."""
+        out = []
+        for m in months:
+            k = (m.year - first.year) * 12 + m.month - first.month
+            amt = 0
+            for since, value in steps:
+                if k >= since:
+                    amt = value
+            out.append(str(round(amt * 0.62) if cogs else amt))
+        return out
+
+    revenue = ((1, 60000), (2, 220000), (3, 260000), (4, 280000), (5, 300000), (7, 340000))
+
+    def lines(freight: int) -> list[dict[str, Any]]:
+        return [
+            {"account": "4000", "months": plan(*revenue)},
+            {"account": "5000", "months": plan(*revenue, cogs=True)},
+            {"account": "6100", "cost_centre": "WH", "months": plan((0, 35000))},
+            {"account": "6200", "months": plan((0, 85000))},
+            {"account": "6210", "months": plan((3, 7000))},
+            {"account": "6300", "cost_centre": "WH", "months": plan((0, 10000))},
+            {"account": "6400", "cost_centre": "ADMIN", "months": plan((0, 600))},
+            {"account": "6500", "cost_centre": "SALES", "months": plan((0, 12000), (3, freight))},
+            {"account": "6600", "cost_centre": "ADMIN", "months": plan((2, 15000))},
+            {"account": "6800", "cost_centre": "ADMIN", "months": plan((0, 4500))},
+            {"account": "6800", "cost_centre": "SALES", "months": plan((0, 1900))},
+            {"account": "6800", "cost_centre": "WH", "months": plan((1, 16000))},
+            {"account": "6900", "cost_centre": "ADMIN", "months": plan((0, 3000))},
+        ]
+
+    v1 = _do(
+        _at(acct, first + timedelta(days=3)),
+        "gl.save_budget",
+        {
+            "fy_start": fy_start.isoformat(),
+            "notes": "Rent and depreciation from the lease and the asset plan; revenue ramps up as distributors sign on.",
+            "lines": lines(12000),
+        },
+    )
+    _do(
+        _at(finance, first + timedelta(days=5)),
+        "gl.approve_budget",
+        {"id": v1["id"], "note": "Agreed with the promoters"},
+    )
+    if len(ends) > 3 and ends[3] < today:
+        _do(
+            _at(acct, ends[3] + timedelta(days=2)),
+            "gl.save_budget",
+            {
+                "fy_start": fy_start.isoformat(),
+                "notes": "Revision: Western Ghats Logistics raised its rates, so freight goes up from month four.",
+                "lines": lines(16000),
+            },
+        )
 
 
 def _at(ctx: Ctx, on: date, hour: int = 6) -> Ctx:
@@ -1151,6 +1250,7 @@ def _purchasing(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) ->
         [
             {
                 "account": "6500",
+                "cost_centre": "SALES",
                 "description": f"Outward freight, Pune to Bhiwandi and Thane routes, {day(12):%B %Y}",
                 "hsn": "996511",
                 "qty": "1",

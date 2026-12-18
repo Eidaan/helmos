@@ -796,6 +796,10 @@ def create_bill(ctx: Ctx, inp: S.CreateBill) -> dict[str, Any]:
                     "and capitalise the asset from there"
                 )
             account = acct.code
+            if ln.cost_centre:
+                if acct.type != "expense":
+                    raise InvalidInput(f"line {i}: cost centres go on expense lines, not on {acct.code} {acct.name}")
+                gl.check_cost_centres(ctx, [(acct.code, acct.type, ln.cost_centre)])
             desc, hsn = ln.description or acct.name, ln.hsn or ""
             gst_rate = ln.gst_rate if ln.gst_rate is not None else Z
         if not taxed:
@@ -812,6 +816,7 @@ def create_bill(ctx: Ctx, inp: S.CreateBill) -> dict[str, Any]:
                 receipt_id=receipt_id,
                 item_id=item_id,
                 account_code=account,
+                cost_centre=ln.cost_centre if account else None,
                 description=desc[:300],
                 hsn=hsn,
                 qty=ln.qty,
@@ -933,7 +938,7 @@ def submit_bill(ctx: Ctx, inp: S.BillRef) -> dict[str, Any]:
             elif diff < 0:
                 lines.append(gl.Line(m["price_variance"], credit=-diff))
         else:
-            lines.append(gl.Line(ln.account_code or m["purchases"], debit=ln.taxable))
+            lines.append(gl.Line(ln.account_code or m["purchases"], debit=ln.taxable, cost_centre=ln.cost_centre))
     tax = bill.cgst + bill.sgst + bill.igst
     if bill.itc_eligible:
         lines += [

@@ -3,6 +3,12 @@ import type {
   AccountLedger,
   AssetDetail,
   AssetRegister,
+  BudgetDetail,
+  BudgetRow,
+  BudgetSuggest,
+  BudgetVsActual,
+  CostCentreList,
+  CostCentrePnl,
   DepreciationPreview,
   RecurringList,
   AgentEvals,
@@ -611,6 +617,7 @@ export interface JournalLineIn {
   debit: string;
   credit: string;
   note?: string;
+  cost_centre?: string | null;
 }
 
 export const postJournal = (payload: { date?: string | null; memo: string; reference?: string; lines: JournalLineIn[]; reverse_on?: string | null }) =>
@@ -634,6 +641,7 @@ export interface NewAssetIn extends Record<string, unknown> {
   custodian?: string;
   supplier?: string;
   notes?: string;
+  cost_centre?: string | null;
 }
 export const createAsset = (payload: NewAssetIn) => runCommand<{ id: string; number: string; status: string; residual: Money }>("gl.create_asset", payload);
 export const capitaliseAsset = (payload: { asset_id: string; date?: string | null; credit_account?: string | null }) =>
@@ -663,6 +671,29 @@ export const postDueJournals = () =>
     "gl.post_due_journals",
     {},
   );
+
+/* cost centres and budgets */
+export const getCostCentres = () => get<CostCentreList>("/gl/cost-centres");
+export const getCostCentrePnl = (start: string, end: string) => get<CostCentrePnl>(`/gl/cost-centres/pnl?start=${start}&end=${end}`);
+export const listBudgets = () => get<BudgetRow[]>("/gl/budgets");
+export const getBudget = (id: string) => get<BudgetDetail>(`/gl/budgets/${id}`);
+export const getBudgetActuals = (p: { fy_start?: string; through?: string; centre?: string | null }) => {
+  const q = new URLSearchParams();
+  if (p.fy_start) q.set("fy_start", p.fy_start);
+  if (p.through) q.set("through", p.through);
+  if (p.centre) q.set("centre", p.centre);
+  const qs = q.toString();
+  return get<BudgetVsActual>(`/gl/budgets/actuals${qs ? `?${qs}` : ""}`);
+};
+export const suggestBudget = (fyStart: string, uplift: number) => get<BudgetSuggest>(`/gl/budgets/suggest?fy_start=${fyStart}&uplift=${uplift}`);
+export const createCostCentre = (payload: { code: string; name: string; kind: "cost" | "profit"; parent?: string | null; manager?: string }) =>
+  runCommand<{ id: string; code: string; name: string; kind: string; parent: string | null }>("gl.create_cost_centre", payload);
+export const updateCostCentre = (payload: { code: string; name?: string; manager?: string; parent?: string; is_active?: boolean }) =>
+  runCommand<{ code: string; name: string; manager: string; parent: string | null; is_active: boolean }>("gl.update_cost_centre", payload);
+export const saveBudget = (payload: { fy_start: string; name?: string; notes?: string; lines: { account: string; cost_centre?: string | null; months?: string[]; annual?: string }[] }) =>
+  runCommand<{ id: string; name: string; version: number; status: string; lines: number; total: Money; in_force: number | null }>("gl.save_budget", payload);
+export const approveBudget = (payload: { id: string; note?: string }) =>
+  runCommand<{ id: string; version: number; status: string; superseded: number[] }>("gl.approve_budget", payload);
 
 export const reverseJournal = (payload: { entry_id: string; date?: string | null; reason: string }) => runCommand<ReversedJournal>("gl.reverse_journal", payload);
 
@@ -1062,6 +1093,8 @@ export interface BillLineIn {
   qty?: string;
   rate: string;
   gst_rate?: string;
+  /** Only on an expense (account) line. */
+  cost_centre?: string | null;
 }
 
 export const createPurchaseBill = (payload: {

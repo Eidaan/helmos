@@ -89,6 +89,9 @@ roles:
       - gl.capitalise_asset
       - gl.run_depreciation
       - gl.dispose_asset
+      - gl.create_cost_centre
+      - gl.update_cost_centre
+      - gl.save_budget
       - conn.import_bank_statement
       - conn.auto_match_bank
       - conn.match_bank_line

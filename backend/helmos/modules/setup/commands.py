@@ -24,6 +24,7 @@ from ...kernel.errors import InvalidInput, InvalidState, NotFound
 from ...kernel.models import Tenant
 from ...kernel.settings import current_overrides, update_overrides, validated
 from ...kernel.text import count
+from ..gl.controlling import seed_cost_centres
 from ..inv.models import StockEntry
 from ..inv.service import seed_warehouses
 from ..ledger.models import JournalEntry
@@ -87,6 +88,7 @@ def apply_setup(ctx: Ctx, inp: ApplySetup) -> dict[str, Any]:
     else:
         cfg = update_overrides(ctx, inp.overrides, inp.reason)
     accounts = seed_accounts(ctx, cfg)
+    seed_cost_centres(ctx, cfg)
     stores = seed_warehouses(ctx)
     return {
         "id": str(tenant.id),

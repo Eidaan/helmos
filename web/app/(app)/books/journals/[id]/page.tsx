@@ -99,6 +99,9 @@ export default function JournalPage() {
                       <td>
                         <AccountLink code={l.account} name={l.name} className={toNumber(l.credit) > 0 ? "ml-6" : undefined} />
                         {l.note ? <div className={toNumber(l.credit) > 0 ? "ml-6 text-[12px] text-fg-subtle" : "text-[12px] text-fg-subtle"}>{l.note}</div> : null}
+                        {l.cost_centre ? (
+                          <div className={toNumber(l.credit) > 0 ? "ml-6 font-mono text-[11px] text-fg-subtle" : "font-mono text-[11px] text-fg-subtle"}>Cost centre {l.cost_centre}</div>
+                        ) : null}
                       </td>
                       <td className="text-fg-muted">
                         {l.party_type === "customer" && l.party_id ? (

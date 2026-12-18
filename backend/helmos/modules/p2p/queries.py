@@ -352,6 +352,7 @@ def bill_detail(ctx: Ctx, bill_id: uuid.UUID) -> dict[str, Any]:
                 "line_no": ln.line_no,
                 "description": ln.description,
                 "account": ln.account_code,
+                "cost_centre": ln.cost_centre,
                 "on_order": ln.po_line_id is not None,
                 "debited_qty": ln.debited_qty,
                 "debited_value": ln.debited_value,

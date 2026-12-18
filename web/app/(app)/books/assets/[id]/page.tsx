@@ -100,6 +100,7 @@ export default function AssetPage() {
                   ["Capitalised on", a.capitalised_on ? date(a.capitalised_on) : "Not yet"],
                   ["Location", a.location || "—"],
                   ["Custodian", a.custodian || "—"],
+                  ["Cost centre", a.cost_centre || "—"],
                   ["Serial number", a.serial_no || "—"],
                   [
                     "Supplier",

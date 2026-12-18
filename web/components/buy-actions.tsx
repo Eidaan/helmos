@@ -28,7 +28,7 @@ import {
 import { date, GST_STATES, isoDay, money, monthLabel, qty as fmtQty, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { PurchaseBillDetail, PurchaseBillSummary, PurchaseOrderDetail, PurchaseOrderLine, SupplierDetail, SupplierPaymentMode, SupplierTdsMonth } from "@/lib/types";
-import { AccountSelect, reportOutcome } from "./books";
+import { AccountSelect, CostCentreSelect, reportOutcome, useCostCentres } from "./books";
 import { Note } from "./books-actions";
 import { billHref, buyOff, BuyOff, modeLabel, orderHref, supplierHref } from "./buy";
 import { Footer, NumInput, positive, useSubmit } from "./make-actions";
@@ -691,6 +691,8 @@ interface BillLineDraft {
   qty: string;
   rate: string;
   gst: string;
+  /** For an expense line: the cost centre the charge lands on. */
+  centre?: string;
   /** For an order line: what can still be billed, to compare against. */
   billable?: number;
 }
@@ -765,6 +767,8 @@ export function NewBillSheet({ open, onClose, supplierId, poId }: { open: boolea
   const billableOrders = useMemo(() => (orders.data ?? []).filter((o) => o.status !== "draft" && o.status !== "cancelled"), [orders.data]);
   const expenseAccounts = useMemo(() => (accounts.data ?? []).filter((a) => a.is_active && !a.control && (a.type === "expense" || a.type === "asset")), [accounts.data]);
   const activeItems = useMemo(() => (items.data ?? []).filter((i) => i.is_active), [items.data]);
+  const centres = useCostCentres(open);
+  const isExpense = (code: string) => expenseAccounts.some((a) => a.code === code && a.type === "expense");
   const setLine = (i: number, patch: Partial<BillLineDraft>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const used = lines.filter((l) => l.include && (l.kind === "order" || l.sku || l.account || l.receiptId || l.rate));
   const taxable = used.reduce((t, l) => t + (toNumber(l.qty) || 0) * (toNumber(l.rate) || 0), 0);
@@ -793,7 +797,7 @@ export function NewBillSheet({ open, onClose, supplierId, poId }: { open: boolea
     if (l.kind === "order") return { po_line_id: l.poLineId, ...base, gst_rate: l.gst };
     if (l.kind === "item") return { sku: l.sku, ...base, gst_rate: l.gst };
     if (l.kind === "freight") return { receipt_id: l.receiptId, ...base, gst_rate: l.gst };
-    return { account: l.account, ...base, gst_rate: l.gst };
+    return { account: l.account, ...base, gst_rate: l.gst, ...(l.centre && isExpense(l.account) ? { cost_centre: l.centre } : {}) };
   };
 
   const submit = () =>
@@ -973,6 +977,9 @@ export function NewBillSheet({ open, onClose, supplierId, poId }: { open: boolea
                                     <AccountSelect className={CELL} accounts={expenseAccounts} value={l.account} onChange={(code) => setLine(i, { account: code })} label={`Account on line ${i + 1}`} />
                                   )}
                                 </div>
+                                {l.kind === "expense" && centres.length && isExpense(l.account) ? (
+                                  <CostCentreSelect className={CELL} centres={centres} value={l.centre ?? ""} onChange={(c) => setLine(i, { centre: c })} label={`Cost centre on line ${i + 1}`} />
+                                ) : null}
                                 <input className={CELL} maxLength={300} placeholder="Description" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} aria-label={`Description on line ${i + 1}`} />
                               </div>
                             )}

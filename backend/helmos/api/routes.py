@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import uuid
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -36,6 +37,7 @@ from ..kernel.settings import update_overrides
 from ..mcp import proposals as mcp_proposals
 from ..modules.conn import queries as CQ
 from ..modules.gl import asset_queries as AQ
+from ..modules.gl import controlling as CO
 from ..modules.gl import queries as GQ
 from ..modules.gst import queries as GSTQ
 from ..modules.hr import queries as HQ
@@ -387,6 +389,64 @@ def gl_recurring(r: Req = Depends(current)) -> dict[str, Any]:
 def gl_recurring_entries(rid: str, r: Req = Depends(current)) -> list[dict[str, Any]]:
     r.require("read:gl.journals")
     return AQ.recurring_entries(r.ctx, _uuid(rid))
+
+
+# ------------------------------------------------------------------ controlling
+
+
+def _co(r: Req) -> None:
+    r.require("read:gl.controlling")
+    if not r.ctx.config.controlling.enabled:
+        raise NotFound("this company does not use cost centres and budgets")
+
+
+@router.get("/gl/cost-centres", tags=["gl"])
+def gl_cost_centres(as_of: date | None = None, r: Req = Depends(current)) -> dict[str, Any]:
+    _co(r)
+    return CO.list_cost_centres(r.ctx, as_of)
+
+
+@router.get("/gl/cost-centres/pnl", tags=["gl"])
+def gl_cost_centre_pnl(start: date | None = None, end: date | None = None, r: Req = Depends(current)) -> dict[str, Any]:
+    _co(r)
+    end = end or r.ctx.today
+    start = start or CO.fy_bounds(r.ctx, end)[0]
+    if start > end:
+        raise InvalidInput("start must be on or before end")
+    return CO.cost_centre_pnl(r.ctx, start, end)
+
+
+@router.get("/gl/budgets", tags=["gl"])
+def gl_budgets(r: Req = Depends(current)) -> list[dict[str, Any]]:
+    _co(r)
+    return CO.list_budgets(r.ctx)
+
+
+@router.get("/gl/budgets/actuals", tags=["gl"])
+def gl_budget_actuals(
+    fy_start: date | None = None,
+    through: date | None = None,
+    centre: str | None = Query(default=None, pattern="^[A-Z0-9]{2,12}$"),
+    r: Req = Depends(current),
+) -> dict[str, Any]:
+    _co(r)
+    return CO.budget_vs_actual(r.ctx, fy_start, through, centre)
+
+
+@router.get("/gl/budgets/suggest", tags=["gl"])
+def gl_budget_suggest(
+    fy_start: date, uplift: float = Query(default=0, ge=-50, le=200), r: Req = Depends(current)
+) -> dict[str, Any]:
+    _co(r)
+    return CO.suggest_budget(r.ctx, fy_start, Decimal(str(uplift)))
+
+
+@router.get("/gl/budgets/{budget_id}", tags=["gl"])
+def gl_budget(budget_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _co(r)
+    d = CO.budget_detail(r.ctx, _uuid(budget_id))
+    d["activity"] = _doc_activity(r, budget_id)
+    return d
 
 
 # ------------------------------------------------------------------ inventory reads

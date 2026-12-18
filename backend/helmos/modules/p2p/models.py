@@ -208,6 +208,7 @@ class PurchaseBillLine(TenantMixin, Base):
     )
     item_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("items.id"))
     account_code: Mapped[str | None] = mapped_column(String(20))
+    cost_centre: Mapped[str | None] = mapped_column(String(20))
     description: Mapped[str] = mapped_column(String(300), nullable=False, default="")
     hsn: Mapped[str] = mapped_column(String(8), nullable=False, default="")
     qty: Mapped[Decimal] = mapped_column(QTY, nullable=False)

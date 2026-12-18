@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ApiError, listGlAccounts, postJournal } from "@/lib/api";
 import { addDays, date, isoDay, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
-import { AccountSelect, postable, reportOutcome } from "./books";
+import { AccountSelect, CostCentreSelect, postable, reportOutcome, takesCentre, useCostCentres } from "./books";
 import { useToast } from "./toast";
 import { Button, Field, InlineError, Sheet, Spinner } from "./ui";
 
@@ -15,9 +15,10 @@ interface Line {
   debit: string;
   credit: string;
   note: string;
+  centre: string;
 }
 
-const emptyLine = (): Line => ({ account: "", debit: "", credit: "", note: "" });
+const emptyLine = (): Line => ({ account: "", debit: "", credit: "", note: "", centre: "" });
 
 /** Rupees typed by a person, as whole paise. NaN when it isn't an amount. */
 function paise(v: string): number {
@@ -58,6 +59,8 @@ export function NewJournalSheet({ open, onClose, onPosted }: { open: boolean; on
 
   const choices = useMemo(() => postable(accounts.data), [accounts.data]);
   const byCode = useMemo(() => new Map((accounts.data ?? []).map((a) => [a.code, a])), [accounts.data]);
+  const centres = useCostCentres(open);
+  const centreFor = (l: Line) => (takesCentre(byCode.get(l.account)?.type) ? l.centre || null : null);
 
   const check = useMemo(() => {
     let dr = 0;
@@ -107,7 +110,7 @@ export function NewJournalSheet({ open, onClose, onPosted }: { open: boolean; on
         memo: memo.trim(),
         reference: reference.trim(),
         reverse_on: reverseOn || null,
-        lines: used.map(({ l }) => ({ account: l.account, debit: l.debit || "0", credit: l.credit || "0", note: l.note.trim() })),
+        lines: used.map(({ l }) => ({ account: l.account, debit: l.debit || "0", credit: l.credit || "0", note: l.note.trim(), cost_centre: centreFor(l) })),
       });
       onPosted?.();
       reportOutcome(toast, out, {
@@ -228,6 +231,9 @@ export function NewJournalSheet({ open, onClose, onPosted }: { open: boolean; on
                             value={l.note}
                             onChange={(e) => setLine(i, { note: e.target.value })}
                           />
+                          {centres.length && takesCentre(byCode.get(l.account)?.type) ? (
+                            <CostCentreSelect centres={centres} value={l.centre} onChange={(c) => setLine(i, { centre: c })} className="mt-1 h-6 text-[12px]" label={`Cost centre for line ${i + 1}`} />
+                          ) : null}
                           {err ? <div className="mt-0.5 text-[11px] text-danger">{err}</div> : null}
                         </td>
                         <td className="py-1.5">

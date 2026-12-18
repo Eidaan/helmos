@@ -241,3 +241,31 @@ def test_fixed_asset_and_recurring_reads(api, company):
     close = api.get("/api/gl/close", headers=h).json()
     assert close["month_end"]["depreciation"]["can_run"] is True
     assert api.get("/api/gl/assets", headers=api.login("sales_exec")).status_code == 403
+
+
+def test_cost_centre_and_budget_reads(api, company):
+    from .test_controlling import do, expense
+
+    expense(company, "12000", "6100", "WH")
+    b = do(
+        company,
+        "gl.save_budget",
+        {"fy_start": "2026-04-01", "lines": [{"account": "6100", "cost_centre": "WH", "annual": "120000"}]},
+    )
+    do(company, "gl.approve_budget", {"id": b["id"]}, who="finance_head")
+    company.session.commit()
+    h = api.login("accountant")
+    cc = api.get("/api/gl/cost-centres?as_of=2026-12-15", headers=h).json()
+    wh = next(r for r in cc["rows"] if r["code"] == "WH")
+    assert wh["expense"] == "12000.00" and cc["fy_label"] == "2026-27"
+    pnl = api.get("/api/gl/cost-centres/pnl?start=2026-04-01&end=2026-12-15", headers=h).json()
+    assert any(r["account"] == "6100" and r["by_centre"]["WH"] == "12000.00" for r in pnl["rows"])
+    bva = api.get("/api/gl/budgets/actuals?fy_start=2026-04-01&through=2026-11-30", headers=h).json()
+    assert bva["budget"]["status"] == "approved" and bva["rows"][0]["actual_ytd"] == "12000.00"
+    assert api.get("/api/gl/budgets/actuals?centre=WH&fy_start=2026-04-01", headers=h).status_code == 200
+    assert [x["version"] for x in api.get("/api/gl/budgets", headers=h).json()] == [1]
+    one = api.get(f"/api/gl/budgets/{b['id']}", headers=h).json()
+    assert len(one["lines"][0]["months"]) == 12 and len(one["months"]) == 12
+    sug = api.get("/api/gl/budgets/suggest?fy_start=2027-04-01&uplift=10", headers=h).json()
+    assert sug["lines"][0]["total"] == "13200"
+    assert api.get("/api/gl/cost-centres", headers=api.login("sales_exec")).status_code == 403

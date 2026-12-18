@@ -17,6 +17,7 @@ from .kernel.context import SYSTEM, Ctx
 from .kernel.errors import InvalidInput, InvalidState
 from .kernel.models import CompanySettings, Membership, Tenant, User
 from .kernel.security import check_password_strength, hash_password
+from .modules.gl.controlling import seed_cost_centres
 from .modules.inv.service import seed_warehouses
 from .modules.ledger.service import seed_accounts
 
@@ -97,6 +98,7 @@ def create_company(
     session.add(CompanySettings(tenant_id=tenant.id, overrides=audit.jsonable(over), version=1))
     ctx = Ctx(session, tenant.id, SYSTEM, config)
     seed_accounts(ctx, config)
+    seed_cost_centres(ctx, config)
     seed_warehouses(ctx)
     audit.record(
         ctx,

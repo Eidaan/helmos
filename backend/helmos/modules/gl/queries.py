@@ -165,6 +165,7 @@ def get_journal(ctx: Ctx, entry_id: uuid.UUID) -> dict[str, Any]:
             "party_type": ln.party_type,
             "party_id": str(ln.party_id) if ln.party_id else None,
             "note": ln.note,
+            "cost_centre": ln.cost_centre,
         }
         for ln in je.lines
     ]

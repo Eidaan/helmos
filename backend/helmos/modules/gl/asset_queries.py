@@ -31,6 +31,7 @@ def _asset_row(a: FixedAsset, label: str) -> dict[str, Any]:
         "status": a.status,
         "location": a.location,
         "custodian": a.custodian,
+        "cost_centre": a.cost_centre,
         "cost": a.cost,
         "accumulated": a.accumulated,
         "book_value": a.cost - a.accumulated,

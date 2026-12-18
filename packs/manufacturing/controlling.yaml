@@ -1,0 +1,10 @@
+# Cost centres go on income and expense lines; budgets are set per account and cost centre.
+controlling:
+  enabled: true
+  warn_at_pct: 90
+  cost_centres:
+    - {code: MFG, name: Manufacturing business, kind: profit}
+    - {code: ADMIN, name: Head office and admin, parent: MFG}
+    - {code: PROD, name: Production, parent: MFG}
+    - {code: MAINT, name: Maintenance, parent: MFG}
+    - {code: SALES, name: Sales and dispatch, parent: MFG}

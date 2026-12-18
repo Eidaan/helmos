@@ -199,12 +199,17 @@ class BillLineIn(_In):
     qty: Decimal = Field(default=Decimal("1"), gt=0, max_digits=15, decimal_places=3)
     rate: Decimal = Rate
     gst_rate: Decimal | None = Field(default=None, ge=0, le=100)
+    cost_centre: str | None = Field(
+        default=None, pattern=r"^[A-Z0-9]{2,12}$", description="cost centre, for an expense account line"
+    )
 
     @model_validator(mode="after")
     def _ref(self) -> BillLineIn:
         given = sum(x is not None for x in (self.po_line_id, self.sku, self.account, self.receipt_id))
         if given != 1:
             raise ValueError("give exactly one of po_line_id, sku, account or receipt_id")
+        if self.cost_centre and not self.account:
+            raise ValueError("a cost centre goes on an expense account line")
         if (self.account or self.receipt_id) and self.gst_rate is None:
             raise ValueError("an expense or landed cost line needs its gst_rate")
         return self

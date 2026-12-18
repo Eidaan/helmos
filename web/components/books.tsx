@@ -4,8 +4,10 @@ import clsx from "clsx";
 import { CheckCircle2, CircleAlert, Download, Printer } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { getCostCentres } from "@/lib/api";
 import { money, toNumber } from "@/lib/format";
-import { ACCOUNT_TYPES, type AccountType, type CommandOutcome, type GlAccount, type GstHead } from "@/lib/types";
+import { useApi } from "@/lib/hooks";
+import { ACCOUNT_TYPES, type AccountType, type CommandOutcome, type CostCentreRow, type GlAccount, type GstHead } from "@/lib/types";
 import { INBOX_CHANGED } from "./shell";
 import type { useToast } from "./toast";
 import { Badge, type Tone } from "./ui";
@@ -134,6 +136,46 @@ export function AccountSelect({
           </optgroup>
         );
       })}
+    </select>
+  );
+}
+
+/* ------------------------------------------------------------------ cost centres */
+
+/** Active cost centres while `open`, or none when the company does not use them. */
+export function useCostCentres(open: boolean): CostCentreRow[] {
+  const list = useApi(open ? getCostCentres : null, [open]);
+  return (list.data?.rows ?? []).filter((c) => c.is_active);
+}
+
+/** Cost centres go on income and expense lines only. */
+export function takesCentre(type: AccountType | string | undefined): boolean {
+  return type === "income" || type === "expense";
+}
+
+export function CostCentreSelect({
+  centres,
+  value,
+  onChange,
+  className,
+  label = "Cost centre",
+  blank = "No cost centre",
+}: {
+  centres: CostCentreRow[];
+  value: string;
+  onChange: (code: string) => void;
+  className?: string;
+  label?: string;
+  blank?: string;
+}) {
+  return (
+    <select className={clsx("input", className)} value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
+      <option value="">{blank}</option>
+      {centres.map((c) => (
+        <option key={c.code} value={c.code}>
+          {c.code} {c.name}
+        </option>
+      ))}
     </select>
   );
 }

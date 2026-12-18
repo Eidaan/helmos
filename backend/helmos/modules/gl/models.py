@@ -1,4 +1,4 @@
-"""Finance documents beyond the journal itself: recurring journals and the fixed asset register."""
+"""Finance documents beyond the journal itself: recurring journals, the fixed asset register and budgets."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import CheckConstraint, Date, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -68,6 +68,7 @@ class FixedAsset(TenantMixin, Base):
     location: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     serial_no: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     custodian: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    cost_centre: Mapped[str | None] = mapped_column(String(20))  # where its depreciation is charged
     supplier: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     bill_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)  # the supplier bill, if any
     cost: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
@@ -130,3 +131,46 @@ class DepreciationLine(TenantMixin, Base):
     amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     source: Mapped[str] = mapped_column(String(12), nullable=False, default="run")  # run|disposal
     run: Mapped[DepreciationRun | None] = relationship(back_populates="lines")
+
+
+class Budget(TenantMixin, Base):
+    """A yearly budget: amounts per account (and optionally per cost centre) for each month of one
+    financial year. A draft can be changed; approving it, by someone other than its preparer,
+    makes it the budget that actuals are read against. Changing an approved budget saves a new
+    version as a draft, and the approved one stays in force until the new one is approved."""
+
+    __tablename__ = "budgets"
+    __table_args__ = (UniqueConstraint("tenant_id", "fy_start", "version", name="uq_budgets_fy_version"),)
+    id: Mapped[uuid.UUID] = uuid_pk()
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    fy_start: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    status: Mapped[str] = mapped_column(
+        String(12), nullable=False, default="draft", index=True
+    )  # draft|approved|superseded
+    total: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    prepared_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    approved_by: Mapped[str | None] = mapped_column(String(80))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = created_at()
+    lines: Mapped[list[BudgetLine]] = relationship(
+        back_populates="budget", cascade="all, delete-orphan", order_by="BudgetLine.line_no"
+    )
+
+
+class BudgetLine(TenantMixin, Base):
+    """One account's budget for the year, for one cost centre or (when blank) for the whole company.
+    ``months`` holds twelve amounts, the first for the financial year's first month."""
+
+    __tablename__ = "budget_lines"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    budget_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("budgets.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    line_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    account_code: Mapped[str] = mapped_column(String(20), nullable=False)
+    cost_centre: Mapped[str | None] = mapped_column(String(20))
+    months: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    total: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    budget: Mapped[Budget] = relationship(back_populates="lines")

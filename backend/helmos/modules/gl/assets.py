@@ -165,6 +165,9 @@ def create_asset(ctx: Ctx, inp: S.CreateAsset) -> dict[str, Any]:
         if inp.residual is not None
         else (inp.cost * cls.residual_pct / Decimal(100)).quantize(CENT, ROUND_HALF_UP)
     )
+    if inp.cost_centre:
+        depr = ctx.config.coa.mapping["depreciation"]
+        gl.check_cost_centres(ctx, [(depr, "expense", inp.cost_centre)])
     supplier = inp.supplier
     if inp.bill_id is not None:
         bill = ctx.session.get(PurchaseBill, inp.bill_id)
@@ -184,6 +187,7 @@ def create_asset(ctx: Ctx, inp: S.CreateAsset) -> dict[str, Any]:
         location=inp.location,
         serial_no=inp.serial_no,
         custodian=inp.custodian,
+        cost_centre=inp.cost_centre,
         supplier=supplier[:200],
         bill_id=inp.bill_id,
         cost=inp.cost,
@@ -296,6 +300,7 @@ def run_depreciation(ctx: Ctx, inp: S.RunDepreciation) -> dict[str, Any]:
         created_at=ctx.now,
     )
     by_class: dict[str, Decimal] = {}
+    by_centre: dict[str, Decimal] = {}
     for i, c in enumerate((c for c in charges if c.amount), start=1):
         run.lines.append(
             DepreciationLine(
@@ -311,6 +316,8 @@ def run_depreciation(ctx: Ctx, inp: S.RunDepreciation) -> dict[str, Any]:
         )
         acc = asset_class(ctx, c.asset.class_code).depreciation_account
         by_class[acc] = by_class.get(acc, Z) + c.amount
+        cc = c.asset.cost_centre or ""
+        by_centre[cc] = by_centre.get(cc, Z) + c.amount
     for c in charges:
         c.asset.accumulated += c.amount
         c.asset.depreciated_to = inp.period_end
@@ -322,7 +329,10 @@ def run_depreciation(ctx: Ctx, inp: S.RunDepreciation) -> dict[str, Any]:
             ctx,
             on=inp.period_end,
             memo=f"Depreciation for {inp.period_end:%B %Y} ({run.number})",
-            lines=[gl.Line(ctx.config.coa.mapping["depreciation"], debit=total)]
+            lines=[
+                gl.Line(ctx.config.coa.mapping["depreciation"], debit=amt, cost_centre=cc or None)
+                for cc, amt in sorted(by_centre.items())
+            ]
             + [gl.Line(acc, credit=amt) for acc, amt in sorted(by_class.items())],
             source_type=DEPRECIATION,
             source_id=str(run.id),
@@ -381,15 +391,15 @@ def dispose_asset(ctx: Ctx, inp: S.DisposeAsset) -> dict[str, Any]:
     nbv = a.cost - after
     gain = inp.proceeds - nbv
     lines = [
-        gl.Line(m["depreciation"], debit=catch.amount, note=f"to {on:%d %b %Y}"),
+        gl.Line(m["depreciation"], debit=catch.amount, note=f"to {on:%d %b %Y}", cost_centre=a.cost_centre),
         gl.Line(cls.depreciation_account, debit=before, note="accumulated depreciation"),
         gl.Line(proceeds_acc, debit=inp.proceeds, note="sale proceeds"),
         gl.Line(cls.asset_account, credit=a.cost, note="cost"),
     ]
     if gain > 0:
-        lines.append(gl.Line(m["asset_disposal_gain"], credit=gain))
+        lines.append(gl.Line(m["asset_disposal_gain"], credit=gain, cost_centre=a.cost_centre))
     elif gain < 0:
-        lines.append(gl.Line(m["asset_disposal_loss"], debit=-gain))
+        lines.append(gl.Line(m["asset_disposal_loss"], debit=-gain, cost_centre=a.cost_centre))
     number = next_number(ctx, "asset_disposal", on)
     verb = {"sale": "Sale", "scrap": "Scrapping", "lost": "Write-off"}[inp.kind]
     je = gl.post(

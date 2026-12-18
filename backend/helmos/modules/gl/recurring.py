@@ -86,10 +86,14 @@ def create_recurring_journal(ctx: Ctx, inp: S.CreateRecurringJournal) -> dict[st
         raise InvalidInput(f"a recurring journal called {inp.name!r} already exists")
     accounts = {ln.account for ln in inp.lines}
     check_uncontrolled(ctx, accounts)
-    known = dict(ctx.session.execute(select(Account.code, Account.is_active)).all())
-    bad = sorted(a for a in accounts if not known.get(a))
+    known = {
+        c: (active, kind)
+        for c, active, kind in ctx.session.execute(select(Account.code, Account.is_active, Account.type)).all()
+    }
+    bad = sorted(a for a in accounts if not known.get(a, (False, ""))[0])
     if bad:
         raise InvalidInput(f"unknown or inactive accounts: {bad}")
+    gl.check_cost_centres(ctx, [(ln.account, known[ln.account][1], ln.cost_centre) for ln in inp.lines])
     first = first_occurrence(inp.start_date, inp.day)
     if inp.end_date is not None and first > inp.end_date:
         raise InvalidInput("no posting date falls between the start and end dates")
@@ -99,7 +103,13 @@ def create_recurring_journal(ctx: Ctx, inp: S.CreateRecurringJournal) -> dict[st
         name=inp.name,
         memo=inp.memo,
         lines=[
-            {"account": ln.account, "debit": str(ln.debit), "credit": str(ln.credit), "note": ln.note}
+            {
+                "account": ln.account,
+                "debit": str(ln.debit),
+                "credit": str(ln.credit),
+                "note": ln.note,
+                **({"cost_centre": ln.cost_centre} if ln.cost_centre else {}),
+            }
             for ln in inp.lines
         ],
         total=total,
@@ -172,7 +182,13 @@ def due_templates(ctx: Ctx, through: date) -> list[RecurringJournal]:
 
 def _post_occurrence(ctx: Ctx, rj: RecurringJournal, on: date) -> JournalEntry:
     lines = [
-        gl.Line(ln["account"], debit=Decimal(ln["debit"]), credit=Decimal(ln["credit"]), note=ln.get("note", ""))
+        gl.Line(
+            ln["account"],
+            debit=Decimal(ln["debit"]),
+            credit=Decimal(ln["credit"]),
+            note=ln.get("note", ""),
+            cost_centre=ln.get("cost_centre"),
+        )
         for ln in rj.lines
     ]
     return gl.post(

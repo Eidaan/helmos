@@ -19,7 +19,7 @@ from ...kernel.config import CompanyConfig
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState
 from ...kernel.numbering import next_number
-from .models import Account, JournalEntry, JournalLine, PeriodLock
+from .models import Account, CostCentre, JournalEntry, JournalLine, PeriodLock
 
 CENT = Decimal("0.01")
 
@@ -32,6 +32,7 @@ class Line:
     party_type: str | None = None
     party_id: uuid.UUID | None = None
     note: str = ""
+    cost_centre: str | None = None
 
 
 def seed_accounts(ctx: Ctx, config: CompanyConfig) -> int:
@@ -62,6 +63,31 @@ def check_open(ctx: Ctx, on: date) -> None:
         )
 
 
+PNL_TYPES = ("income", "expense")
+
+
+def check_cost_centres(ctx: Ctx, lines: list[tuple[str, str, str | None]], *, reversal: bool = False) -> None:
+    """Each (account, account type, cost centre): a centre must exist, be in use, and sit on an
+    income or expense line, because balance sheet accounts belong to the company as a whole."""
+    used = {cc for _, _, cc in lines if cc}
+    if not used:
+        return
+    for account, kind, cc in lines:
+        if cc and kind not in PNL_TYPES:
+            raise InvalidInput(
+                f"cost centres go on income and expense lines; {account} is a {kind} account, so leave it blank"
+            )
+    found = dict(
+        ctx.session.execute(select(CostCentre.code, CostCentre.is_active).where(CostCentre.code.in_(used))).all()
+    )
+    missing = sorted(used - set(found))
+    if missing:
+        raise InvalidInput(f"unknown cost centre {missing[0]}")
+    off = sorted(c for c in used if not found[c])
+    if off and not reversal:  # a reversal undoes what was posted, even on a centre since switched off
+        raise InvalidInput(f"cost centre {off[0]} is switched off")
+
+
 def post(
     ctx: Ctx,
     *,
@@ -85,13 +111,19 @@ def post(
     cr = sum((ln.credit for ln in clean), Decimal("0"))
     if dr != cr:
         raise InvalidInput(f"entry does not balance: debits {dr} vs credits {cr}")
-    status = dict(ctx.session.execute(select(Account.code, Account.is_active)).all())
-    unknown = {ln.account for ln in clean} - set(status)
+    accounts = {
+        code: (active, kind)
+        for code, active, kind in ctx.session.execute(select(Account.code, Account.is_active, Account.type)).all()
+    }
+    unknown = {ln.account for ln in clean} - set(accounts)
     if unknown:
         raise InvalidInput(f"unknown accounts: {sorted(unknown)}")
-    inactive = {ln.account for ln in clean if not status[ln.account]}
+    inactive = {ln.account for ln in clean if not accounts[ln.account][0]}
     if inactive:
         raise InvalidInput(f"inactive accounts: {sorted(inactive)}")
+    check_cost_centres(
+        ctx, [(ln.account, accounts[ln.account][1], ln.cost_centre) for ln in clean], reversal=reverses is not None
+    )
     check_open(ctx, on)
     entry = JournalEntry(
         tenant_id=ctx.tenant_id,
@@ -116,6 +148,7 @@ def post(
                 party_type=ln.party_type,
                 party_id=ln.party_id,
                 note=ln.note[:200],
+                cost_centre=ln.cost_centre or None,
             )
         )
     ctx.session.add(entry)
@@ -140,6 +173,7 @@ def reverse(ctx: Ctx, entry_id: uuid.UUID, *, on: date, memo: str) -> JournalEnt
             party_type=ln.party_type,
             party_id=ln.party_id,
             note=ln.note,
+            cost_centre=ln.cost_centre,
         )
         for ln in original.lines
     ]

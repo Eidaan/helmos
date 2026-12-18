@@ -39,6 +39,7 @@ PACK_FILES = (
     "projects.yaml",
     "purchasing.yaml",
     "assets.yaml",
+    "controlling.yaml",
 )
 
 
@@ -347,6 +348,21 @@ class AssetsConfig(_Strict):
     classes: dict[str, AssetClass] = Field(default_factory=dict)
 
 
+class CostCentreSeed(_Strict):
+    code: str = Field(pattern=r"^[A-Z0-9]{2,12}$")
+    name: str
+    kind: Literal["cost", "profit"] = "cost"
+    parent: str | None = None
+
+
+class ControllingConfig(_Strict):
+    """Cost centres on income and expense lines, and yearly budgets checked against actuals."""
+
+    enabled: bool = False
+    cost_centres: list[CostCentreSeed] = Field(default_factory=list)  # created when the company starts
+    warn_at_pct: Decimal = Field(default=Decimal("90"), ge=0, le=1000)  # budget use that earns a warning
+
+
 class CompanyConfig(_Strict):
     pack: PackInfo
     company: CompanyInfo = CompanyInfo()
@@ -364,6 +380,7 @@ class CompanyConfig(_Strict):
     projects: ProjectsConfig = ProjectsConfig()
     purchasing: PurchasingConfig = PurchasingConfig()
     assets: AssetsConfig = AssetsConfig()
+    controlling: ControllingConfig = ControllingConfig()
 
     @model_validator(mode="after")
     def _inventory_accounts(self) -> CompanyConfig:
@@ -409,6 +426,13 @@ class CompanyConfig(_Strict):
                         raise ValueError(f"asset class {key} uses account {acc}, which is not in the chart")
                 if cls.method == "wdv" and cls.wdv_rate <= 0:
                     raise ValueError(f"asset class {key} is written-down value but has no rate")
+        seen: set[str] = set()
+        for cc in self.controlling.cost_centres:
+            if cc.code in seen:
+                raise ValueError(f"cost centre {cc.code} is listed twice")
+            if cc.parent and cc.parent not in seen:
+                raise ValueError(f"cost centre {cc.code} names parent {cc.parent}, which must be listed before it")
+            seen.add(cc.code)
         return self
 
     @field_validator("numbering")

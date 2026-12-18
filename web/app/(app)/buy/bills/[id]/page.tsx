@@ -306,7 +306,12 @@ function LinesCard({ bill: b }: { bill: PurchaseBillDetail }) {
                   </div>
                 </td>
                 <td className="whitespace-nowrap">
-                  {l.landed ? <span className="text-fg-muted">Cost of {l.landed.receipt}</span> : l.account ? <AccountLink code={l.account} /> : <span className="text-fg-muted">{l.on_order ? "Against the order" : "Stock"}</span>}
+                  {l.landed ? <span className="text-fg-muted">Cost of {l.landed.receipt}</span> : l.account ? (
+                    <>
+                      <AccountLink code={l.account} />
+                      {l.cost_centre ? <span className="ml-2 font-mono text-[11px] text-fg-subtle">{l.cost_centre}</span> : null}
+                    </>
+                  ) : <span className="text-fg-muted">{l.on_order ? "Against the order" : "Stock"}</span>}
                 </td>
                 <td className="num">
                   {qty(l.qty)}

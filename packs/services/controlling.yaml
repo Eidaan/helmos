@@ -1,0 +1,9 @@
+# Cost centres go on income and expense lines; budgets are set per account and cost centre.
+controlling:
+  enabled: true
+  warn_at_pct: 90
+  cost_centres:
+    - {code: SERVICES, name: Services business, kind: profit}
+    - {code: ADMIN, name: Head office and admin, parent: SERVICES}
+    - {code: DELIVERY, name: Delivery teams, parent: SERVICES}
+    - {code: SALES, name: Business development, parent: SERVICES}

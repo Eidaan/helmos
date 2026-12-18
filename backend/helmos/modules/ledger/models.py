@@ -59,7 +59,26 @@ class JournalLine(TenantMixin, Base):
     party_type: Mapped[str | None] = mapped_column(String(20))
     party_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
     note: Mapped[str] = mapped_column(String(200), nullable=False, default="", server_default="")
+    # Controlling: which cost or profit centre an income or expense line belongs to.
+    cost_centre: Mapped[str | None] = mapped_column(String(20), index=True)
     entry: Mapped[JournalEntry] = relationship(back_populates="lines")
+
+
+class CostCentre(TenantMixin, Base):
+    """A cost centre (a department that spends, such as the warehouse) or a profit centre (a line of
+    business that earns and spends). Income and expense lines may carry one, so the books can be read
+    by department as well as by account. Centres are switched off, never deleted, once used."""
+
+    __tablename__ = "cost_centres"
+    __table_args__ = (UniqueConstraint("tenant_id", "code"),)
+    id: Mapped[uuid.UUID] = uuid_pk()
+    code: Mapped[str] = mapped_column(String(20), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    kind: Mapped[str] = mapped_column(String(8), nullable=False, default="cost")  # cost|profit
+    parent_code: Mapped[str | None] = mapped_column(String(20))
+    manager: Mapped[str] = mapped_column(String(120), nullable=False, default="", server_default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
+    created_at: Mapped[datetime] = created_at()
 
 
 class PeriodLock(TenantMixin, Base):

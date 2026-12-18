@@ -17,7 +17,7 @@ import {
 import { addDays, date, isoDay, money, monthLabel, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { AssetClassSummary, AssetDetail, GlAccount } from "@/lib/types";
-import { AccountSelect, FigureRow, postable, reportOutcome } from "./books";
+import { AccountSelect, CostCentreSelect, FigureRow, postable, reportOutcome, takesCentre, useCostCentres } from "./books";
 import { Note } from "./books-actions";
 import { useToast } from "./toast";
 import { Button, Field, InlineError, Sheet, Spinner } from "./ui";
@@ -93,12 +93,13 @@ export function NewAssetSheet({
 }) {
   const toast = useToast();
   const s = useSubmit();
-  const [f, setF] = useState({ name: "", class_code: "", cost: "", put_to_use: "", residual: "", location: "", serial_no: "", custodian: "", supplier: "", notes: "" });
+  const [f, setF] = useState({ name: "", class_code: "", cost: "", put_to_use: "", residual: "", location: "", serial_no: "", custodian: "", supplier: "", notes: "", cost_centre: "" });
+  const centres = useCostCentres(open);
   const set = (patch: Partial<typeof f>) => setF((x) => ({ ...x, ...patch }));
 
   useEffect(() => {
     if (!open) return;
-    setF({ name: "", class_code: classes[0]?.class_code ?? "", cost: "", put_to_use: isoDay(), residual: "", location: "", serial_no: "", custodian: "", supplier: "", notes: "" });
+    setF({ name: "", class_code: classes[0]?.class_code ?? "", cost: "", put_to_use: isoDay(), residual: "", location: "", serial_no: "", custodian: "", supplier: "", notes: "", cost_centre: "" });
     s.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -121,6 +122,7 @@ export function NewAssetSheet({
         custodian: f.custodian.trim(),
         supplier: f.supplier.trim(),
         notes: f.notes.trim(),
+        cost_centre: f.cost_centre || null,
       };
       const out = await createAsset(payload);
       reportOutcome(toast, out, {
@@ -184,6 +186,11 @@ export function NewAssetSheet({
           <Field label="Supplier" error={s.errors.supplier}>
             <input className="input" maxLength={200} value={f.supplier} onChange={(e) => set({ supplier: e.target.value })} />
           </Field>
+          {centres.length ? (
+            <Field label="Cost centre" error={s.errors.cost_centre} hint="Its depreciation is charged here">
+              <CostCentreSelect centres={centres} value={f.cost_centre} onChange={(c) => set({ cost_centre: c })} />
+            </Field>
+          ) : null}
         </div>
         <Field label="Notes" error={s.errors.notes}>
           <input className="input" maxLength={500} value={f.notes} onChange={(e) => set({ notes: e.target.value })} />
@@ -469,8 +476,9 @@ interface RLine {
   debit: string;
   credit: string;
   note: string;
+  centre: string;
 }
-const emptyLine = (): RLine => ({ account: "", debit: "", credit: "", note: "" });
+const emptyLine = (): RLine => ({ account: "", debit: "", credit: "", note: "", centre: "" });
 
 export function NewRecurringSheet({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone?: () => void }) {
   const toast = useToast();
@@ -500,6 +508,8 @@ export function NewRecurringSheet({ open, onClose, onDone }: { open: boolean; on
   }, [open]);
 
   const choices = useMemo(() => postable(accounts.data), [accounts.data]);
+  const typeOf = useMemo(() => new Map((accounts.data ?? []).map((a) => [a.code, a.type])), [accounts.data]);
+  const centres = useCostCentres(open);
   const setLine = (i: number, patch: Partial<RLine>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const used = lines.filter((l) => l.account || paise(l.debit) || paise(l.credit));
   const dr = used.reduce((t, l) => t + (paise(l.debit) || 0), 0);
@@ -517,7 +527,13 @@ export function NewRecurringSheet({ open, onClose, onDone }: { open: boolean; on
         start_date: start,
         end_date: end || null,
         auto_reverse: accrual,
-        lines: used.map((l) => ({ account: l.account, debit: l.debit || "0", credit: l.credit || "0", note: l.note.trim() })),
+        lines: used.map((l) => ({
+          account: l.account,
+          debit: l.debit || "0",
+          credit: l.credit || "0",
+          note: l.note.trim(),
+          cost_centre: takesCentre(typeOf.get(l.account)) ? l.centre || null : null,
+        })),
       });
       onDone?.();
       reportOutcome(toast, out, {
@@ -608,6 +624,9 @@ export function NewRecurringSheet({ open, onClose, onDone }: { open: boolean; on
                     <td className="min-w-[220px] py-1.5">
                       <AccountSelect accounts={choices} value={l.account} onChange={(code) => setLine(i, { account: code })} className="h-7 text-[13px]" label={`Account for line ${i + 1}`} />
                       <input className="input mt-1 h-6 text-[12px]" maxLength={200} placeholder="Line note" value={l.note} onChange={(e) => setLine(i, { note: e.target.value })} aria-label={`Note for line ${i + 1}`} />
+                      {centres.length && takesCentre(typeOf.get(l.account)) ? (
+                        <CostCentreSelect centres={centres} value={l.centre} onChange={(c) => setLine(i, { centre: c })} className="mt-1 h-6 text-[12px]" label={`Cost centre for line ${i + 1}`} />
+                      ) : null}
                     </td>
                     <td className="py-1.5">
                       <input

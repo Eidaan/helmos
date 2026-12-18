@@ -10,18 +10,22 @@ import { useHotkeys } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
 import { AccountsTab } from "./_components/accounts";
 import { AssetsTab } from "./_components/assets";
+import { BudgetsTab } from "./_components/budgets";
+import { CostCentresTab } from "./_components/centres";
 import { CloseTab } from "./_components/close";
 import { GstTab } from "./_components/gst";
 import { JournalsTab } from "./_components/journals";
 import { RecurringTab } from "./_components/recurring";
 import { StatementsTab } from "./_components/statements";
 
-type Tab = "journals" | "recurring" | "accounts" | "assets" | "statements" | "gst" | "close";
+type Tab = "journals" | "recurring" | "accounts" | "assets" | "centres" | "budgets" | "statements" | "gst" | "close";
 const TABS: { value: Tab; label: string }[] = [
   { value: "journals", label: "Journals" },
   { value: "recurring", label: "Recurring" },
   { value: "accounts", label: "Accounts" },
   { value: "assets", label: "Fixed assets" },
+  { value: "centres", label: "Cost centres" },
+  { value: "budgets", label: "Budgets" },
   { value: "statements", label: "Statements" },
   { value: "gst", label: "GST" },
   { value: "close", label: "Close" },
@@ -68,7 +72,7 @@ function Books() {
     <div>
       <PageHeader
         title="Books"
-        subtitle="Journals, accounts, fixed assets, statements, GST and the month-end close."
+        subtitle="Journals, accounts, fixed assets, cost centres, budgets, statements, GST and the month-end close."
         actions={
           <>
             {tab === "accounts" && canAccount ? <Button onClick={() => setNewAccount(true)}>New account</Button> : null}
@@ -87,6 +91,10 @@ function Books() {
         <RecurringTab version={version} onChanged={bump} />
       ) : tab === "assets" ? (
         <AssetsTab version={version} onChanged={bump} />
+      ) : tab === "centres" ? (
+        <CostCentresTab version={version} onChanged={bump} />
+      ) : tab === "budgets" ? (
+        <BudgetsTab version={version} onChanged={bump} />
       ) : tab === "accounts" ? (
         <AccountsTab version={version} />
       ) : tab === "statements" ? (

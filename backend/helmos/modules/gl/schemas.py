@@ -9,6 +9,7 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 CODE = r"^[0-9A-Za-z][0-9A-Za-z._-]{0,19}$"
+CC = r"^[A-Z0-9]{2,12}$"
 
 
 class _In(BaseModel):
@@ -43,6 +44,9 @@ class JournalLineIn(_In):
     debit: Decimal = Field(default=Decimal("0"), ge=0, max_digits=16, decimal_places=2)
     credit: Decimal = Field(default=Decimal("0"), ge=0, max_digits=16, decimal_places=2)
     note: str = Field(default="", max_length=200)
+    cost_centre: str | None = Field(
+        default=None, pattern=CC, description="cost or profit centre; only on income and expense lines"
+    )
 
     @model_validator(mode="after")
     def _one_side(self) -> JournalLineIn:
@@ -134,6 +138,7 @@ class CreateAsset(_In):
     location: str = Field(default="", max_length=120)
     serial_no: str = Field(default="", max_length=80)
     custodian: str = Field(default="", max_length=120)
+    cost_centre: str | None = Field(default=None, pattern=CC, description="where its depreciation is charged")
     supplier: str = Field(default="", max_length=200)
     bill_id: uuid.UUID | None = Field(default=None, description="the supplier bill it was bought on")
     notes: str = Field(default="", max_length=1000)
@@ -170,3 +175,64 @@ class DisposeAsset(_In):
         if self.kind != "sale" and self.proceeds:
             raise ValueError("only a sale brings in money; record scrap value as a sale")
         return self
+
+
+# ------------------------------------------------------------------ controlling
+
+
+class CreateCostCentre(_In):
+    code: str = Field(pattern=CC, description="2 to 12 capital letters or digits, such as WH or SALES")
+    name: str = Field(min_length=2, max_length=120)
+    kind: str = Field(default="cost", pattern="^(cost|profit)$", description="cost centre or profit centre")
+    parent: str | None = Field(default=None, pattern=CC, description="the centre it rolls up to")
+    manager: str = Field(default="", max_length=120)
+
+
+class UpdateCostCentre(_In):
+    code: str = Field(pattern=CC)
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    manager: str | None = Field(default=None, max_length=120)
+    parent: str | None = Field(default=None, description="new parent code, or an empty string for none")
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def _something(self) -> UpdateCostCentre:
+        if self.name is None and self.manager is None and self.parent is None and self.is_active is None:
+            raise ValueError("give something to change")
+        return self
+
+
+MONTH_AMT = Decimal("999999999999.99")
+
+
+class BudgetLineIn(_In):
+    account: str = Field(pattern=CODE)
+    cost_centre: str | None = Field(default=None, pattern=CC, description="blank for the whole company")
+    months: list[Decimal] | None = Field(
+        default=None, min_length=12, max_length=12, description="twelve amounts from the first month of the year"
+    )
+    annual: Decimal | None = Field(
+        default=None, ge=0, max_digits=16, decimal_places=2, description="a yearly figure spread evenly over 12 months"
+    )
+
+    @model_validator(mode="after")
+    def _check(self) -> BudgetLineIn:
+        if (self.months is None) == (self.annual is None):
+            raise ValueError("give either twelve monthly amounts or one annual amount")
+        if self.months is not None:
+            for m in self.months:
+                if m < 0 or m > MONTH_AMT or m.quantize(Decimal("0.01")) != m:
+                    raise ValueError("monthly amounts are positive, in whole paise")
+        return self
+
+
+class SaveBudget(_In):
+    fy_start: dt.date = Field(description="first day of the financial year, such as 2026-04-01")
+    name: str = Field(default="", max_length=120, description="defaults to Budget FY 2026-27")
+    notes: str = Field(default="", max_length=1000)
+    lines: list[BudgetLineIn] = Field(min_length=1, max_length=500)
+
+
+class ApproveBudget(_In):
+    id: uuid.UUID
+    note: str = Field(default="", max_length=300)

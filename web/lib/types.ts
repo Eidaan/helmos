@@ -796,6 +796,7 @@ export interface JournalLineDetail {
   party_type: string | null;
   party_id: UUID | null;
   note?: string;
+  cost_centre?: string | null;
 }
 
 export interface JournalDetail extends JournalSummary {
@@ -875,6 +876,7 @@ export interface AssetRow {
   capitalised_on: ISODate | null;
   depreciated_to: ISODate | null;
   disposed_on: ISODate | null;
+  cost_centre: string | null;
 }
 
 export interface AssetClassSummary {
@@ -2981,6 +2983,7 @@ export interface PurchaseBillLine {
   gst_rate: Decimal;
   taxable: Money;
   tax: Money;
+  cost_centre?: string | null;
 }
 
 export interface PurchaseBillDetail extends PurchaseBillSummary {
@@ -3259,4 +3262,121 @@ export interface Dashboard {
   payables_now: Money;
   monthly_spend: Money;
   cover_months: Money | null;
+}
+
+/* ------------------------------------------------------------------ controlling */
+
+export type CentreKind = "cost" | "profit";
+
+export interface CostCentreRow {
+  code: string;
+  name: string;
+  kind: CentreKind;
+  parent: string | null;
+  manager: string;
+  is_active: boolean;
+  income: Money;
+  expense: Money;
+  net: Money;
+  /** Expense budgeted for the year on this centre, or null with no approved budget. */
+  budget_expense: Money | null;
+  postings: number;
+  children: string[];
+  rollup_income: Money;
+  rollup_expense: Money;
+}
+
+export interface CostCentreList {
+  enabled: boolean;
+  fy_start: ISODate;
+  fy_label: string;
+  as_of: ISODate;
+  rows: CostCentreRow[];
+  unassigned: { income: Money; expense: Money };
+}
+
+export interface CostCentrePnl {
+  start: ISODate;
+  end: ISODate;
+  centres: { code: string; name: string; kind: CentreKind }[];
+  rows: { account: string; name: string; type: "income" | "expense"; by_centre: Record<string, Money>; unassigned: Money; total: Money }[];
+  /** centre null is what sits on no centre. */
+  summary: { centre: string | null; income: Money; expense: Money; profit: Money }[];
+}
+
+export type BudgetStatus = "draft" | "approved" | "superseded";
+
+export interface BudgetRow {
+  id: UUID;
+  name: string;
+  fy_start: ISODate;
+  fy_label: string;
+  version: number;
+  status: BudgetStatus;
+  total: Money;
+  lines: number;
+  prepared_by: string;
+  approved_by: string | null;
+  approved_at: ISODateTime | null;
+  created_at: ISODateTime;
+  notes: string;
+}
+
+export interface BudgetLineDetail {
+  line_no: number;
+  account: string;
+  name: string;
+  type: "income" | "expense";
+  cost_centre: string | null;
+  months: Money[];
+  total: Money;
+}
+
+export interface BudgetDetail extends Omit<BudgetRow, "lines"> {
+  months: ISODate[];
+  lines: BudgetLineDetail[];
+  activity: AuditEvent[];
+}
+
+export type VarianceStatus = "ok" | "near" | "over" | "behind" | "unbudgeted";
+
+export interface BudgetVsActualRow {
+  account: string;
+  name: string;
+  type: "income" | "expense";
+  cost_centre: string | null;
+  budget_ytd: Money;
+  actual_ytd: Money;
+  /** Positive is in the company's favour: spent under budget, or earned over it. */
+  variance: Money;
+  used_pct: Decimal | null;
+  budget_year: Money;
+  status: VarianceStatus;
+  months_budget: Money[];
+  months_actual: Money[];
+}
+
+export interface BudgetVsActual {
+  fy_start: ISODate;
+  fy_end: ISODate;
+  fy_label: string;
+  through: ISODate;
+  months_elapsed: number;
+  centre: string | null;
+  warn_at_pct: number;
+  budget: Omit<BudgetRow, "lines"> & { lines: number } | null;
+  draft: Omit<BudgetRow, "lines"> & { lines: number } | null;
+  rows: BudgetVsActualRow[];
+  monthly: { month: ISODate; closed: boolean; budget_income: Money; budget_expense: Money; actual_income: Money | null; actual_expense: Money | null }[];
+  totals: Record<"income" | "expense", { budget_ytd: Money; actual_ytd: Money; budget_year: Money }>;
+  profit: { budget_ytd: Money; actual_ytd: Money };
+  flags: { over: number; near: number; unbudgeted: number };
+}
+
+export interface BudgetSuggest {
+  fy_start: ISODate;
+  fy_label: string;
+  based_on: string;
+  uplift_pct: Decimal;
+  lines: { account: string; name: string; type: "income" | "expense"; cost_centre: string | null; months: Money[]; total: Money }[];
 }
