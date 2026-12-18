@@ -83,6 +83,27 @@ def setup_app_role(conn: Connection, role: str) -> list[str]:
     return did
 
 
+INSTANCE_TABLE = "helmos_instance"
+
+
+def load_instance_secret(conn: Connection, role: str | None) -> bool:
+    """Make sure the token signing key is a real secret. When ``HELMOS_SECRET_KEY`` is unset, a
+    random key is made once, kept in a small table only the login role can read (the app role
+    gets no access to it), and loaded into every process. Returns True if it loaded one."""
+    s = get_settings()
+    if not s.secret_is_default:
+        return False
+    conn.execute(text(f"CREATE TABLE IF NOT EXISTS {INSTANCE_TABLE} (key text PRIMARY KEY, value text NOT NULL)"))
+    if role and ROLE_NAME.match(role):
+        conn.execute(text(f'REVOKE ALL ON TABLE {INSTANCE_TABLE} FROM "{role}"'))
+    conn.execute(
+        text("INSERT INTO helmos_instance (key, value) VALUES ('secret_key', :v) ON CONFLICT (key) DO NOTHING"),
+        {"v": secrets.token_hex(32)},
+    )
+    s.secret_key = conn.execute(text("SELECT value FROM helmos_instance WHERE key = 'secret_key'")).scalar_one()
+    return True
+
+
 def seed_demo_if_missing() -> str | None:
     """Seed the demo company unless it exists. Its users get a random password nobody knows:
     visitors come in through the demo sign-in, never with a password."""
@@ -110,6 +131,9 @@ def run() -> list[str]:
             if s.db_app_role:
                 did += setup_app_role(conn, s.db_app_role)
                 conn.commit()
+            if load_instance_secret(conn, s.db_app_role):
+                conn.commit()
+                did.append("token key loaded from the database")
             if s.demo_mode:
                 tid = seed_demo_if_missing()
                 did.append(f"seeded the demo company ({tid})" if tid else "demo company already there")

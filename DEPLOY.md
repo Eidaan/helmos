@@ -23,13 +23,17 @@ entirely made up.
 
    | Name | Value |
    | --- | --- |
-   | `HELMOS_SECRET_KEY` | a random string of at least 32 characters, for example from `openssl rand -hex 32` |
    | `HELMOS_ENV` | `prod` |
    | `HELMOS_AUTO_BOOTSTRAP` | `true` |
    | `HELMOS_DEMO_MODE` | `true` |
-   | `HELMOS_DB_APP_ROLE` | `helmos_app` |
+   | `HELMOS_SECRET_KEY` | Key that signs sign-in tokens | made on first start and kept in the database |
+| `HELMOS_DB_APP_ROLE` | `helmos_app` |
    | `HELMOS_ALLOW_SIGNUP` | `true` to let anyone create a company, `false` to keep only the demo |
-   | `CRON_SECRET` | another random string (the daily agent run uses it) |
+
+   The key that signs sign-in tokens is made on the first start and kept in the database,
+   so there is no secret to type. To set your own instead, add `HELMOS_SECRET_KEY` (at
+   least 32 random characters). To have the daily agent run, add `CRON_SECRET` (any long
+   random string); without it that endpoint stays off.
 
 3. Click **Deploy**. This first deployment can't reach a database yet; that's expected.
 4. In the project, open **Storage > Create Database > Neon (Serverless Postgres)**, keep

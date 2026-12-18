@@ -115,8 +115,14 @@ class Settings(BaseSettings):
         """Production, or any Vercel deployment (preview ones included)."""
         return self.env == "prod" or bool(os.environ.get("VERCEL"))
 
+    @property
+    def secret_is_default(self) -> bool:
+        return self.secret_key == DEFAULT_SECRET or self.secret_key.startswith("dev-only")
+
     def assert_safe_for_production(self) -> None:
-        if self.deployed and (self.secret_key == DEFAULT_SECRET or self.secret_key.startswith("dev-only")):
+        # With auto-bootstrap on, an unset key is generated once and kept in the database
+        # (bootstrap.load_instance_secret), before any request is served.
+        if self.deployed and self.secret_is_default and not self.auto_bootstrap:
             raise RuntimeError("HELMOS_SECRET_KEY must be set to a long random value in production")
 
 

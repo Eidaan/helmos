@@ -75,6 +75,30 @@ def test_production_needs_a_real_secret(clean_env):
     with pytest.raises(RuntimeError):
         Settings(env="dev", secret_key=DEFAULT_SECRET).assert_safe_for_production()
     Settings(env="prod", secret_key="a-real-secret-0123456789abcdef-0123456789").assert_safe_for_production()
+    # With auto-bootstrap the key comes from the database before any request is served.
+    Settings(env="prod", secret_key=DEFAULT_SECRET, auto_bootstrap=True).assert_safe_for_production()
+
+
+def test_unset_secret_is_made_once_and_kept_in_the_database(clean_env):
+    from helmos import bootstrap
+
+    s = get_settings()
+    before = s.secret_key
+    try:
+        with db.get_engine().connect() as conn:
+            conn.execute(text(f"DROP TABLE IF EXISTS {bootstrap.INSTANCE_TABLE}"))
+            s.secret_key = DEFAULT_SECRET
+            assert bootstrap.load_instance_secret(conn, None)
+            first = s.secret_key
+            assert first != DEFAULT_SECRET and len(first) == 64
+            s.secret_key = DEFAULT_SECRET  # another process starting
+            assert bootstrap.load_instance_secret(conn, None)
+            assert s.secret_key == first
+            assert not bootstrap.load_instance_secret(conn, None)  # a real key is left alone
+            conn.execute(text(f"DROP TABLE {bootstrap.INSTANCE_TABLE}"))
+            conn.commit()
+    finally:
+        s.secret_key = before
 
 
 def test_every_transaction_switches_to_the_app_role_when_set(clean_env):
