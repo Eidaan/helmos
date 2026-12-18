@@ -132,6 +132,7 @@ import type {
   TimeEntryRef,
   TimeStatus,
   Today,
+  Dashboard,
   TrialBalance,
   UUID,
   ValidationIssue,
@@ -352,6 +353,7 @@ export const getConfig = () => get<CompanyConfig>("/config");
 /* ------------------------------------------------------------------ today / reports */
 
 export const getToday = () => get<Today>("/today");
+export const getDashboard = (months = 6) => get<Dashboard>("/reports/dashboard", { months });
 export const getAgeing = () => get<AgeingReport>("/reports/ageing");
 export const getSalesReport = (start?: string, end?: string) => get<SalesReport>("/reports/sales", { start, end });
 export const getTrialBalance = (asOf?: string) => get<TrialBalance>("/reports/trial-balance", { as_of: asOf });

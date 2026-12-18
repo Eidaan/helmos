@@ -2723,3 +2723,27 @@ export interface TdsDeposited {
   late: boolean;
   journal_entry: string;
 }
+
+export interface DashboardMonth {
+  month: string;
+  start: ISODate;
+  end: ISODate;
+  income: Money;
+  expenses: Money;
+  net_profit: Money;
+  invoiced: Money;
+  collected: Money;
+  cash: Money;
+}
+
+export interface Dashboard {
+  as_of: ISODate;
+  months: DashboardMonth[];
+  fy_start: ISODate;
+  expense_mix: { name: string; amount: Money }[];
+  cash_now: Money;
+  receivables_now: Money;
+  payables_now: Money;
+  monthly_spend: Money;
+  cover_months: Money | null;
+}

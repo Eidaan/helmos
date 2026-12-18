@@ -358,3 +358,91 @@ def output_gst_check(ctx: Ctx) -> dict[str, Any]:
     paid = sum(gl.balances(ctx, codes=codes, source_type=SETTLEMENT).values(), ZERO)
     expected = Decimal(on_invoices) - paid
     return {"accounts": codes, "ledger": ledger, "expected": expected, "difference": ledger - expected}
+
+
+# ------------------------------------------------------------------ dashboard
+
+
+def _month_starts(today: date, months: int) -> list[date]:
+    first = today.replace(day=1)
+    out = []
+    for _ in range(months):
+        out.append(first)
+        first = (first - timedelta(days=1)).replace(day=1)
+    return out[::-1]
+
+
+def _fy_start(today: date) -> date:
+    """Indian financial year: 1 April to 31 March."""
+    return date(today.year if today.month >= 4 else today.year - 1, 4, 1)
+
+
+def dashboard(ctx: Ctx, months: int = 6) -> dict[str, Any]:
+    """Month by month figures a finance head reads first: what was billed and collected,
+    profit, and the cash in hand and bank at each month end. Plus where this year's
+    money went and how many months of spending the cash covers."""
+    from ..o2c import queries as o2c
+
+    accounts = _accounts(ctx)
+    kinds = {a.code: a.type for a in accounts}
+    mapping = ctx.config.coa.mapping
+    cash_codes = [c for c in (mapping.get("bank"), mapping.get("cash")) if c]
+    cash_codes += [a.code for a in accounts if a.parent_code in cash_codes and a.code not in cash_codes]
+    today = ctx.today
+
+    rows = []
+    for start in _month_starts(today, months):
+        nxt = (start + timedelta(days=32)).replace(day=1)
+        end = min(nxt - timedelta(days=1), today)
+        bal = gl.balances(ctx, start=start, end=end)
+        income = sum((natural("income", v) for k, v in bal.items() if kinds.get(k) == "income"), ZERO)
+        expenses = sum((natural("expense", v) for k, v in bal.items() if kinds.get(k) == "expense"), ZERO)
+        sales = o2c.sales_summary(ctx, start, end)
+        cash = sum(gl.balances(ctx, end=end, codes=cash_codes).values(), ZERO) if cash_codes else ZERO
+        rows.append(
+            {
+                "month": start.strftime("%Y-%m"),
+                "start": start,
+                "end": end,
+                "income": income,
+                "expenses": expenses,
+                "net_profit": income - expenses,
+                "invoiced": sales["gross"],
+                "collected": sales["collected"],
+                "cash": cash,
+            }
+        )
+
+    fy = _fy_start(today)
+    spent = gl.balances(ctx, start=fy, end=today)
+    names = {a.code: a.name for a in accounts}
+    mix = sorted(
+        ((names[k], natural("expense", v)) for k, v in spent.items() if kinds.get(k) == "expense"),
+        key=lambda x: -x[1],
+    )
+    mix = [(n, v) for n, v in mix if v > 0]
+    top, rest = mix[:5], mix[5:]
+    expense_mix = [{"name": n, "amount": v} for n, v in top]
+    if rest:
+        expense_mix.append({"name": "Everything else", "amount": sum((v for _, v in rest), ZERO)})
+
+    cash_now = rows[-1]["cash"] if rows else ZERO
+    full = [r for r in rows[:-1] if r["expenses"] > 0][-3:]
+    burn = sum((r["expenses"] for r in full), ZERO) / len(full) if full else ZERO
+    receivable = mapping.get("receivable")
+    owed_to_us = (
+        natural("asset", gl.balances(ctx, end=today, codes=[receivable]).get(receivable, ZERO)) if receivable else ZERO
+    )
+    payable = mapping.get("payable")
+    we_owe = natural("liability", gl.balances(ctx, end=today, codes=[payable]).get(payable, ZERO)) if payable else ZERO
+    return {
+        "as_of": today,
+        "months": rows,
+        "fy_start": fy,
+        "expense_mix": expense_mix,
+        "cash_now": cash_now,
+        "receivables_now": owed_to_us,
+        "payables_now": we_owe,
+        "monthly_spend": burn.quantize(Decimal("0.01")) if burn else ZERO,
+        "cover_months": (cash_now / burn).quantize(Decimal("0.1")) if burn > 0 else None,
+    }

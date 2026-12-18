@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { CheckCircle2, CircleAlert } from "lucide-react";
+import { CheckCircle2, CircleAlert, Download, Printer } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { money, toNumber } from "@/lib/format";
@@ -129,26 +129,83 @@ export function AccountSelect({
   );
 }
 
+/** Ready-made periods on the Indian financial year (April to March), ending no later than today. */
+export function periodPresets(today: string): { label: string; start: string; end: string }[] {
+  const [y, m] = today.split("-").map(Number);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const last = (yy: number, mm: number) => new Date(yy, mm, 0).getDate();
+  const cap = (d: string) => (d > today ? today : d);
+  const fyYear = m >= 4 ? y : y - 1;
+  const qStartMonth = [4, 7, 10, 1][Math.floor(((m + 8) % 12) / 3)];
+  const qYear = qStartMonth === 1 ? (m >= 1 && m <= 3 ? y : y + 1) : m >= 4 ? y : y - 1;
+  const lm = m === 1 ? 12 : m - 1;
+  const ly = m === 1 ? y - 1 : y;
+  return [
+    { label: "This month", start: `${y}-${pad(m)}-01`, end: today },
+    { label: "Last month", start: `${ly}-${pad(lm)}-01`, end: `${ly}-${pad(lm)}-${last(ly, lm)}` },
+    { label: "This quarter", start: `${qYear}-${pad(qStartMonth)}-01`, end: cap(`${qYear}-${pad(qStartMonth + 2)}-${last(qYear, qStartMonth + 2)}`) },
+    { label: "This FY", start: `${fyYear}-04-01`, end: today },
+    { label: "Last FY", start: `${fyYear - 1}-04-01`, end: `${fyYear}-03-31` },
+  ];
+}
+
 export function DateRange({
   start,
   end,
   onChange,
   max,
+  presets,
 }: {
   start: string;
   end: string;
   onChange: (start: string, end: string) => void;
   max?: string;
+  presets?: boolean;
 }) {
   return (
-    <div className="flex items-center gap-2 text-[13px] text-fg-muted">
-      <div className="w-[152px]">
-        <input className="input" type="date" aria-label="From" value={start} max={end || max} onChange={(e) => onChange(e.target.value, end)} />
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-fg-muted">
+      <div className="flex items-center gap-2">
+        <div className="w-[152px]">
+          <input className="input" type="date" aria-label="From" value={start} max={end || max} onChange={(e) => onChange(e.target.value, end)} />
+        </div>
+        <span>to</span>
+        <div className="w-[152px]">
+          <input className="input" type="date" aria-label="To" value={end} min={start} max={max} onChange={(e) => onChange(start, e.target.value)} />
+        </div>
       </div>
-      <span>to</span>
-      <div className="w-[152px]">
-        <input className="input" type="date" aria-label="To" value={end} min={start} max={max} onChange={(e) => onChange(start, e.target.value)} />
-      </div>
+      {presets && max ? (
+        <div className="no-print flex flex-wrap gap-1">
+          {periodPresets(max).map((p) => {
+            const on = p.start === start && p.end === end;
+            return (
+              <button
+                key={p.label}
+                type="button"
+                onClick={() => onChange(p.start, p.end)}
+                className={clsx("rounded-md px-2 py-1 text-[12px] transition-colors", on ? "bg-bg-muted text-fg" : "text-fg-muted hover:bg-bg-hover hover:text-fg")}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Export and print, for any report card. */
+export function ReportActions({ onCsv }: { onCsv?: () => void }) {
+  return (
+    <div className="no-print flex items-center gap-1">
+      {onCsv ? (
+        <button type="button" onClick={onCsv} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-fg-muted transition-colors hover:bg-bg-hover hover:text-fg">
+          <Download className="size-3.5" /> CSV
+        </button>
+      ) : null}
+      <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-fg-muted transition-colors hover:bg-bg-hover hover:text-fg">
+        <Printer className="size-3.5" /> Print
+      </button>
     </div>
   );
 }

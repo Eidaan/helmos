@@ -250,6 +250,12 @@ def balance_sheet(as_of: date | None = None, r: Req = Depends(current)) -> dict[
     return GQ.balance_sheet(r.ctx, as_of or r.ctx.today)
 
 
+@router.get("/reports/dashboard", tags=["reports"])
+def dashboard(months: int = Query(default=6, ge=1, le=24), r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:reports.dashboard")
+    return GQ.dashboard(r.ctx, months)
+
+
 @router.get("/reports/gst-summary", tags=["reports"])
 def gst_summary(start: date | None = None, end: date | None = None, r: Req = Depends(current)) -> dict[str, Any]:
     r.require("read:reports.gst")

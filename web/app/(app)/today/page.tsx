@@ -4,11 +4,13 @@ import clsx from "clsx";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Card, ErrorState, PageHeader, Skeleton, Stat } from "@/components/ui";
-import { getAgeing, getSalesReport, getToday } from "@/lib/api";
-import { date, humanize, money, moneyShort, toNumber } from "@/lib/format";
+import { useState } from "react";
+import { Legend, PairedBars, RankBars, SignedBars, TrendLine } from "@/components/charts";
+import { Card, ErrorState, PageHeader, Skeleton, Stat, Tabs } from "@/components/ui";
+import { getAgeing, getDashboard, getToday } from "@/lib/api";
+import { date, humanize, lakhs, money, moneyShort, monthLong, monthShort, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
-import type { AgeingBucket, AgeingReport } from "@/lib/types";
+import type { AgeingBucket, AgeingReport, Dashboard } from "@/lib/types";
 
 const BUCKET_TONE: Record<AgeingBucket, string> = {
   current: "bg-fg-subtle/40",
@@ -20,37 +22,82 @@ const BUCKET_TONE: Record<AgeingBucket, string> = {
 
 export default function TodayPage() {
   const router = useRouter();
+  const [span, setSpan] = useState<"6" | "12">("6");
   const today = useApi(getToday, []);
-  const sales = useApi(() => getSalesReport(), []);
+  const dash = useApi(() => getDashboard(Number(span)), [span]);
   const ageing = useApi(getAgeing, []);
 
   const t = today.data;
-  const s = sales.data ?? t?.month;
+  const d = dash.data;
 
   return (
     <div>
       <PageHeader title="Today" subtitle={t ? date(t.date) : " "} />
       <div className="space-y-6 px-5 py-6 md:px-8">
-        {today.error ? (
+        {dash.error ? (
           <Card>
-            <ErrorState error={today.error} onRetry={today.reload} />
+            <ErrorState error={dash.error} onRetry={dash.reload} />
           </Card>
         ) : (
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {!t ? (
-              Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-[108px] rounded-xl" />)
+          <Headline d={d} overdue={t?.overdue} />
+        )}
+
+        <Card
+          title="Billed and collected"
+          actions={
+            <Tabs
+              value={span}
+              onChange={setSpan}
+              tabs={[
+                { value: "6", label: "6 months" },
+                { value: "12", label: "12 months" },
+              ]}
+            />
+          }
+        >
+          <div className="px-4 pb-4 pt-3">
+            {!d ? (
+              <Skeleton className="h-[240px] w-full" />
             ) : (
               <>
-                <Link href="/" className="block rounded-xl transition-shadow duration-150 hover:ring-1 hover:ring-line-strong">
-                  <Stat label="Waiting in the inbox" value={t.inbox_open} hint={agentsLine(t.agents_today)} tone={t.inbox_open ? "accent" : undefined} />
-                </Link>
-                <Stat label="Overdue receivables" value={moneyShort(t.overdue.amount)} hint={`${t.overdue.invoices} invoice${t.overdue.invoices === 1 ? "" : "s"} past due`} tone={toNumber(t.overdue.amount) > 0 ? "danger" : undefined} />
-                <Stat label="Sales this month" value={moneyShort(s?.gross)} hint={s ? `${s.invoices} invoice${s.invoices === 1 ? "" : "s"} · ${money(s.gst)} GST` : undefined} />
-                <Stat label="Collected this month" value={moneyShort(s?.collected)} hint={s ? `${date(s.start)} to ${date(s.end)}` : undefined} />
+                <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
+                  <Legend
+                    items={[
+                      { label: "Billed, with GST", tone: "muted" },
+                      { label: "Collected", tone: "accent" },
+                    ]}
+                  />
+                  <CollectionRate d={d} />
+                </div>
+                <PairedBars
+                  names={["Billed", "Collected"]}
+                  data={d.months.map((m) => ({ key: m.month, label: monthShort(m.month), long: monthLong(m.month), a: m.invoiced, b: m.collected }))}
+                  onPick={(key) => router.push(`/books?tab=statements&month=${key}`)}
+                />
               </>
             )}
           </div>
-        )}
+        </Card>
+
+        <div className="grid gap-6 lg:grid-cols-3">
+          <Card title="Cash at month end">
+            <div className="px-4 pb-3 pt-3">{!d ? <Skeleton className="h-[140px] w-full" /> : <TrendLine name="Cash and bank" data={d.months.map((m) => ({ key: m.month, label: monthShort(m.month), long: `End of ${monthLong(m.month)}`, v: m.cash }))} />}</div>
+          </Card>
+          <Card title="Profit by month">
+            <div className="px-4 pb-3 pt-3">{!d ? <Skeleton className="h-[140px] w-full" /> : <SignedBars name="Net profit" data={d.months.map((m) => ({ key: m.month, label: monthShort(m.month), long: monthLong(m.month), v: m.net_profit }))} />}</div>
+          </Card>
+          <Card title="Where the money went" actions={d ? <span className="text-[12px] text-fg-subtle">since {date(d.fy_start)}</span> : null}>
+            <div className="px-4 py-4">
+              {!d ? (
+                <Skeleton className="h-[140px] w-full" />
+              ) : d.expense_mix.length ? (
+                <RankBars rows={d.expense_mix} />
+              ) : (
+                <div className="py-8 text-center text-[13px] text-fg-muted">No spending booked this year yet.</div>
+              )}
+            </div>
+          </Card>
+        </div>
 
         <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
           <Card title="Receivables ageing" actions={ageing.data ? <span className="text-[12px] text-fg-subtle">as of {date(ageing.data.as_of)}</span> : null}>
@@ -111,6 +158,61 @@ export default function TodayPage() {
         ) : null}
       </div>
     </div>
+  );
+}
+
+function Headline({ d, overdue }: { d: Dashboard | undefined; overdue?: { amount: string; invoices: number } }) {
+  if (!d) {
+    return (
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} className="h-[108px] rounded-xl" />
+        ))}
+      </div>
+    );
+  }
+  const months = d.months;
+  const cur = months[months.length - 1];
+  const prev = months[months.length - 2];
+  const net = toNumber(cur?.net_profit);
+  const cover = d.cover_months === null ? null : toNumber(d.cover_months);
+  const late = toNumber(overdue?.amount);
+  return (
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <Link href="/books/accounts/1200" className="block rounded-xl transition-shadow duration-150 hover:ring-1 hover:ring-line-strong">
+        <Stat
+          label="Cash and bank"
+          value={moneyShort(d.cash_now)}
+          tone={cover !== null && cover < 2 ? "danger" : undefined}
+          hint={cover === null ? "No spending yet to compare" : `Covers ${cover} month${cover === 1 ? "" : "s"} of spending at ${lakhs(d.monthly_spend)} a month`}
+        />
+      </Link>
+      <Link href="/sales?tab=invoices" className="block rounded-xl transition-shadow duration-150 hover:ring-1 hover:ring-line-strong">
+        <Stat label="Customers owe you" value={moneyShort(d.receivables_now)} tone={late > 0 ? "danger" : undefined} hint={late > 0 ? `${moneyShort(late)} of it is past due` : "Nothing past due"} />
+      </Link>
+      <Link href="/buy" className="block rounded-xl transition-shadow duration-150 hover:ring-1 hover:ring-line-strong">
+        <Stat label="You owe suppliers" value={moneyShort(d.payables_now)} hint="Open purchase bills" />
+      </Link>
+      <Link href="/books?tab=statements" className="block rounded-xl transition-shadow duration-150 hover:ring-1 hover:ring-line-strong">
+        <Stat
+          label={net < 0 ? `Loss in ${monthShort(cur.month)}` : `Profit in ${monthShort(cur.month)}`}
+          value={moneyShort(cur?.net_profit)}
+          tone={net < 0 ? "danger" : undefined}
+          hint={prev ? `${moneyShort(prev.net_profit)} in ${monthShort(prev.month)}` : undefined}
+        />
+      </Link>
+    </div>
+  );
+}
+
+function CollectionRate({ d }: { d: Dashboard }) {
+  const billed = d.months.reduce((s, m) => s + (toNumber(m.invoiced) || 0), 0);
+  const got = d.months.reduce((s, m) => s + (toNumber(m.collected) || 0), 0);
+  if (!billed) return null;
+  return (
+    <span className="text-[12px] text-fg-muted">
+      Collected <span className="font-mono tabular-nums text-fg">{Math.round((got / billed) * 100)}%</span> of what was billed over {d.months.length} months
+    </span>
   );
 }
 

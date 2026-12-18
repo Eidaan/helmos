@@ -117,7 +117,7 @@ export function Shell({ children }: { children: ReactNode }) {
         {/* Sidebar */}
         <aside
           className={clsx(
-            "fixed inset-y-0 left-0 z-40 flex w-[240px] flex-col border-r border-line bg-bg-subtle transition-transform md:sticky md:top-0 md:h-dvh md:translate-x-0",
+            "print:hidden fixed inset-y-0 left-0 z-40 flex w-[240px] flex-col border-r border-line bg-bg-subtle transition-transform md:sticky md:top-0 md:h-dvh md:translate-x-0",
             navOpen ? "translate-x-0" : "-translate-x-full",
           )}
         >
@@ -171,7 +171,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
         {/* Main */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line bg-bg px-3 md:px-6">
+          <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line bg-bg px-3 md:px-6 print:hidden">
             <button className="rounded p-1.5 text-fg-muted hover:bg-bg-hover md:hidden" onClick={() => setNavOpen(true)} aria-label="Open menu">
               <Menu className="size-4" />
             </button>

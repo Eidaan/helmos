@@ -363,6 +363,17 @@ def test_profit_and_loss_and_balance_sheet_agree(company, stock):
     april = GQ.balance_sheet(ctx(company), date(2026, 4, 30))
     assert april["total_assets"] == D("940000") and april["balanced"]
 
+    dash = GQ.dashboard(ctx(company, today=date(2026, 6, 30)), months=3)
+    by = {m["month"]: m for m in dash["months"]}
+    assert list(by) == ["2026-04", "2026-05", "2026-06"]
+    assert by["2026-06"]["net_profit"] == D("-42800") and by["2026-05"]["income"] == D("19950")
+    assert by["2026-06"]["collected"] == D("10000")
+    assert dash["cash_now"] == by["2026-06"]["cash"] == D("420000")
+    mix = {m["name"]: m["amount"] for m in dash["expense_mix"]}
+    assert mix["Rent"] == D("90000") and mix["Cost of goods sold"] == D("14600")
+    # Average spend over the full months before June (April had none): May only.
+    assert dash["monthly_spend"] == D("56000") and dash["cover_months"] == D("7.5")
+
 
 def test_account_ledger_has_running_balance(company):
     for day, amt in (("2026-05-05", "100"), ("2026-06-02", "200"), ("2026-06-09", "300")):

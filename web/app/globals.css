@@ -287,3 +287,19 @@ textarea.input {
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
 }
+
+@media print {
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .table td,
+  .table th {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+}

@@ -2,11 +2,13 @@
 
 import clsx from "clsx";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
-import { AgreeBadge, Amt, DateRange } from "@/components/books";
+import { downloadCsv } from "@/lib/csv";
+import { AgreeBadge, Amt, DateRange, ReportActions } from "@/components/books";
 import { Card, ErrorState, LoadingRows, Skeleton, Stat, Tabs } from "@/components/ui";
 import { getBalanceSheet, getProfitAndLoss, getTrialBalance } from "@/lib/api";
-import { date, humanize, isoDay, money, monthStart, toNumber } from "@/lib/format";
+import { addDays, date, humanize, isoDay, money, monthStart, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import type { StatementRow } from "@/lib/types";
 
@@ -72,10 +74,20 @@ function merge(a: StatementRow[] = [], b: StatementRow[] = []) {
   return Array.from(m.values()).sort((x, y) => (x.row.code ?? "").localeCompare(y.row.code ?? ""));
 }
 
+/** A month picked elsewhere (a bar on the Today chart) opens that month here. */
+function initialRange(month: string | null, today: string): [string, string] {
+  if (!month || !/^\d{4}-\d{2}$/.test(month)) return [monthStart(today), today];
+  const start = `${month}-01`;
+  const end = addDays(monthStart(addDays(start, 32)), -1);
+  return [start, end > today ? today : end];
+}
+
 function ProfitAndLossView({ version }: { version: number }) {
   const today = isoDay();
-  const [start, setStart] = useState(monthStart(today));
-  const [end, setEnd] = useState(today);
+  const params = useSearchParams();
+  const [initStart, initEnd] = initialRange(params.get("month"), today);
+  const [start, setStart] = useState(initStart);
+  const [end, setEnd] = useState(initEnd);
   const valid = !!start && !!end && start <= end;
   const cur = useApi(valid ? () => getProfitAndLoss(start, end) : null, [start, end, version]);
   const p = cur.data?.previous;
@@ -89,6 +101,7 @@ function ProfitAndLossView({ version }: { version: number }) {
   return (
     <div className="space-y-6">
       <DateRange
+        presets
         start={start}
         end={end}
         max={today}
@@ -118,9 +131,23 @@ function ProfitAndLossView({ version }: { version: number }) {
           <Card
             title="Profit and loss"
             actions={
-              <span className="text-[12px] text-fg-subtle">
-                {date(d.start)} to {date(d.end)}
-              </span>
+              <div className="flex items-center gap-3">
+                <span className="text-[12px] text-fg-subtle">
+                  {date(d.start)} to {date(d.end)}
+                </span>
+                <ReportActions
+                  onCsv={() =>
+                    downloadCsv(`profit-and-loss-${d.start}-to-${d.end}`, [
+                      ["Section", "Code", "Account", `${d.start} to ${d.end}`, `${d.previous.start} to ${d.previous.end}`],
+                      ...income.map((r) => ["Income", r.row.code ?? "", r.row.name, r.cur ?? "0", r.prev ?? "0"]),
+                      ["Income", "", "Total income", d.total_income, d.previous.total_income],
+                      ...expenses.map((r) => ["Expenses", r.row.code ?? "", r.row.name, r.cur ?? "0", r.prev ?? "0"]),
+                      ["Expenses", "", "Total expenses", d.total_expenses, d.previous.total_expenses],
+                      ["", "", net < 0 ? "Net loss" : "Net profit", d.net_profit, d.previous.net_profit],
+                    ])
+                  }
+                />
+              </div>
             }
           >
             <div className="overflow-x-auto">
@@ -242,6 +269,21 @@ function BalanceSheetView({ version }: { version: number }) {
             />
           </div>
           <div className="grid gap-6 xl:grid-cols-2">
+            <div className="flex justify-end xl:col-span-2">
+              <ReportActions
+                onCsv={() =>
+                  downloadCsv(`balance-sheet-${d.as_of}`, [
+                    ["Side", "Code", "Account", `As of ${d.as_of}`],
+                    ...d.assets.map((r) => ["Assets", r.code ?? "", r.name, r.amount]),
+                    ["Assets", "", "Total assets", d.total_assets],
+                    ...d.liabilities.map((r) => ["Liabilities", r.code ?? "", r.name, r.amount]),
+                    ["Liabilities", "", "Total liabilities", d.total_liabilities],
+                    ...d.equity.map((r) => ["Equity", r.code ?? "", r.name, r.amount]),
+                    ["Equity", "", "Total equity", d.total_equity],
+                  ])
+                }
+              />
+            </div>
             <Card title="Assets">
               <SideTable sections={[{ label: "Assets", rows: d.assets, total: d.total_assets }]} footLabel="Total assets" foot={d.total_assets} />
             </Card>
@@ -327,7 +369,22 @@ function TrialBalanceView({ version }: { version: number }) {
       </div>
       <Card
         title="Trial balance"
-        actions={d ? <AgreeBadge difference={toNumber(d.total_debit) - toNumber(d.total_credit)} /> : null}
+        actions={
+          d ? (
+            <div className="flex items-center gap-3">
+              <AgreeBadge difference={toNumber(d.total_debit) - toNumber(d.total_credit)} />
+              <ReportActions
+                onCsv={() =>
+                  downloadCsv(`trial-balance-${asOf}`, [
+                    ["Code", "Account", "Type", "Debit", "Credit"],
+                    ...d.rows.map((r) => [r.account, r.name, humanize(r.type), r.debit, r.credit]),
+                    ["", "Total", "", d.total_debit, d.total_credit],
+                  ])
+                }
+              />
+            </div>
+          ) : null
+        }
       >
         {tb.error ? (
           <ErrorState error={tb.error} onRetry={tb.reload} compact />

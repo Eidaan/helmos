@@ -195,3 +195,31 @@ export function monthLabel(v: string): string {
   const d = day(`${v.slice(0, 7)}-01`);
   return Number.isNaN(d.getTime()) ? v : new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric" }).format(d);
 }
+
+/** Indian short form for chart axes and tight spots: ₹950, ₹42K, ₹4.2L, ₹1.3Cr. */
+export function lakhs(v: unknown): string {
+  const n = toNumber(v);
+  if (!Number.isFinite(n)) return "—";
+  const a = Math.abs(n);
+  const sign = n < 0 ? "-" : "";
+  const trim = (x: number) => (x >= 100 ? x.toFixed(0) : x.toFixed(1).replace(/\.0$/, ""));
+  if (a >= 1e7) return `${sign}₹${trim(a / 1e7)}Cr`;
+  if (a >= 1e5) return `${sign}₹${trim(a / 1e5)}L`;
+  if (a >= 1e3) return `${sign}₹${trim(a / 1e3)}K`;
+  return `${sign}₹${a.toFixed(0)}`;
+}
+
+const monthFmt = new Intl.DateTimeFormat("en-IN", { month: "short" });
+const monthYearFmt = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" });
+
+/** "2026-07" to "Jul". */
+export function monthShort(ym: string): string {
+  const d = day(`${ym.slice(0, 7)}-01`);
+  return Number.isNaN(d.getTime()) ? ym : monthFmt.format(d);
+}
+
+/** "2026-07" to "July 2026". */
+export function monthLong(ym: string): string {
+  const d = day(`${ym.slice(0, 7)}-01`);
+  return Number.isNaN(d.getTime()) ? ym : monthYearFmt.format(d);
+}
