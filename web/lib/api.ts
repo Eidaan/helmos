@@ -122,6 +122,17 @@ import type {
   RunResponse,
   SalesOrder,
   SalesReport,
+  Money,
+  ReasonCode,
+  StockAgeing,
+  StockCountDetail,
+  StockCountRow,
+  StockCountStatus,
+  StockStatement,
+  InspectionCheckResult,
+  InspectionList,
+  InspectionLotDetail,
+  InspectionStatus,
   StockEntryDetail,
   StockEntryKind,
   StockEntryRef,
@@ -396,6 +407,13 @@ export const listStockEntries = (opts: { kind?: StockEntryKind; status?: StockEn
   get<StockEntrySummary[]>("/inventory/entries", opts);
 export const getStockEntry = (id: string) => get<StockEntryDetail>(`/inventory/entries/${id}`);
 export const getValuationCheck = () => get<ValuationCheck>("/inventory/valuation");
+export const listInspections = (status?: InspectionStatus | "rejected") => get<InspectionList>("/inventory/inspections", { status });
+export const getInspection = (id: string) => get<InspectionLotDetail>(`/inventory/inspections/${id}`);
+export const listStockCounts = (status?: StockCountStatus) => get<StockCountRow[]>("/inventory/counts", { status });
+export const getStockCount = (id: string) => get<StockCountDetail>(`/inventory/counts/${id}`);
+export const getStockStatement = (opts: { start?: string; end?: string; warehouse?: string; q?: string } = {}) => get<StockStatement>("/inventory/reports/statement", opts);
+export const getStockAgeing = (warehouse?: string) => get<StockAgeing>("/inventory/reports/ageing", { warehouse });
+export const getInventoryDocJournals = (kind: "entry" | "inspection" | "count", id: string) => get<JournalDetail[]>(`/inventory/docs/${kind}/${id}/journals`);
 
 /* ------------------------------------------------------------------ manufacturing */
 
@@ -623,12 +641,40 @@ export const createStockEntry = (payload: {
   supplier?: string;
   reference?: string;
   reason?: string;
+  reason_code?: ReasonCode;
   lines: StockEntryLineIn[];
 }) => runCommand<StockEntryRef>("inv.create_stock_entry", payload);
 
 export const submitStockEntry = (entryId: string) => runCommand<StockEntryRef>("inv.submit_stock_entry", { entry_id: entryId });
 
 export const cancelStockEntry = (payload: { entry_id: string; reason: string }) => runCommand<StockEntryRef>("inv.cancel_stock_entry", payload);
+
+export const setItemStock = (payload: {
+  item_id: string;
+  is_stock_item?: boolean;
+  has_batch?: boolean;
+  shelf_life_days?: number | null;
+  reorder_level?: string | null;
+  reorder_qty?: string | null;
+  lead_time_days?: number | null;
+  inspect_on_receipt?: boolean;
+}) => runCommand<Record<string, unknown>>("inv.set_item_stock", payload);
+export const recordInspection = (payload: {
+  lot_id: string;
+  accepted_qty: string;
+  rejected_qty: string;
+  checks: InspectionCheckResult[];
+  defect: string;
+  notes: string;
+}) => runCommand<{ id: string; number: string; status: InspectionStatus }>("inv.record_inspection", payload);
+export const scrapRejected = (payload: { lot_id: string; qty: string; reason: string; date?: string }) =>
+  runCommand<{ id: string; number: string; value: Money; journal?: string }>("inv.scrap_rejected", payload);
+export const createStockCount = (payload: { warehouse?: string; date?: string; items?: { item_id: string }[]; notes?: string }) =>
+  runCommand<{ id: string; number: string; lines: number }>("inv.create_stock_count", payload);
+export const enterCounts = (payload: { count_id: string; lines: { line_id: string; counted_qty: string; notes?: string }[] }) =>
+  runCommand<{ id: string; number: string; status: StockCountStatus; lines_left: number }>("inv.enter_counts", payload);
+export const postStockCount = (countId: string) => runCommand<{ id: string; number: string; differences: number; gain_value: Money; loss_value: Money }>("inv.post_stock_count", { count_id: countId });
+export const cancelStockCount = (payload: { count_id: string; reason: string }) => runCommand<{ id: string; number: string }>("inv.cancel_stock_count", payload);
 
 /* ------------------------------------------------------------------ manufacturing commands */
 

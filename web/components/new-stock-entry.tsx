@@ -6,9 +6,9 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { ApiError, createStockEntry, getStock, listBatches, listWarehouses, type StockEntryLineIn } from "@/lib/api";
 import { isoDay, money, qty as fmtQty, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
-import type { StockEntryKind, StockRow } from "@/lib/types";
+import type { ReasonCode, StockEntryKind, StockRow } from "@/lib/types";
 import { reportOutcome } from "./books";
-import { entryKindLabel, inventoryOff, InventoryOff, WarehouseSelect } from "./stock";
+import { entryKindLabel, inventoryOff, InventoryOff, REASON_OPTIONS, WarehouseSelect } from "./stock";
 import { useToast } from "./toast";
 import { Button, Field, InlineError, Sheet, Spinner, Tabs } from "./ui";
 
@@ -56,6 +56,7 @@ export function NewStockEntrySheet({ open, onClose, initialKind = "receipt" }: {
   const [supplier, setSupplier] = useState("");
   const [reference, setReference] = useState("");
   const [reason, setReason] = useState("");
+  const [reasonCode, setReasonCode] = useState<ReasonCode>("damaged");
   const [counted, setCounted] = useState(true);
   const [lines, setLines] = useState<Line[]>([emptyLine()]);
   const [busy, setBusy] = useState(false);
@@ -73,6 +74,7 @@ export function NewStockEntrySheet({ open, onClose, initialKind = "receipt" }: {
     setSupplier("");
     setReference("");
     setReason("");
+    setReasonCode("damaged");
     setCounted(true);
     setLines([emptyLine()]);
     setErrors({});
@@ -161,7 +163,7 @@ export function NewStockEntrySheet({ open, onClose, initialKind = "receipt" }: {
         ...(kind === "transfer" ? { from_warehouse: from, to_warehouse: to } : { warehouse }),
         ...(kind === "receipt" && purpose === "purchase" && supplier.trim() ? { supplier: supplier.trim() } : {}),
         ...(reference.trim() ? { reference: reference.trim() } : {}),
-        ...(kind === "adjustment" ? { reason: reason.trim() } : {}),
+        ...(kind === "adjustment" ? { reason: reason.trim(), reason_code: reasonCode } : {}),
         lines: payloadLines,
       });
       const ran = reportOutcome(toast, out, {
@@ -271,9 +273,21 @@ export function NewStockEntrySheet({ open, onClose, initialKind = "receipt" }: {
                   <input className="input" maxLength={80} value={reference} onChange={(e) => setReference(e.target.value)} />
                 </Field>
               </div>
-              <Field label="Reason" required error={errors.reason}>
-                <input className="input" maxLength={500} placeholder="Year-end count by Eidaan" value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={!!errors.reason} />
-              </Field>
+              <div className="grid gap-4 sm:grid-cols-[200px_1fr]">
+                <Field label="Reason code" required hint={REASON_OPTIONS.find((o) => o.value === reasonCode)?.hint} error={errors.reason_code}>
+                  <select className="input" value={reasonCode} onChange={(e) => setReasonCode(e.target.value as ReasonCode)}>
+                    {REASON_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Reason" required error={errors.reason}>
+                  <input className="input" maxLength={500} placeholder="Two cartons crushed while unloading" value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={!!errors.reason} />
+                </Field>
+              </div>
+              <p className="-mt-2 text-[12px] text-fg-subtle">For a full warehouse count, use Counts instead: it freezes book quantities and posts the differences in one go.</p>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
                 <span className="text-fg-muted">Enter</span>
                 <label className="inline-flex items-center gap-1.5">

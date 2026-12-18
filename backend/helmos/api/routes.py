@@ -464,6 +464,21 @@ def inv_ageing(warehouse: str | None = Query(default=None, max_length=20), r: Re
     return IQ.stock_ageing(r.ctx, warehouse=warehouse)
 
 
+@router.get("/inventory/docs/{kind}/{doc_id}/journals", tags=["inventory"])
+def inv_doc_journals(
+    kind: Literal["entry", "inspection", "count"], doc_id: str, r: Req = Depends(current)
+) -> list[dict[str, Any]]:
+    """The journal entries an inventory document posted, with their lines."""
+    _inv(
+        r,
+        {"entry": "read:inventory.entries", "inspection": "read:inventory.quality", "count": "read:inventory.counts"}[
+            kind
+        ],
+    )
+    r.require("read:gl.journals")
+    return GQ.journals_for(r.ctx, IQ.journal_sources(r.ctx, kind, _uuid(doc_id)))
+
+
 @router.get("/inventory/valuation", tags=["inventory"])
 def inv_valuation(r: Req = Depends(current)) -> dict[str, Any]:
     _inv(r, "read:inventory.stock")

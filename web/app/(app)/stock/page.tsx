@@ -1,10 +1,11 @@
 "use client";
 
 import { Boxes, Plus, Search } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { NewStockEntrySheet } from "@/components/new-stock-entry";
-import { cover, inventoryOff, InventoryOff, itemHref, Qty, StockError, StockStatusBadge, StockTabs, VALUATION_LABEL, ValuationLine, WarehouseSelect } from "@/components/stock";
+import { cover, HeldNote, inventoryOff, InventoryOff, itemHref, Qty, StockError, StockStatusBadge, StockTabs, VALUATION_LABEL, ValuationLine, WarehouseSelect } from "@/components/stock";
 import { Button, Card, EmptyState, LoadingRows, PageHeader, Skeleton, Stat, Tabs } from "@/components/ui";
 import { getStock, getValuationCheck, listWarehouses } from "@/lib/api";
 import { date, isoDay, money, moneyShort, qty } from "@/lib/format";
@@ -84,6 +85,15 @@ export default function StockPage() {
                 <Stat label="In stock" value={d.counts.ok} hint={`${d.items.length.toLocaleString("en-IN")} stocked item${d.items.length === 1 ? "" : "s"}`} />
               </div>
               <ValuationLine check={valuation.data} />
+              {d.held && d.held.items ? (
+                <div className="text-[13px] text-fg-muted">
+                  {d.held.items} item{d.held.items === 1 ? " has" : "s have"} stock held back: {qty(d.held.quality)} in quality inspection and {qty(d.held.blocked)} blocked.{" "}
+                  <Link href="/stock/inspections" className="text-fg underline decoration-line-strong underline-offset-2 hover:decoration-accent">
+                    Open quality
+                  </Link>
+                  . Status and days of cover count free stock only.
+                </div>
+              ) : null}
             </div>
           )}
 
@@ -156,6 +166,7 @@ export default function StockPage() {
                         </td>
                         <td className="num align-top">
                           <Qty value={r.qty} uom={r.uom} signed />
+                          <HeldNote quality={r.quality_qty} blocked={r.blocked_qty} uom={r.uom} />
                           {manyWarehouses && r.warehouses.length ? (
                             <div className="mt-0.5 text-[12px] text-fg-subtle">
                               {r.warehouses.map((w) => `${w.code} ${qty(w.qty)}`).join(" · ")}

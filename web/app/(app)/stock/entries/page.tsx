@@ -39,7 +39,7 @@ function Warehouses({ e }: { e: StockEntrySummary }) {
 }
 
 function detail(e: StockEntrySummary): string {
-  if (e.kind === "adjustment") return e.reason;
+  if (e.kind === "adjustment") return [e.reason_label, e.reason].filter(Boolean).join(" · ");
   if (e.kind === "receipt") return [e.supplier, e.reference].filter(Boolean).join(" · ");
   return e.reference;
 }

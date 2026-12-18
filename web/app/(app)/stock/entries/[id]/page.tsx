@@ -8,9 +8,10 @@ import { ActivityTimeline } from "@/components/activity";
 import { actorName, Amt, reportOutcome } from "@/components/books";
 import { Note } from "@/components/books-actions";
 import { CancelStockEntrySheet } from "@/components/stock-actions";
-import { AgentDraftedBy, EntryKindBadge, EntryStatusBadge, entryKindLabel, inventoryOff, InventoryOff, ItemLink, Qty, StockError } from "@/components/stock";
+import { InventoryJournalsCard } from "@/components/doc-flow";
+import { AgentDraftedBy, EntryKindBadge, InspectionStatusBadge, EntryStatusBadge, entryKindLabel, inventoryOff, InventoryOff, ItemLink, Qty, StockError } from "@/components/stock";
 import { useToast } from "@/components/toast";
-import { Badge, Button, Card, KV, LoadingRows, PageHeader, Section } from "@/components/ui";
+import { Button, Card, KV, LoadingRows, PageHeader, Section } from "@/components/ui";
 import { ApiError, getStockEntry, submitStockEntry } from "@/lib/api";
 import { date, dateTime, money, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
@@ -124,23 +125,22 @@ export default function StockEntryPage() {
 
           <LinesCard entry={e} />
 
-          {e.journals.length ? (
-            <Card title="Ledger postings">
+          {e.inspections?.length ? (
+            <Card title="Quality inspection">
               <ul className="divide-y divide-line">
-                {e.journals.map((j) => (
-                  <li key={j.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-[13px]">
-                    <Link href={`/books/journals/${j.id}`} className="font-medium hover:underline">
-                      {j.number}
+                {e.inspections.map((lot) => (
+                  <li key={lot.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-[13px]">
+                    <Link href={`/stock/inspections/${lot.id}`} className="font-mono text-[12px] font-medium hover:underline">
+                      {lot.number}
                     </Link>
-                    <span className="flex items-center gap-2 text-fg-muted">
-                      {j.reverses ? <Badge>reversal</Badge> : null}
-                      {date(j.date)}
-                    </span>
+                    <InspectionStatusBadge status={lot.status} />
                   </li>
                 ))}
               </ul>
             </Card>
           ) : null}
+
+          {e.status !== "draft" && e.kind !== "transfer" ? <InventoryJournalsCard kind="entry" id={e.id} version={e.status} /> : null}
         </div>
 
         <aside className="min-w-0">
@@ -178,7 +178,15 @@ function facts(e: StockEntryDetail): [ReactNode, ReactNode][] {
   if (e.kind === "receipt") rows.push(["Purpose", e.purpose === "opening" ? "Opening stock" : "Purchase"]);
   if (e.supplier) rows.push(["Supplier", e.supplier]);
   if (e.reference) rows.push(["Reference", e.reference]);
+  if (e.reason_label) rows.push(["Reason code", e.reason_label]);
   if (e.reason) rows.push(["Reason", e.reason]);
+  if (e.count)
+    rows.push([
+      "Physical count",
+      <Link key="pc" href={`/stock/counts/${e.count.id}`} className="font-mono text-[12px] hover:underline">
+        {e.count.number}
+      </Link>,
+    ]);
   if (e.status !== "draft") rows.push(["Value", <span key="v" className="num">{money(e.value)}</span>]);
   const agent = e.created_by.startsWith("agent:") ? e.created_by.slice(6) : null;
   rows.push([

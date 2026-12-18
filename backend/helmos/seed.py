@@ -29,8 +29,9 @@ from .kernel.settings import load_config, update_overrides
 from .modules.gl.commands import gst_position
 from .modules.gst.models import InwardInvoice
 from .modules.hr import service as hrs
+from .modules.inv import queries as IQ
 from .modules.inv import service as stock
-from .modules.inv.models import StockEntry, StockEntryLine
+from .modules.inv.models import InspectionLot, StockEntry, StockEntryLine
 from .modules.ledger import service as gl
 from .modules.ledger.models import JournalEntry, JournalLine
 from .modules.o2c.gst import gstin_check_char
@@ -794,6 +795,13 @@ P2P_ITEMS: list[dict[str, Any]] = [
     {"sku": "CTC-25KG", "name": "Assam CTC tea, bulk 25 kg sack", "hsn": "0902", "rate": "4200", "gst_rate": "5"},
     {"sku": "CADDY-250", "name": "Tea caddy tin 250 g", "hsn": "7310", "rate": "60", "gst_rate": "18"},
     {"sku": "CARTON-S", "name": "Corrugated shipper carton", "hsn": "4819", "rate": "30", "gst_rate": "18"},
+    {
+        "sku": "ORTHO-10KG",
+        "name": "Assam orthodox leaf, bulk 10 kg sack",
+        "hsn": "0902",
+        "rate": "5400",
+        "gst_rate": "5",
+    },
 ]
 
 
@@ -1037,7 +1045,82 @@ def _purchasing(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) ->
             "lines": [{"bill_line_id": str(wgl_line), "qty": "1", "rate": "1500"}],
         },
     )
+
+    # Orthodox leaf is checked before use. Six damp sacks of the first lot were rejected and
+    # went back to Assam Leaf; the second lot came in two days ago and waits for its check.
+    _do(admin, "inv.set_item_stock", {"sku": "ORTHO-10KG", "inspect_on_receipt": True, "reorder_level": "20"})
+    po_ortho = order("Assam Leaf Co", 26, [("ORTHO-10KG", "60", "3900")], expected=20)
+    grn_ortho = receive(po_ortho, 18, [("ORTHO-10KG", "60")], "ALC-DC-3318")
+    lot = s.execute(select(InspectionLot).where(InspectionLot.number == grn_ortho["inspection_lots"][0])).scalar_one()
+    _do(
+        _at(admin, day(17)),
+        "inv.record_inspection",
+        {
+            "lot_id": str(lot.id),
+            "accepted_qty": "54",
+            "rejected_qty": "6",
+            "defect": "Moisture or mould",
+            "checks": [
+                {"name": "Moisture", "result": "fail", "note": "Six sacks damp, about 13 percent"},
+                {"name": "Grade and size", "result": "pass", "note": "FOP, as ordered"},
+                {"name": "Quantity matches the challan", "result": "pass", "note": ""},
+            ],
+            "notes": "Damp sacks kept apart in the quarantine bay",
+        },
+    )
+    ortho_line = s.execute(
+        select(GoodsReceiptLine.id).where(GoodsReceiptLine.receipt_id == grn_ortho["id"])
+    ).scalar_one()
+    _do(
+        _at(admin, day(15)),
+        "p2p.return_goods",
+        {
+            "receipt_id": grn_ortho["id"],
+            "date": day(15).isoformat(),
+            "reason": "damaged",
+            "supplier_note_no": "ALC/CN/0233",
+            "transporter": "Western Ghats Logistics",
+            "notes": "Rejected at inspection: damp sacks",
+            "lines": [{"receipt_line_id": str(ortho_line), "qty": "6"}],
+        },
+    )
+    po_ortho2 = order("Assam Leaf Co", 7, [("ORTHO-10KG", "40", "3900")], expected=3)
+    receive(po_ortho2, 2, [("ORTHO-10KG", "40")], "ALC-DC-3391")
     return {"suppliers": sup, "partial_order": po_part}
+
+
+def _stock_checks(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None:
+    """Today's stock housekeeping: six packs crushed in the main store, written off, and a
+    physical count of the Bhiwandi depot that found one kettle short and two packs extra."""
+    admin = _ctx(s, tenant_id, uid["asha"])
+    vikram = Approval(str(uid["vikram"]), "Vikram Rao", ["finance_head"], "Saw the damaged packs")
+    se = _do(
+        admin,
+        "inv.create_stock_entry",
+        {
+            "kind": "adjustment",
+            "warehouse": "MAIN",
+            "reason_code": "damaged",
+            "reason": "Six packs crushed under a fallen rack",
+            "lines": [{"sku": "TEA-250", "qty": "-6"}],
+        },
+    )
+    _approved(admin, "inv.submit_stock_entry", {"entry_id": se["id"]}, vikram)
+    pc = _do(admin, "inv.create_stock_count", {"warehouse": "BHW", "notes": "Monthly depot count"})
+    lines = IQ.stock_count(admin, uuid.UUID(pc["id"]))["lines"]
+    extra = {"KETTLE-2L": Decimal(-1), "TEA-500": Decimal(2)}
+    _do(
+        admin,
+        "inv.enter_counts",
+        {
+            "count_id": pc["id"],
+            "lines": [
+                {"line_id": ln["id"], "counted_qty": str(ln["book_qty"] + extra.get(ln["sku"], Decimal(0)))}
+                for ln in lines
+            ],
+        },
+    )
+    _approved(admin, "inv.post_stock_count", {"count_id": pc["id"]}, vikram)
 
 
 def _bill_email(po: dict[str, Any], today: date) -> dict[str, str]:
@@ -1390,6 +1473,7 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7, password:
     _make(s, p.tenant_id, uid, today, cust["Narmada Hotels and Resorts"])
     _people(s, p.tenant_id, uid, today)
     _bank(s, p.tenant_id, uid, today)
+    _stock_checks(s, p.tenant_id, uid, today)
 
     # Let the agents do a morning's work so the inbox has something real in it.
     ops = _ctx(s, p.tenant_id, uid["neha"])

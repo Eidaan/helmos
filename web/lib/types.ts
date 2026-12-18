@@ -945,6 +945,8 @@ export interface WarehouseQty {
   code: string;
   qty: Decimal;
   value: Money;
+  quality_qty?: Decimal;
+  blocked_qty?: Decimal;
 }
 
 export interface StockRow {
@@ -963,6 +965,11 @@ export interface StockRow {
   daily_usage: Decimal;
   days_of_cover: number | null;
   warehouses: WarehouseQty[];
+  /** Free to use: on hand less what is in quality inspection or blocked. */
+  free_qty: Decimal;
+  quality_qty: Decimal;
+  blocked_qty: Decimal;
+  inspect_on_receipt: boolean;
 }
 
 export interface StockSummary {
@@ -972,6 +979,7 @@ export interface StockSummary {
   total_value: Money;
   counts: Record<StockStatus, number>;
   items: StockRow[];
+  held?: { quality: Decimal; blocked: Decimal; items: number };
 }
 
 export interface ValuationCheck {
@@ -1001,6 +1009,7 @@ export interface StockLedgerLine {
   balance_value: Money;
   source: StockSource;
   reversal: boolean;
+  stock_type?: StockType;
 }
 
 export interface StockBinRow {
@@ -1008,6 +1017,8 @@ export interface StockBinRow {
   qty: Decimal;
   value: Money;
   avg_cost: Money | null;
+  quality_qty?: Decimal;
+  blocked_qty?: Decimal;
 }
 
 export type BatchState = "ok" | "expiring" | "expired";
@@ -1044,6 +1055,7 @@ export interface StockItem {
   reorder_qty: Decimal | null;
   lead_time_days: number | null;
   sale_rate: Money;
+  inspect_on_receipt?: boolean;
 }
 
 export interface ItemLedger {
@@ -1054,6 +1066,7 @@ export interface ItemLedger {
   closing: { qty: Decimal; value: Money };
   bins: StockBinRow[];
   batches: BatchRow[];
+  inspections?: InspectionLotRow[];
 }
 
 export type StockEntryKind = "receipt" | "transfer" | "adjustment";
@@ -1071,6 +1084,8 @@ export interface StockEntrySummary {
   supplier: string;
   reference: string;
   reason: string;
+  reason_code?: ReasonCode | null;
+  reason_label?: string | null;
   /** Number of lines. */
   lines: number;
   value: Money;
@@ -1098,6 +1113,160 @@ export interface StockEntryDetail extends Omit<StockEntrySummary, "lines"> {
   lines: StockEntryLine[];
   journals: { id: UUID; number: string; date: ISODate; reverses: UUID | null }[];
   activity: AuditEvent[];
+  inspections?: { id: UUID; number: string; status: InspectionStatus; item_id: UUID }[];
+  count?: { id: UUID; number: string } | null;
+}
+
+export type StockType = "unrestricted" | "quality" | "blocked";
+export type ReasonCode = "count" | "damaged" | "expired" | "lost" | "found" | "other";
+export type InspectionStatus = "open" | "decided" | "cancelled";
+
+export interface InspectionLotRow {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  status: InspectionStatus;
+  item_id: UUID;
+  sku: string;
+  name: string;
+  uom: string;
+  warehouse: string;
+  batch: string | null;
+  supplier: string;
+  reference: string;
+  receipt_id: UUID | null;
+  qty: Decimal;
+  rate: Money;
+  value: Money;
+  accepted_qty: Decimal;
+  rejected_qty: Decimal;
+  scrapped_qty: Decimal;
+  returned_qty: Decimal;
+  /** Rejected stock still blocked: not yet returned or scrapped. */
+  rejected_left: Decimal;
+  defect: string;
+  age_days: number | null;
+  decided_by: string | null;
+  decided_at: ISODateTime | null;
+}
+
+export interface InspectionList {
+  summary: { open: number; open_value: Money; decided: number; with_rejected_stock: number };
+  lots: InspectionLotRow[];
+}
+
+export interface InspectionCheckResult {
+  name: string;
+  result: "pass" | "fail";
+  note: string;
+}
+
+export interface InspectionLotDetail extends InspectionLotRow {
+  checks: InspectionCheckResult[];
+  notes: string;
+  inspect_on_receipt: boolean;
+  stock_entry: { id: UUID; number: string } | null;
+  receipt: { id: UUID; number: string; date: ISODate; order_id: UUID; order: string | null; supplier_id: UUID; supplier: string } | null;
+  returns: { id: UUID; number: string; date: ISODate; qty: Decimal; value: Money }[];
+  scraps: { qty: Decimal; value: Money; reason: string; date: ISODate; journal_entry_id?: string; by?: string }[];
+  journals: { id: UUID; number: string; date: ISODate; memo: string }[];
+  activity: AuditEvent[];
+}
+
+export type StockCountStatus = "open" | "counted" | "posted" | "cancelled";
+
+export interface StockCountRow {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  warehouse: string;
+  status: StockCountStatus;
+  lines: number;
+  counted: number;
+  differences: number;
+  gain_value: Money | null;
+  loss_value: Money | null;
+  created_by: string;
+}
+
+export interface StockCountLine {
+  id: UUID;
+  line_no: number;
+  item_id: UUID;
+  sku: string;
+  name: string;
+  uom: string;
+  batch: string | null;
+  book_qty: Decimal;
+  current_qty: Decimal;
+  moved_since: boolean;
+  counted_qty: Decimal | null;
+  difference: Decimal | null;
+  rate: Money | null;
+  value: Money | null;
+  notes: string;
+}
+
+export interface StockCountDetail {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  warehouse: string;
+  status: StockCountStatus;
+  notes: string;
+  created_by: string;
+  created_at: ISODateTime;
+  counted_by: string | null;
+  posted_by: string | null;
+  lines: StockCountLine[];
+  totals: { lines: number; counted: number; differences: number; gain_value: Money; loss_value: Money; net_value: Money };
+  stock_entry: { id: UUID; number: string } | null;
+  journals: { id: UUID; number: string; date: ISODate; memo: string }[];
+  activity: AuditEvent[];
+}
+
+export interface StockStatementRow {
+  item_id: UUID;
+  sku: string;
+  name: string;
+  uom: string;
+  opening_qty: Decimal;
+  opening_value: Money;
+  in_qty: Decimal;
+  in_value: Money;
+  out_qty: Decimal;
+  out_value: Money;
+  closing_qty: Decimal;
+  closing_value: Money;
+}
+
+export interface StockStatement {
+  start: ISODate;
+  end: ISODate;
+  warehouse: string | null;
+  items: StockStatementRow[];
+  totals: { opening_value: Money; in_value: Money; out_value: Money; closing_value: Money };
+}
+
+export interface StockAgeingRow {
+  item_id: UUID;
+  sku: string;
+  name: string;
+  uom: string;
+  qty: Decimal;
+  value: Money;
+  oldest_days: number;
+  buckets: Record<string, { qty: Decimal; value: Money }>;
+}
+
+export interface StockAgeing {
+  as_of: ISODate;
+  warehouse: string | null;
+  valuation: Valuation;
+  buckets: string[];
+  items: StockAgeingRow[];
+  totals: Record<string, Money>;
+  total_value: Money;
 }
 
 export interface StockEntryRef {

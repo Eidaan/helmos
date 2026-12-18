@@ -405,3 +405,23 @@ def test_quality_and_count_reads_over_the_api(company, bp) -> None:  # type: ign
     stock = api.get("/api/inventory/stock?q=SAFFRON", headers=h).json()
     assert D(stock["items"][0]["quality_qty"]) == D("10")
     _ = Item
+
+
+def test_inventory_document_journals_api(company, bp) -> None:  # type: ignore[no-untyped-def]
+    inspected_item(company)
+    _, _, lot = receive_inspected(company, bp["leaf"], "SAFFRON-1", "10", "300")
+    do(
+        company,
+        "admin",
+        "inv.record_inspection",
+        {"lot_id": str(lot.id), "accepted_qty": "6", "rejected_qty": "4", "defect": "Damp"},
+    )
+    do(company, "admin", "inv.scrap_rejected", {"lot_id": str(lot.id), "qty": "4", "reason": "Mould"})
+    company.session.commit()
+    c = TestClient(create_app())
+    email = company.session.get(User, company.users["admin"]).email
+    tok = c.post("/api/auth/login", json={"email": email, "password": PASSWORD}).json()["token"]
+    h = {"Authorization": f"Bearer {tok}"}
+    js = c.get(f"/api/inventory/docs/inspection/{lot.id}/journals", headers=h).json()
+    assert len(js) == 1 and sum(D(ln["debit"]) for ln in js[0]["lines"]) == D("1200.00")
+    assert c.get(f"/api/inventory/docs/count/{uuid.uuid4()}/journals", headers=h).status_code == 404

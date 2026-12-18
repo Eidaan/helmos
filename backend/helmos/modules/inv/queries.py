@@ -556,6 +556,20 @@ def _journals(ctx: Ctx, source_type: str, source_id: uuid.UUID) -> list[dict[str
     ]
 
 
+def journal_sources(ctx: Ctx, kind: str, doc_id: uuid.UUID) -> list[str]:
+    """The source ids whose journals belong to an inventory document."""
+    if kind == "count":
+        sc = ctx.session.get(StockCount, doc_id)
+        if sc is None:
+            raise NotFound("stock count not found")
+        return [str(sc.stock_entry_id)] if sc.stock_entry_id else []
+    if kind == "inspection":
+        lot = ctx.session.get(InspectionLot, doc_id)
+        if lot is None:
+            raise NotFound("inspection lot not found")
+    return [str(doc_id)]
+
+
 def _lot_row(lot: InspectionLot, it: Item, wh: Warehouse, batch: str | None, today: date) -> dict[str, Any]:
     left = lot.rejected_qty - lot.scrapped_qty - lot.returned_qty
     return {
@@ -900,6 +914,7 @@ __all__ = [
     "inspection_lots",
     "inspection_summary",
     "item_stock_map",
+    "journal_sources",
     "list_entries",
     "shipped",
     "sold_below_cost",

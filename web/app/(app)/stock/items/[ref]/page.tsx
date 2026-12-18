@@ -2,13 +2,16 @@
 
 import Link from "next/link";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useMemo } from "react";
+import { Settings2 } from "lucide-react";
+import { Suspense, useMemo, useState } from "react";
+import { ItemStockSettingsSheet } from "@/components/quality-actions";
 import { Amt, DateRange } from "@/components/books";
-import { BatchStateBadge, inventoryOff, InventoryOff, Qty, QtyCell, StockError, stockSourceHref, stockSourceLabel, WarehouseSelect } from "@/components/stock";
-import { Badge, Card, KV, LoadingRows, PageHeader, Skeleton, Stat } from "@/components/ui";
+import { BatchStateBadge, HeldNote, InspectionStatusBadge, inventoryOff, InventoryOff, Qty, QtyCell, StockError, stockSourceHref, stockSourceLabel, WarehouseSelect } from "@/components/stock";
+import { Badge, Button, Card, KV, LoadingRows, PageHeader, Skeleton, Stat } from "@/components/ui";
 import { getItemLedger, listWarehouses } from "@/lib/api";
 import { date, isoDay, money, qty, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import { useSession } from "@/lib/session";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -35,6 +38,8 @@ function ItemLedgerView() {
   const ledger = useApi(valid ? () => getItemLedger(ref, { warehouse: warehouse || undefined, start: start || undefined, end: end || undefined }) : null, [ref, warehouse, start, end]);
   const warehouses = useApi(listWarehouses, []);
   const d = ledger.data;
+  const { can } = useSession();
+  const [editing, setEditing] = useState(false);
 
   const setParams = (next: { warehouse?: string; start?: string; end?: string }) => {
     const p = new URLSearchParams();
@@ -134,7 +139,16 @@ function ItemLedgerView() {
             </div>
 
             <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
-              <Card title="Item">
+              <Card
+                title="Item"
+                actions={
+                  can("inv.set_item_stock") ? (
+                    <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+                      <Settings2 className="size-3.5" /> Stock settings
+                    </Button>
+                  ) : null
+                }
+              >
                 <div className="p-4">
                   <KV
                     rows={[
@@ -145,6 +159,7 @@ function ItemLedgerView() {
                       ["Reorder quantity", it.reorder_qty !== null ? `${qty(it.reorder_qty)} ${uom}` : "Not set"],
                       ["Lead time", it.lead_time_days !== null ? `${it.lead_time_days} day${it.lead_time_days === 1 ? "" : "s"}` : "Not set"],
                       ["Batches", it.has_batch ? (it.shelf_life_days ? `Tracked, shelf life ${it.shelf_life_days} days` : "Tracked") : "Not tracked"],
+                      ["Quality", it.inspect_on_receipt ? "Inspected on receipt" : "Not inspected"],
                     ]}
                   />
                 </div>
@@ -168,6 +183,7 @@ function ItemLedgerView() {
                             <td className="font-mono text-[12px]">{b.warehouse}</td>
                             <td className="num">
                               <Qty value={b.qty} signed />
+                              <HeldNote quality={b.quality_qty} blocked={b.blocked_qty} />
                             </td>
                             <td className="num">{money(b.value)}</td>
                             <td className="num text-fg-muted">{b.avg_cost !== null ? money(b.avg_cost) : "—"}</td>
@@ -181,6 +197,39 @@ function ItemLedgerView() {
                 )}
               </Card>
             </div>
+
+            {d.inspections?.length ? (
+              <Card title="Quality inspections" actions={<span className="text-[12px] text-fg-subtle">Latest 20</span>}>
+                <div className="overflow-x-auto">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Lot</th>
+                        <th>Supplier</th>
+                        <th className="num">Quantity</th>
+                        <th className="num">Rejected</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {d.inspections.map((lot) => (
+                        <tr key={lot.id} className="row-link" onClick={() => router.push(`/stock/inspections/${lot.id}`)}>
+                          <td className="whitespace-nowrap">
+                            <span className="font-mono text-[12px]">{lot.number}</span> <span className="text-[12px] text-fg-subtle">{date(lot.date)}</span>
+                          </td>
+                          <td className="text-fg-muted">{lot.supplier || "—"}</td>
+                          <td className="num">{qty(lot.qty)}</td>
+                          <td className="num">{toNumber(lot.rejected_qty) ? <span className="text-danger">{qty(lot.rejected_qty)}</span> : <span className="text-fg-subtle">—</span>}</td>
+                          <td>
+                            <InspectionStatusBadge status={lot.status} rejectedLeft={lot.rejected_left} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            ) : null}
 
             {it.has_batch && d.batches.length ? (
               <Card title="Batches" actions={<span className="text-[12px] text-fg-subtle">Soonest expiry first</span>}>
@@ -308,6 +357,7 @@ function ItemLedgerView() {
           </>
         )}
       </div>
+      {it ? <ItemStockSettingsSheet open={editing} onClose={() => setEditing(false)} item={it} onDone={ledger.reload} /> : null}
     </div>
   );
 }

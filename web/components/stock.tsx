@@ -6,23 +6,26 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ApiError } from "@/lib/api";
 import { humanize, money, qty, toNumber } from "@/lib/format";
-import type { BatchState, StockEntryKind, StockEntryStatus, StockSource, StockStatus, ValuationCheck, Warehouse } from "@/lib/types";
+import type { BatchState, ReasonCode, StockEntryKind, StockEntryStatus, StockSource, StockStatus, ValuationCheck, Warehouse } from "@/lib/types";
 import { Badge, Card, EmptyState, ErrorState, StatusBadge, Tabs, type Tone } from "./ui";
 
 /* ------------------------------------------------------------------ sections */
 
-type StockTab = "/stock" | "/stock/entries" | "/stock/batches";
+type StockTab = "/stock" | "/stock/entries" | "/stock/inspections" | "/stock/counts" | "/stock/batches" | "/stock/reports";
 const SECTIONS: { value: StockTab; label: string }[] = [
   { value: "/stock", label: "On hand" },
   { value: "/stock/entries", label: "Entries" },
+  { value: "/stock/inspections", label: "Quality" },
+  { value: "/stock/counts", label: "Counts" },
   { value: "/stock/batches", label: "Batches" },
+  { value: "/stock/reports", label: "Reports" },
 ];
 
 /** The tabs under the Stock header; each is its own page. */
 export function StockTabs({ className }: { className?: string }) {
   const pathname = usePathname();
   const router = useRouter();
-  const value: StockTab = pathname.startsWith("/stock/entries") ? "/stock/entries" : pathname.startsWith("/stock/batches") ? "/stock/batches" : "/stock";
+  const value: StockTab = SECTIONS.slice(1).find((t) => pathname.startsWith(t.value))?.value ?? "/stock";
   return <Tabs className={className} value={value} onChange={(v) => router.push(v)} tabs={SECTIONS} />;
 }
 
@@ -88,6 +91,51 @@ export function EntryStatusBadge({ status }: { status: StockEntryStatus | string
   return <StatusBadge status={status} />;
 }
 
+const INSPECTION: Record<string, { label: string; tone: Tone }> = {
+  open: { label: "Waiting", tone: "warn" },
+  decided: { label: "Decided", tone: "neutral" },
+  cancelled: { label: "Cancelled", tone: "neutral" },
+};
+
+export function InspectionStatusBadge({ status, rejectedLeft }: { status: string; rejectedLeft?: unknown }) {
+  if (status === "decided" && toNumber(rejectedLeft) > 0) return <Badge tone="danger">Rejected stock held</Badge>;
+  const s = INSPECTION[status] ?? { label: humanize(status), tone: "neutral" as Tone };
+  return <Badge tone={s.tone}>{s.label}</Badge>;
+}
+
+const COUNT: Record<string, { label: string; tone: Tone }> = {
+  open: { label: "Counting", tone: "warn" },
+  counted: { label: "Ready to post", tone: "info" },
+  posted: { label: "Posted", tone: "neutral" },
+  cancelled: { label: "Cancelled", tone: "neutral" },
+};
+
+export function CountStatusBadge({ status }: { status: string }) {
+  const s = COUNT[status] ?? { label: humanize(status), tone: "neutral" as Tone };
+  return <Badge tone={s.tone}>{s.label}</Badge>;
+}
+
+export const REASON_OPTIONS: { value: ReasonCode; label: string; hint: string }[] = [
+  { value: "damaged", label: "Damaged", hint: "Broken or spoilt goods. Posts to Stock written off." },
+  { value: "expired", label: "Expired", hint: "Past its shelf life. Posts to Stock written off." },
+  { value: "lost", label: "Lost or stolen", hint: "Missing goods. Posts to Stock written off." },
+  { value: "found", label: "Found", hint: "Stock that turned up. Posts to Stock adjustment." },
+  { value: "other", label: "Other", hint: "Any other correction. Posts to Stock adjustment." },
+];
+
+/** Free stock, with what is held back shown beside it. */
+export function HeldNote({ quality, blocked, uom }: { quality: unknown; blocked: unknown; uom?: string }) {
+  const q = toNumber(quality);
+  const b = toNumber(blocked);
+  if (!q && !b) return null;
+  const parts = [q ? `${qty(q)} in quality` : null, b ? `${qty(b)} blocked` : null].filter(Boolean);
+  return (
+    <div className="mt-0.5 text-[12px] text-warn" title={`Held back and not available to sell or use${uom ? ` (${uom})` : ""}`}>
+      {parts.join(" · ")}
+    </div>
+  );
+}
+
 export const VALUATION_LABEL: Record<string, string> = { moving_average: "Moving average", fifo: "FIFO" };
 
 /* ------------------------------------------------------------------ figures */
@@ -122,11 +170,15 @@ export function cover(days: number | null): string {
 export function stockSourceHref(source: StockSource): string | null {
   if (source.type === "stock_entry") return `/stock/entries/${source.id}`;
   if (source.type === "invoice") return `/sales/invoices/${source.id}`;
+  if (source.type === "inspection_lot") return `/stock/inspections/${source.id}`;
+  if (source.type === "purchase_return") return `/buy/returns/${source.id}`;
   return null;
 }
 
 export function stockSourceLabel(source: StockSource): string {
   if (source.kind === "opening") return "Opening stock";
+  if (source.type === "inspection_lot") return "Scrapped after inspection";
+  if (source.type === "purchase_return") return "Return to supplier";
   if (source.type === "stock_entry") return entryKindLabel(source.kind ?? "stock_entry");
   return humanize(source.kind ?? source.type);
 }

@@ -87,6 +87,16 @@ def test_demo_seed_builds_a_believable_company() -> None:
             x.bank_changed_at is not None and len(x.extra.get("bank_history", [])) == 2
             for x in s.scalars(select(Supplier))
         )
+        # Quality, counts and write-offs, with the stock ledger still agreeing with the books.
+        lots = IQ.inspection_lots(ctx)
+        assert [lt["status"] for lt in lots] == ["open", "decided"]
+        assert lots[1]["returned_qty"] == 6 and lots[1]["rejected_left"] == 0
+        ortho = next(r for r in IQ.stock_summary(ctx)["items"] if r["sku"] == "ORTHO-10KG")
+        assert ortho["quality_qty"] == 40 and ortho["free_qty"] == 54
+        counts = IQ.stock_counts(ctx)
+        assert [(c["status"], c["differences"]) for c in counts] == [("posted", 2)]
+        assert any(e["reason_code"] == "damaged" for e in IQ.list_entries(ctx, kind="adjustment"))
+        assert IQ.valuation_check(ctx)["difference"] == 0
     finally:
         s.rollback()
         s.close()

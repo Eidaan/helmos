@@ -2,11 +2,11 @@
 
 import clsx from "clsx";
 import Link from "next/link";
-import { getDocFlow, getDocJournals, getPurchaseDocFlow, getPurchaseDocJournals } from "@/lib/api";
+import { getDocFlow, getDocJournals, getInventoryDocJournals, getPurchaseDocFlow, getPurchaseDocJournals } from "@/lib/api";
 import { date, money, toNumber } from "@/lib/format";
-import { useApi } from "@/lib/hooks";
+import { type ApiState, useApi } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
-import type { DocKind, FlowKind, FlowNode, PurchaseFlowKind } from "@/lib/types";
+import type { DocKind, FlowKind, FlowNode, JournalDetail, PurchaseFlowKind } from "@/lib/types";
 import { Card, ErrorState, LoadingRows, StatusBadge } from "./ui";
 
 const NODE_LABEL: Record<FlowKind | PurchaseFlowKind, string> = {
@@ -123,6 +123,19 @@ export function DocJournalsCard(props: { kind: DocKind; id: string; area?: "sale
   const allowed = can("read:gl.journals");
   const js = useApi(allowed ? () => (props.area === "buy" ? getPurchaseDocJournals(props.kind, id) : getDocJournals(props.kind, id)) : null, [kind, id, allowed]);
   if (!allowed) return null;
+  return <JournalsCard js={js} />;
+}
+
+/** The same for inventory documents: a stock entry, an inspection lot or a physical count. */
+export function InventoryJournalsCard({ kind, id, version }: { kind: "entry" | "inspection" | "count"; id: string; version?: unknown }) {
+  const { can } = useSession();
+  const allowed = can("read:gl.journals");
+  const js = useApi(allowed ? () => getInventoryDocJournals(kind, id) : null, [kind, id, allowed, version]);
+  if (!allowed) return null;
+  return <JournalsCard js={js} empty="Nothing posted to the books yet." />;
+}
+
+function JournalsCard({ js, empty }: { js: ApiState<JournalDetail[]>; empty?: string }) {
   return (
     <Card title="Accounting entries">
       {js.loading && !js.data ? (
@@ -130,7 +143,7 @@ export function DocJournalsCard(props: { kind: DocKind; id: string; area?: "sale
       ) : js.error ? (
         <ErrorState error={js.error} onRetry={js.reload} compact />
       ) : !js.data?.length ? (
-        <div className="px-4 py-6 text-center text-[13px] text-fg-muted">Nothing posted yet. Entries appear once the document is posted.</div>
+        <div className="px-4 py-6 text-center text-[13px] text-fg-muted">{empty ?? "Nothing posted yet. Entries appear once the document is posted."}</div>
       ) : (
         <div className="divide-y divide-line">
           {js.data.map((j) => {
