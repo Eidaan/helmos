@@ -3742,5 +3742,7 @@ export interface Gstr3b {
     carry_forward?: Gstr3bTax;
     /** Table 6.1: each tax head, what each credit head paid of it, and the cash left. */
     rows?: { head: keyof Gstr3bTax; payable: Money; by: Gstr3bTax; cash: Money }[];
+    /** Only while unpaid: the credit the ledger holds at month end. */
+    credit_in_books?: Gstr3bTax;
   };
 }

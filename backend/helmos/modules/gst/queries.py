@@ -793,6 +793,8 @@ def gstr3b(ctx: Ctx, period: str) -> dict[str, Any]:
             "reverse_charge_cash": rcm,
             "cash": pos.cash_total + rcm,
             "carry_forward": pos.carry_forward,
+            # What the ledger holds at month end; differs from table 4 when a bill is booked late.
+            "credit_in_books": pos.credit,
         }
 
     # Table 6.1: for each tax head, how much each credit head paid and what was left for cash.

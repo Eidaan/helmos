@@ -116,6 +116,7 @@ function Gstr3bView() {
 }
 
 const tax = (h: Gstr3bHeads) => sumMoney(h.iamt, h.camt, h.samt, h.csamt);
+const books = (t: Gstr3bTax) => sumMoney(t.igst, t.cgst, t.sgst);
 
 function Body({ d }: { d: Gstr3b }) {
   const pay = d.payment;
@@ -208,6 +209,9 @@ function Body({ d }: { d: Gstr3b }) {
         <PaymentTable pay={pay} />
         <div className="border-t border-line px-4 py-2.5 text-[12px] text-fg-subtle">
           Credit is used in the order section 49 sets. Reverse-charge tax is paid in cash only, never from credit.
+          {pay.credit_in_books && Math.abs(books(pay.credit_in_books) - tax(d.itc.net)) >= 1
+            ? ` The ledger holds ${money(books(pay.credit_in_books))} of credit at month end against ${money(tax(d.itc.net))} in table 4, because some bills for this month are booked in a later one; the payment follows the ledger.`
+            : null}
         </div>
       </Card>
     </>
