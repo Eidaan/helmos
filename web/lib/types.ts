@@ -1187,6 +1187,7 @@ export interface StockCountRow {
   gain_value: Money | null;
   loss_value: Money | null;
   created_by: string;
+  notes: string;
 }
 
 export interface StockCountLine {

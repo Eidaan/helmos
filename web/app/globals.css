@@ -159,6 +159,10 @@ textarea.input {
   line-height: 1.5;
   resize: vertical;
 }
+/* Room for a leading search icon. Plain CSS here outranks Tailwind's pl-8, so say it twice. */
+.input.pl-8 {
+  padding-left: 2rem;
+}
 .input:focus {
   outline: none;
   border-color: var(--accent);

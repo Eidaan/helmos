@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
-from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -119,7 +118,7 @@ def record_inspection(ctx: Ctx, inp: S.RecordInspection) -> dict[str, Any]:
     lot.notes = inp.notes
     lot.status = "decided"
     lot.decided_by = ctx.actor.key
-    lot.decided_at = datetime.now(UTC)
+    lot.decided_at = ctx.now
     ctx.session.flush()
     return {
         "id": str(lot.id),

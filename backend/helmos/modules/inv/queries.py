@@ -721,6 +721,7 @@ def stock_counts(ctx: Ctx, *, status: str | None = None, limit: int = 100) -> li
                 "gain_value": sc.gain_value,
                 "loss_value": sc.loss_value,
                 "created_by": sc.created_by,
+                "notes": sc.notes,
             }
         )
     return out

@@ -85,8 +85,8 @@ export default function StockCountsPage() {
                       <tr key={c.id} className="row-link" onClick={() => router.push(`/stock/counts/${c.id}`)}>
                         <td className="whitespace-nowrap">
                           <div className="font-mono text-[12px] font-medium">{c.number}</div>
-                          <div className="text-[12px] text-fg-subtle">
-                            {date(c.date)} · {actorName(c.created_by)}
+                          <div className="max-w-[280px] truncate text-[12px] text-fg-subtle">
+                            {date(c.date)} · {c.notes || actorName(c.created_by)}
                           </div>
                         </td>
                         <td className="font-mono text-[12px]">{c.warehouse}</td>

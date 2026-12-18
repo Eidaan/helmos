@@ -132,7 +132,12 @@ export function InventoryJournalsCard({ kind, id, version }: { kind: "entry" | "
   const allowed = can("read:gl.journals");
   const js = useApi(allowed ? () => getInventoryDocJournals(kind, id) : null, [kind, id, allowed, version]);
   if (!allowed) return null;
-  return <JournalsCard js={js} empty="Nothing posted to the books yet." />;
+  const empty = {
+    entry: "Nothing posted to the books yet.",
+    inspection: "A quality decision only moves stock between usable and held, so it posts nothing. Scrapping rejected stock posts here.",
+    count: "Nothing posted yet. Differences post once the count is posted.",
+  }[kind];
+  return <JournalsCard js={js} empty={empty} />;
 }
 
 function JournalsCard({ js, empty }: { js: ApiState<JournalDetail[]>; empty?: string }) {
