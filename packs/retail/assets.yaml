@@ -1,0 +1,13 @@
+# Fixed assets: what the company owns and uses for more than a year, and how it wears out.
+# Useful lives follow Schedule II of the Companies Act, 2013 with a 5% residual value. The
+# written-down-value rates are the ones that reach that residual over the same life. Income
+# tax depreciation uses different blocks and rates; keep that schedule with your tax adviser.
+assets:
+  enabled: true
+  capitalise_above: "5000"     # cheaper items are usually expensed when bought
+  classes:
+    COMP:   {label: Computers and laptops,  asset_account: "1810", depreciation_account: "1815", method: slm, life_years: "3",  wdv_rate: "63.16"}
+    FURN:   {label: Furniture and fittings, asset_account: "1820", depreciation_account: "1825", method: slm, life_years: "10", wdv_rate: "25.89"}
+    OFFICE: {label: Office equipment,       asset_account: "1830", depreciation_account: "1835", method: slm, life_years: "5",  wdv_rate: "45.07"}
+    VEH:    {label: Motor vehicles,         asset_account: "1840", depreciation_account: "1845", method: wdv, life_years: "8",  wdv_rate: "31.23"}
+    PLANT:  {label: Plant and machinery,    asset_account: "1850", depreciation_account: "1855", method: slm, life_years: "15", wdv_rate: "18.10"}

@@ -33,6 +33,8 @@ class JournalEntry(TenantMixin, Base):
     source_type: Mapped[str | None] = mapped_column(String(40))
     source_id: Mapped[str | None] = mapped_column(String(63), index=True)
     reverses_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("journal_entries.id"))
+    # An accrual: the entry is reversed automatically on this date by gl.post_due_journals.
+    auto_reverse_on: Mapped[dt.date | None] = mapped_column(Date, index=True)
     created_by: Mapped[str] = mapped_column(String(80), nullable=False)
     created_at: Mapped[datetime] = created_at()
     lines: Mapped[list[JournalLine]] = relationship(
@@ -56,6 +58,7 @@ class JournalLine(TenantMixin, Base):
     credit: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Decimal("0"))
     party_type: Mapped[str | None] = mapped_column(String(20))
     party_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
+    note: Mapped[str] = mapped_column(String(200), nullable=False, default="", server_default="")
     entry: Mapped[JournalEntry] = relationship(back_populates="lines")
 
 

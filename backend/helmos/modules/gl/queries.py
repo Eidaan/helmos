@@ -109,6 +109,7 @@ def _entry_summary(je: JournalEntry, total: Decimal, reversed_by: str | None) ->
         "created_by": je.created_by,
         "is_reversal": je.reverses_id is not None,
         "reversed_by": reversed_by,
+        "auto_reverse_on": je.auto_reverse_on,
     }
 
 
@@ -163,6 +164,7 @@ def get_journal(ctx: Ctx, entry_id: uuid.UUID) -> dict[str, Any]:
             "credit": ln.credit,
             "party_type": ln.party_type,
             "party_id": str(ln.party_id) if ln.party_id else None,
+            "note": ln.note,
         }
         for ln in je.lines
     ]

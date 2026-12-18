@@ -1,6 +1,10 @@
 // Typed client for the Helmos API. One function per endpoint.
 import type {
   AccountLedger,
+  AssetDetail,
+  AssetRegister,
+  DepreciationPreview,
+  RecurringList,
   AgentEvals,
   BankAccount,
   BankAutoMatch,
@@ -122,6 +126,7 @@ import type {
   RunResponse,
   SalesOrder,
   SalesReport,
+  ISODate,
   Money,
   ReasonCode,
   StockAgeing,
@@ -608,8 +613,56 @@ export interface JournalLineIn {
   note?: string;
 }
 
-export const postJournal = (payload: { date?: string | null; memo: string; reference?: string; lines: JournalLineIn[] }) =>
+export const postJournal = (payload: { date?: string | null; memo: string; reference?: string; lines: JournalLineIn[]; reverse_on?: string | null }) =>
   runCommand<PostedJournal>("gl.post_journal", payload);
+
+/* fixed assets */
+export const getAssetRegister = (status?: string) => get<AssetRegister>(`/gl/assets${status ? `?status=${status}` : ""}`);
+export const getAsset = (id: string) => get<AssetDetail>(`/gl/assets/${id}`);
+export const getDepreciationPreview = (periodEnd: string) => get<DepreciationPreview>(`/gl/assets/preview?period_end=${periodEnd}`);
+export interface NewAssetIn extends Record<string, unknown> {
+  name: string;
+  class_code: string;
+  cost: string;
+  put_to_use: string;
+  residual?: string | null;
+  life_months?: number | null;
+  method?: "slm" | "wdv" | null;
+  wdv_rate?: string | null;
+  location?: string;
+  serial_no?: string;
+  custodian?: string;
+  supplier?: string;
+  notes?: string;
+}
+export const createAsset = (payload: NewAssetIn) => runCommand<{ id: string; number: string; status: string; residual: Money }>("gl.create_asset", payload);
+export const capitaliseAsset = (payload: { asset_id: string; date?: string | null; credit_account?: string | null }) =>
+  runCommand<{ id: string; number: string; journal: string; cost: Money }>("gl.capitalise_asset", payload);
+export const runDepreciation = (periodEnd: string) =>
+  runCommand<{ id: string; number: string; total: Money; assets: number; journal: string | null }>("gl.run_depreciation", { period_end: periodEnd });
+export const disposeAsset = (payload: { asset_id: string; date?: string | null; kind: "sale" | "scrap" | "lost"; proceeds?: string; proceeds_account?: string | null; reason: string }) =>
+  runCommand<{ id: string; number: string; journal: string; book_value: Money; depreciation_to_date: Money; gain: Money }>("gl.dispose_asset", payload);
+
+/* recurring journals */
+export const listRecurring = () => get<RecurringList>("/gl/recurring");
+export const getRecurringEntries = (id: string) => get<JournalDetail[]>(`/gl/recurring/${id}/entries`);
+export const createRecurring = (payload: {
+  name: string;
+  memo: string;
+  lines: JournalLineIn[];
+  frequency: "monthly" | "quarterly" | "yearly";
+  day: number;
+  start_date: string;
+  end_date?: string | null;
+  auto_reverse: boolean;
+}) => runCommand<{ id: string; name: string; next_date: ISODate; total: Money }>("gl.create_recurring_journal", payload);
+export const updateRecurring = (payload: { id: string; action: "pause" | "resume" | "end"; reason?: string }) =>
+  runCommand<{ id: string; status: string; next_date: ISODate | null }>("gl.update_recurring_journal", payload);
+export const postDueJournals = () =>
+  runCommand<{ posted: { name: string; number: string; date: ISODate; total: Money }[]; reversed: { number: string; reverses: string; date: ISODate }[]; held: string[] }>(
+    "gl.post_due_journals",
+    {},
+  );
 
 export const reverseJournal = (payload: { entry_id: string; date?: string | null; reason: string }) => runCommand<ReversedJournal>("gl.reverse_journal", payload);
 

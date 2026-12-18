@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, listGlAccounts, postJournal } from "@/lib/api";
-import { isoDay, money } from "@/lib/format";
+import { addDays, date, isoDay, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { AccountSelect, postable, reportOutcome } from "./books";
 import { useToast } from "./toast";
@@ -14,9 +14,10 @@ interface Line {
   account: string;
   debit: string;
   credit: string;
+  note: string;
 }
 
-const emptyLine = (): Line => ({ account: "", debit: "", credit: "" });
+const emptyLine = (): Line => ({ account: "", debit: "", credit: "", note: "" });
 
 /** Rupees typed by a person, as whole paise. NaN when it isn't an amount. */
 function paise(v: string): number {
@@ -38,6 +39,7 @@ export function NewJournalSheet({ open, onClose, onPosted }: { open: boolean; on
   const [day, setDay] = useState("");
   const [memo, setMemo] = useState("");
   const [reference, setReference] = useState("");
+  const [reverseOn, setReverseOn] = useState("");
   const [lines, setLines] = useState<Line[]>([emptyLine(), emptyLine()]);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -48,6 +50,7 @@ export function NewJournalSheet({ open, onClose, onPosted }: { open: boolean; on
     setDay("");
     setMemo("");
     setReference("");
+    setReverseOn("");
     setLines([emptyLine(), emptyLine()]);
     setErrors({});
     setFormError(null);
@@ -103,12 +106,13 @@ export function NewJournalSheet({ open, onClose, onPosted }: { open: boolean; on
         date: day || null,
         memo: memo.trim(),
         reference: reference.trim(),
-        lines: used.map(({ l }) => ({ account: l.account, debit: l.debit || "0", credit: l.credit || "0" })),
+        reverse_on: reverseOn || null,
+        lines: used.map(({ l }) => ({ account: l.account, debit: l.debit || "0", credit: l.credit || "0", note: l.note.trim() })),
       });
       onPosted?.();
       reportOutcome(toast, out, {
         title: out.result?.number ? `Journal ${out.result.number} posted` : "Journal posted",
-        body: `${money(check.dr / 100)} on each side.`,
+        body: reverseOn ? `${money(check.dr / 100)} on each side. Reverses by itself on ${date(reverseOn)}.` : `${money(check.dr / 100)} on each side.`,
         href: out.result?.id ? `/books/journals/${out.result.id}` : undefined,
         hrefLabel: "Open the journal",
       });
@@ -156,12 +160,22 @@ export function NewJournalSheet({ open, onClose, onPosted }: { open: boolean; on
         <InlineError>{accounts.error.friendly}</InlineError>
       ) : (
         <div className="space-y-5">
-          <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
+          <div className="grid gap-4 sm:grid-cols-[160px_1fr_160px]">
             <Field label="Date" hint="Today if left empty" error={errors.date}>
               <input className="input" type="date" max={isoDay()} value={day} onChange={(e) => setDay(e.target.value)} aria-invalid={!!errors.date} />
             </Field>
             <Field label="Reference" hint="Bill or voucher number, if any" error={errors.reference}>
               <input className="input" maxLength={80} value={reference} onChange={(e) => setReference(e.target.value)} />
+            </Field>
+            <Field label="Reverse on" hint="For an accrual. Leave empty otherwise" error={errors.reverse_on}>
+              <input
+                className="input"
+                type="date"
+                min={addDays(day || isoDay(), 1)}
+                value={reverseOn}
+                onChange={(e) => setReverseOn(e.target.value)}
+                aria-invalid={!!errors.reverse_on}
+              />
             </Field>
           </div>
           <Field label="Memo" required error={errors.memo}>
@@ -205,6 +219,14 @@ export function NewJournalSheet({ open, onClose, onPosted }: { open: boolean; on
                             className="h-7 text-[13px]"
                             invalid={!!err}
                             label={`Account for line ${i + 1}`}
+                          />
+                          <input
+                            className="input mt-1 h-6 text-[12px]"
+                            maxLength={200}
+                            placeholder="Line note"
+                            aria-label={`Note for line ${i + 1}`}
+                            value={l.note}
+                            onChange={(e) => setLine(i, { note: e.target.value })}
                           />
                           {err ? <div className="mt-0.5 text-[11px] text-danger">{err}</div> : null}
                         </td>
@@ -273,7 +295,7 @@ export function NewJournalSheet({ open, onClose, onPosted }: { open: boolean; on
           </div>
 
           <p className="text-[12px] text-fg-subtle">
-            Receivables are kept by the customer ledger, so they are not offered here. Posted journals are never edited; a mistake is fixed by reversing the entry.
+            Accounts kept by a sub-ledger (customers, suppliers, goods receipts, fixed assets) are not offered here. Posted journals are never edited; a mistake is fixed by reversing the entry.
             {touchesGst ? " Entries to GST accounts go to a finance head for approval." : ""}
           </p>
           <InlineError>{formError}</InlineError>

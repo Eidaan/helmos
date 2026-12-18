@@ -35,6 +35,7 @@ from ..kernel.security import verify_password
 from ..kernel.settings import update_overrides
 from ..mcp import proposals as mcp_proposals
 from ..modules.conn import queries as CQ
+from ..modules.gl import asset_queries as AQ
 from ..modules.gl import queries as GQ
 from ..modules.gst import queries as GSTQ
 from ..modules.hr import queries as HQ
@@ -339,7 +340,53 @@ def gl_close(r: Req = Depends(current)) -> dict[str, Any]:
             **({"wip": MQ.wip_check(r.ctx)} if mf.enabled(r.ctx) else {}),
             **({"payroll": HQ.payroll_check(r.ctx)} if hrs.enabled(r.ctx) else {}),
         },
+        "month_end": AQ.month_end_status(r.ctx),
     }
+
+
+# ------------------------------------------------------------------ fixed assets and recurring journals
+
+
+def _assets_on(r: Req) -> None:
+    if not r.ctx.config.assets.enabled:
+        raise NotFound("this company does not keep a fixed asset register")
+
+
+@router.get("/gl/assets", tags=["gl"])
+def gl_assets(
+    status: str | None = Query(default=None, pattern="^(draft|active|disposed)$"), r: Req = Depends(current)
+) -> dict[str, Any]:
+    r.require("read:gl.assets")
+    _assets_on(r)
+    return AQ.asset_register(r.ctx, status) | {"runs": AQ.list_runs(r.ctx), "next_run": AQ.next_run_date(r.ctx)}
+
+
+@router.get("/gl/assets/preview", tags=["gl"])
+def gl_depreciation_preview(period_end: date, r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:gl.assets")
+    _assets_on(r)
+    return AQ.depreciation_preview(r.ctx, period_end)
+
+
+@router.get("/gl/assets/{asset_id}", tags=["gl"])
+def gl_asset(asset_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:gl.assets")
+    _assets_on(r)
+    d = AQ.asset_detail(r.ctx, _uuid(asset_id))
+    d["activity"] = _doc_activity(r, asset_id)
+    return d
+
+
+@router.get("/gl/recurring", tags=["gl"])
+def gl_recurring(r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:gl.journals")
+    return AQ.list_recurring(r.ctx)
+
+
+@router.get("/gl/recurring/{rid}/entries", tags=["gl"])
+def gl_recurring_entries(rid: str, r: Req = Depends(current)) -> list[dict[str, Any]]:
+    r.require("read:gl.journals")
+    return AQ.recurring_entries(r.ctx, _uuid(rid))
 
 
 # ------------------------------------------------------------------ inventory reads

@@ -9,6 +9,7 @@ from helmos.kernel import audit
 from helmos.kernel.context import SYSTEM, Ctx
 from helmos.kernel.models import AgentRun, InboxItem
 from helmos.kernel.settings import load_config
+from helmos.modules.gl import asset_queries as AQ
 from helmos.modules.gl import queries as GQ
 from helmos.modules.gst import queries as GSTQ
 from helmos.modules.hr import queries as HQ
@@ -46,6 +47,21 @@ def test_demo_seed_builds_a_believable_company() -> None:
         assert GQ.gst_summary(ctx, date(2026, 10, 1), date(2026, 10, 31))["paid"] is not None
         assert any(i.title.startswith("Check journal") for i in flagged)
         assert any(i.command == "gl.lock_period" for i in pending)
+        # Fixed assets: capitalised from a bill, depreciated monthly, one sold, one waiting, all tied out.
+        reg = AQ.asset_register(ctx)
+        assert sorted(r["status"] for r in reg["rows"]) == ["active"] * 4 + ["disposed", "draft"]
+        assert all(c["difference"] == 0 for c in reg["classes"]) and reg["clearing"]["balance"] == 18500
+        assert [r["period_end"] for r in AQ.list_runs(ctx)] == [
+            date(2026, 10, 31),
+            date(2026, 9, 30),
+            date(2026, 8, 31),
+        ]
+        month_end = AQ.month_end_status(ctx)
+        assert month_end["depreciation"]["next_period"] == date(2026, 11, 30) and month_end["depreciation"]["can_run"]
+        assert month_end["recurring"]["due"] == 0 and month_end["recurring"]["reversals_due"] == 0
+        rec = {r["name"]: r for r in AQ.list_recurring(ctx)["rows"]}
+        assert rec["Warehouse rent"]["posted_count"] == 5 and rec["Audit fee accrual"]["posted_count"] == 2
+        assert gl.balances(ctx, codes=["2360"]).get("2360", 0) == 0
         # Stock: valued in step with the books, two warehouses, and the stock agents at work.
         assert IQ.valuation_check(ctx)["difference"] == 0
         assert {w["code"] for w in IQ.warehouses(ctx)} == {"MAIN", "BHW"}

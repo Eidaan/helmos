@@ -1,12 +1,14 @@
 "use client";
 
-import { Lock } from "lucide-react";
+import { CircleCheck, CircleDashed, Lock } from "lucide-react";
+import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { actorName, AgreeBadge, FigureRow } from "@/components/books";
 import { CloseBooksSheet } from "@/components/books-actions";
 import { Button, Card, ErrorState, LoadingRows, Skeleton, Stat } from "@/components/ui";
 import { getCloseStatus } from "@/lib/api";
-import { date, dateTime, money, toNumber } from "@/lib/format";
+import { date, dateTime, humanize, money, monthLabel, toNumber } from "@/lib/format";
+import type { MonthEndStatus } from "@/lib/types";
 import { useApi } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
 
@@ -15,7 +17,14 @@ export function CloseTab({ version, onChanged }: { version: number; onChanged: (
   const [closing, setClosing] = useState(false);
   const status = useApi(getCloseStatus, [version]);
   const d = status.data;
-  const allAgree = d ? toNumber(d.checks.receivables.difference) === 0 && toNumber(d.checks.output_gst.difference) === 0 && toNumber(d.checks.payables?.difference ?? 0) === 0 : false;
+  const allAgree = d
+    ? toNumber(d.checks.receivables.difference) === 0 &&
+      toNumber(d.checks.output_gst.difference) === 0 &&
+      toNumber(d.checks.payables?.difference ?? 0) === 0 &&
+      toNumber(d.checks.inventory?.difference ?? 0) === 0 &&
+      toNumber(d.checks.wip?.difference ?? 0) === 0 &&
+      (d.checks.payroll?.ok ?? true)
+    : false;
 
   return (
     <div className="space-y-6 px-5 py-6 md:px-8">
@@ -59,6 +68,8 @@ export function CloseTab({ version, onChanged }: { version: number; onChanged: (
             </div>
           </div>
 
+          {d.month_end ? <MonthEnd status={d.month_end} /> : null}
+
           <div className="grid gap-6 lg:grid-cols-2">
             <CheckCard
               title="Receivables"
@@ -80,6 +91,29 @@ export function CloseTab({ version, onChanged }: { version: number; onChanged: (
               <CheckCard title="Payables" difference={d.checks.payables.difference} explain="The payables account against the supplier ledger: open bills less advances paid and debit notes not yet set off.">
                 <FigureRow label="Ledger" hint={`account ${d.checks.payables.account}`} value={money(d.checks.payables.ledger)} />
                 <FigureRow label="Supplier ledger" value={money(d.checks.payables.subledger)} />
+              </CheckCard>
+            ) : null}
+            {d.checks.inventory ? (
+              <CheckCard title="Inventory" difference={d.checks.inventory.difference} explain="The stock account against the value of stock on hand in the stock ledger.">
+                <FigureRow label="Ledger" hint={d.checks.inventory.account ? `account ${d.checks.inventory.account}` : undefined} value={money(d.checks.inventory.ledger)} />
+                <FigureRow label="Stock on hand" value={money(d.checks.inventory.stock)} />
+              </CheckCard>
+            ) : null}
+            {d.checks.wip ? (
+              <CheckCard title="Work in progress" difference={d.checks.wip.difference} explain="The WIP account against the cost sitting in open work orders.">
+                <FigureRow label="Ledger" hint={d.checks.wip.account ? `account ${d.checks.wip.account}` : undefined} value={money(d.checks.wip.ledger)} />
+                <FigureRow label="Open work orders" value={money(d.checks.wip.work_orders)} />
+              </CheckCard>
+            ) : null}
+            {d.checks.payroll?.enabled ? (
+              <CheckCard
+                title="Payroll dues"
+                difference={d.checks.payroll.rows.reduce((t, r) => t + Math.abs(toNumber(r.difference)), 0)}
+                explain="Salaries and statutory dues payable in the ledger against what the posted payroll runs still owe."
+              >
+                {d.checks.payroll.rows.map((r) => (
+                  <FigureRow key={r.key} label={humanize(r.key)} hint={`account ${r.account}`} value={money(r.ledger)} />
+                ))}
               </CheckCard>
             ) : null}
           </div>
@@ -126,7 +160,7 @@ export function CloseTab({ version, onChanged }: { version: number; onChanged: (
   );
 }
 
-function CheckCard({ title, difference, explain, children }: { title: string; difference: string; explain: string; children: ReactNode }) {
+function CheckCard({ title, difference, explain, children }: { title: string; difference: string | number; explain: string; children: ReactNode }) {
   const off = toNumber(difference) !== 0;
   return (
     <Card title={title} actions={<AgreeBadge difference={difference} />}>
@@ -137,6 +171,67 @@ function CheckCard({ title, difference, explain, children }: { title: string; di
         </div>
         <p className="pt-2 text-[12px] text-fg-subtle">{explain}</p>
       </div>
+    </Card>
+  );
+}
+
+/** The routine month-end steps besides the ledger checks: recurring entries, accruals and depreciation. */
+function MonthEnd({ status }: { status: MonthEndStatus }) {
+  const r = status.recurring;
+  const dep = status.depreciation;
+  const clearing = dep ? toNumber(dep.clearing.balance) : 0;
+  const steps: { done: boolean; title: string; detail: string; href: string; action: string }[] = [
+    {
+      done: r.due === 0,
+      title: r.due === 0 ? "Recurring entries posted" : `${r.due} recurring ${r.due === 1 ? "entry" : "entries"} due`,
+      detail: r.due === 0 ? "Nothing waiting" : r.names.join(", "),
+      href: "/books?tab=recurring",
+      action: "Recurring",
+    },
+    {
+      done: r.reversals_due === 0,
+      title: r.reversals_due === 0 ? "Accruals reversed" : `${r.reversals_due} ${r.reversals_due === 1 ? "accrual" : "accruals"} to reverse`,
+      detail: r.reversals_due === 0 ? "Last month's accruals are cleared" : "They reverse on the first of the month",
+      href: "/books?tab=recurring",
+      action: "Recurring",
+    },
+  ];
+  if (dep) {
+    steps.push(
+      {
+        done: !dep.can_run,
+        title: dep.can_run ? `Depreciation for ${monthLabel(dep.next_period)} not run` : dep.last_run ? `Depreciated through ${monthLabel(dep.last_run)}` : "No depreciation due",
+        detail: dep.can_run ? "Run it before closing the month" : `Next: ${monthLabel(dep.next_period)}`,
+        href: "/books?tab=assets",
+        action: "Fixed assets",
+      },
+      {
+        done: clearing === 0 && dep.drafts === 0,
+        title: clearing === 0 ? "Asset clearing is empty" : `${money(clearing)} in asset clearing`,
+        detail: dep.drafts ? `${dep.drafts} draft ${dep.drafts === 1 ? "asset" : "assets"} to capitalise` : clearing === 0 ? "Every purchase is in the register" : "Add and capitalise the asset",
+        href: "/books?tab=assets",
+        action: "Fixed assets",
+      },
+    );
+  }
+  return (
+    <Card title="Month-end steps">
+      <ul className="divide-y divide-line">
+        {steps.map((s) => (
+          <li key={s.title} className="flex items-center gap-3 px-4 py-3">
+            {s.done ? <CircleCheck className="size-4 shrink-0 text-ok" /> : <CircleDashed className="size-4 shrink-0 text-warn" />}
+            <div className="min-w-0 flex-1">
+              <div className="text-[14px] font-medium">{s.title}</div>
+              <div className="truncate text-[12px] text-fg-subtle">{s.detail}</div>
+            </div>
+            {!s.done ? (
+              <Link href={s.href} className="text-[13px] font-medium text-fg-muted hover:text-fg hover:underline">
+                {s.action}
+              </Link>
+            ) : null}
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }

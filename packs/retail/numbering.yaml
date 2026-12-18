@@ -24,3 +24,6 @@ numbering:
   purchase_return: "PRT/{fy}/{seq:05d}"
   supplier_debit_note: "PDN/{fy}/{seq:05d}"
   tds_deposit: "TDS/{fy}/{seq:03d}"
+  fixed_asset: "FA-{seq:05d}"
+  depreciation_run: "DEP/{fy}/{seq:03d}"
+  asset_disposal: "FAD/{fy}/{seq:05d}"

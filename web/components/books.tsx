@@ -27,6 +27,10 @@ const SOURCE: Record<string, { label: string; tone: Tone }> = {
   payment: { label: "Receipt", tone: "neutral" },
   manual: { label: "Manual", tone: "info" },
   gst_settlement: { label: "GST payment", tone: "accent" },
+  recurring: { label: "Recurring", tone: "info" },
+  fixed_asset: { label: "Asset added", tone: "neutral" },
+  depreciation: { label: "Depreciation", tone: "neutral" },
+  asset_disposal: { label: "Asset disposal", tone: "neutral" },
 };
 
 export const SOURCE_FILTERS: { value: string; label: string }[] = [
@@ -35,6 +39,8 @@ export const SOURCE_FILTERS: { value: string; label: string }[] = [
   { value: "payment", label: "Receipts" },
   { value: "manual", label: "Manual" },
   { value: "gst_settlement", label: "GST payments" },
+  { value: "recurring", label: "Recurring" },
+  { value: "depreciation", label: "Depreciation" },
 ];
 
 export function sourceLabel(source: string | null | undefined): string {
@@ -51,12 +57,15 @@ export function sourceHref(source: string | null | undefined, sourceId: string |
   if (!source || !sourceId) return null;
   if (source === "invoice") return `/sales/invoices/${sourceId}`;
   if (source === "gst_settlement" && sourceId.startsWith("gst:")) return `/books?tab=gst&month=${sourceId.slice(4, 11)}`;
+  if (source === "fixed_asset" || source === "asset_disposal") return `/books/assets/${sourceId}`;
+  if (source === "depreciation") return "/books?tab=assets";
+  if (source === "recurring") return "/books?tab=recurring";
   return null;
 }
 
-/** Manual journals and GST payments are reversed here; documents are cancelled from their own page. */
+/** Manual, recurring and GST journals are reversed here; documents are cancelled from their own page. */
 export function canReverseHere(source: string | null | undefined): boolean {
-  return source === "manual" || source === "gst_settlement";
+  return source === "manual" || source === "gst_settlement" || source === "recurring";
 }
 
 /* ------------------------------------------------------------------ figures */

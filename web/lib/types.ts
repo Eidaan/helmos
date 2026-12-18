@@ -783,6 +783,8 @@ export interface JournalSummary {
   is_reversal: boolean;
   /** Number of the entry that reverses this one. */
   reversed_by: string | null;
+  /** An accrual: reversed automatically on this date. */
+  auto_reverse_on?: ISODate | null;
 }
 
 export interface JournalLineDetail {
@@ -793,6 +795,7 @@ export interface JournalLineDetail {
   credit: Money;
   party_type: string | null;
   party_id: UUID | null;
+  note?: string;
 }
 
 export interface JournalDetail extends JournalSummary {
@@ -827,7 +830,152 @@ export interface CloseStatus {
   locked_through: ISODate | null;
   history: PeriodLockEntry[];
   /** payables is there only while purchasing is on. */
-  checks: { receivables: ReceivablesCheck; output_gst: OutputGstCheck; payables?: ReceivablesCheck };
+  checks: {
+    receivables: ReceivablesCheck;
+    output_gst: OutputGstCheck;
+    payables?: ReceivablesCheck;
+    inventory?: ValuationCheck;
+    wip?: WipCheck;
+    payroll?: PayrollCheck;
+  };
+  month_end?: MonthEndStatus;
+}
+
+export interface MonthEndStatus {
+  recurring: { due: number; names: string[]; reversals_due: number };
+  depreciation?: {
+    last_run: ISODate | null;
+    next_period: ISODate;
+    can_run: boolean;
+    drafts: number;
+    clearing: { account: string | null; balance: Money };
+    difference: Money;
+  };
+}
+
+/* ------------------------------------------------------------------ fixed assets */
+
+export type AssetStatus = "draft" | "active" | "disposed";
+
+export interface AssetRow {
+  id: UUID;
+  number: string;
+  name: string;
+  class_code: string;
+  class_label: string;
+  status: AssetStatus;
+  location: string;
+  custodian: string;
+  cost: Money;
+  accumulated: Money;
+  book_value: Money;
+  residual: Money;
+  method: "slm" | "wdv";
+  put_to_use: ISODate;
+  capitalised_on: ISODate | null;
+  depreciated_to: ISODate | null;
+  disposed_on: ISODate | null;
+}
+
+export interface AssetClassSummary {
+  class_code: string;
+  label: string;
+  method: "slm" | "wdv";
+  life_years: number;
+  wdv_rate: Money;
+  asset_account: string;
+  depreciation_account: string;
+  assets: number;
+  cost: Money;
+  accumulated: Money;
+  book_value: Money;
+  ledger_cost: Money;
+  ledger_accumulated: Money;
+  difference: Money;
+}
+
+export interface DepreciationRunRow {
+  id: UUID;
+  number: string;
+  period_end: ISODate;
+  total: Money;
+  assets: number;
+  journal: string | null;
+  entry_id: UUID | null;
+  created_by: string;
+}
+
+export interface AssetRegister {
+  rows: AssetRow[];
+  classes: AssetClassSummary[];
+  clearing: { account: string | null; balance: Money };
+  last_run: ISODate | null;
+  next_run: ISODate;
+  drafts: number;
+  capitalise_above: Money;
+  runs: DepreciationRunRow[];
+}
+
+export interface AssetDetail extends AssetRow {
+  serial_no: string;
+  supplier: string;
+  bill_id: UUID | null;
+  life_months: number;
+  wdv_rate: Money;
+  credit_account: string | null;
+  notes: string;
+  created_by: string;
+  created_at: ISODateTime;
+  disposal: { number: string; date: ISODate; kind: "sale" | "scrap" | "lost"; proceeds: Money; gain: Money; reason: string } | null;
+  history: { run: string | null; source: "run" | "disposal"; from_date: ISODate; to_date: ISODate; opening: Money; amount: Money; closing: Money }[];
+  journals: JournalDetail[];
+  forecast: { month: ISODate; amount: Money; book_value: Money }[];
+  activity: AuditEvent[];
+}
+
+export interface DepreciationPreview {
+  period_end: ISODate;
+  problem: string | null;
+  total: Money;
+  lines: {
+    asset_id: UUID;
+    number: string;
+    name: string;
+    class_label: string;
+    method: "slm" | "wdv";
+    from_date: ISODate;
+    to_date: ISODate;
+    opening: Money;
+    amount: Money;
+    closing: Money;
+  }[];
+}
+
+/* ------------------------------------------------------------------ recurring journals */
+
+export interface RecurringJournalRow {
+  id: UUID;
+  name: string;
+  memo: string;
+  frequency: "monthly" | "quarterly" | "yearly";
+  day: number;
+  start_date: ISODate;
+  end_date: ISODate | null;
+  next_date: ISODate | null;
+  auto_reverse: boolean;
+  status: "active" | "paused" | "ended";
+  total: Money;
+  posted_count: number;
+  last_posted_on: ISODate | null;
+  due: boolean;
+  lines: { account: string; name: string; debit: string; credit: string; note?: string }[];
+  created_by: string;
+}
+
+export interface RecurringList {
+  rows: RecurringJournalRow[];
+  due: number;
+  due_reversals: { id: UUID; number: string; on: ISODate }[];
 }
 
 export interface StatementRow {

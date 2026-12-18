@@ -70,6 +70,7 @@ export default function JournalPage() {
                   ],
                   ["Posted by", actorName(j.created_by)],
                   ["Amount", <span key="amt" className="num">{money(j.total)}</span>],
+                  ...(j.auto_reverse_on && !j.reversed_by ? ([["Reverses on", <span key="aro">{date(j.auto_reverse_on)}, by itself</span>]] as [string, React.ReactNode][]) : []),
                   ...(j.reverses || j.reversed_by ? ([["Reversal", <ReversalLinks key="rev" journal={j} />]] as [string, React.ReactNode][]) : []),
                 ]}
               />
@@ -97,6 +98,7 @@ export default function JournalPage() {
                       <td className="text-fg-subtle tabular-nums">{l.line_no}</td>
                       <td>
                         <AccountLink code={l.account} name={l.name} className={toNumber(l.credit) > 0 ? "ml-6" : undefined} />
+                        {l.note ? <div className={toNumber(l.credit) > 0 ? "ml-6 text-[12px] text-fg-subtle" : "text-[12px] text-fg-subtle"}>{l.note}</div> : null}
                       </td>
                       <td className="text-fg-muted">
                         {l.party_type === "customer" && l.party_id ? (

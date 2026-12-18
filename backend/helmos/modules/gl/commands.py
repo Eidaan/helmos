@@ -4,8 +4,9 @@ Rules the books keep, whoever calls:
 
 * Posted entries are never edited. A mistake is fixed with a reversal entry.
 * Nothing posts on or before the closing date. Reopening needs an administrator.
-* Manual journals cannot touch the receivables control account, because the customer
-  ledger would no longer agree with it. Use an invoice, a receipt or a cancellation.
+* Manual journals cannot touch a control account (receivables, payables, goods received not
+  invoiced, stock, work in progress, payroll, fixed assets), because the subledger that keeps
+  it would no longer agree with the books. Use the document that owns it instead.
 * Documents (invoices, receipts) are reversed from their own document, not from here.
 """
 
@@ -28,10 +29,20 @@ from . import schemas as S
 from .gst import HEADS, SetOff, set_off
 
 ZERO = Decimal("0")
-CONTROL_KEYS = ("receivable",)  # accounts kept by a subledger; documents post to them, people do not
+# Accounts kept by a subledger: documents post to them, people do not.
+CONTROL_KEYS = {"receivable": "the customer ledger", "payable": "the supplier ledger", "grni": "goods receipts"}
 GST_KEYS = ("cgst_out", "sgst_out", "igst_out", "cgst_in", "sgst_in", "igst_in")
 MANUAL = "manual"
 SETTLEMENT = "gst_settlement"
+RECURRING = "recurring"
+HOW = {
+    "the stock ledger": "use a stock entry or a delivery instead",
+    "the work orders": "issue, finish or close a work order instead",
+    "payroll": "run payroll or record the statutory payment instead",
+    "the supplier ledger": "use a supplier bill, payment or debit note instead",
+    "goods receipts": "receive goods or post the supplier bill instead",
+    "the fixed asset register": "capitalise, depreciate or dispose of the asset instead",
+}
 
 
 def mapped(ctx: Ctx, keys: tuple[str, ...]) -> set[str]:
@@ -42,7 +53,7 @@ def mapped(ctx: Ctx, keys: tuple[str, ...]) -> set[str]:
 def controlled(ctx: Ctx) -> dict[str, str]:
     """Accounts that only documents may post to, with the subledger that keeps each."""
     m = ctx.config.coa.mapping
-    out = {m[k]: "the customer ledger" for k in CONTROL_KEYS if k in m}
+    out = {m[k]: who for k, who in CONTROL_KEYS.items() if k in m}
     if ctx.config.inventory.enabled and "inventory" in m:
         out[m["inventory"]] = "the stock ledger"
     if ctx.config.manufacturing.enabled and "wip" in m:
@@ -51,7 +62,21 @@ def controlled(ctx: Ctx) -> dict[str, str]:
         for k in ("salary_payable", "pf_payable", "esi_payable", "pt_payable", "tds_salary_payable"):
             if k in m:
                 out[m[k]] = "payroll"
+    if ctx.config.assets.enabled:
+        for cls in ctx.config.assets.classes.values():
+            out[cls.asset_account] = "the fixed asset register"
+            out[cls.depreciation_account] = "the fixed asset register"
     return out
+
+
+def check_uncontrolled(ctx: Ctx, accounts: set[str]) -> None:
+    """Refuse lines on accounts that a subledger keeps."""
+    keepers = controlled(ctx)
+    blocked = sorted(accounts & set(keepers))
+    if blocked:
+        code = blocked[0]
+        how = HOW.get(keepers[code], "use an invoice, a receipt or a cancellation instead")
+        raise InvalidInput(f"account {code} is kept by {keepers[code]}; {how}")
 
 
 def _account(ctx: Ctx, code: str) -> Account:
@@ -147,25 +172,28 @@ def post_journal(ctx: Ctx, inp: S.PostJournal) -> dict[str, Any]:
     on = inp.date or ctx.today
     if on > ctx.today:
         raise InvalidInput("a journal cannot be dated in the future")
-    keepers = controlled(ctx)
-    blocked = sorted({ln.account for ln in inp.lines} & set(keepers))
-    if blocked:
-        code = blocked[0]
-        how = {
-            "the stock ledger": "use a stock entry or a delivery instead",
-            "the work orders": "issue, finish or close a work order instead",
-            "payroll": "run payroll or record the statutory payment instead",
-        }.get(keepers[code], "use an invoice, a receipt or a cancellation instead")
-        raise InvalidInput(f"account {code} is kept by {keepers[code]}; {how}")
+    check_uncontrolled(ctx, {ln.account for ln in inp.lines})
+    if inp.reverse_on is not None:
+        if inp.reverse_on <= on:
+            raise InvalidInput("the reversal date must be after the journal date")
+        if (inp.reverse_on - on).days > 366:
+            raise InvalidInput("an accrual reverses within a year of its date")
     memo = inp.memo if not inp.reference else f"{inp.memo} (ref {inp.reference})"
     je = gl.post(
         ctx,
         on=on,
         memo=memo,
-        lines=[gl.Line(ln.account, debit=ln.debit, credit=ln.credit) for ln in inp.lines],
+        lines=[gl.Line(ln.account, debit=ln.debit, credit=ln.credit, note=ln.note) for ln in inp.lines],
         source_type=MANUAL,
+        auto_reverse_on=inp.reverse_on,
     )
-    return {"id": str(je.id), "number": je.number, "date": je.date, "total": str(_journal_total(inp))}
+    return {
+        "id": str(je.id),
+        "number": je.number,
+        "date": je.date,
+        "total": str(_journal_total(inp)),
+        "reverses_on": inp.reverse_on,
+    }
 
 
 def _reverse_title(ctx: Ctx, inp: S.ReverseJournal) -> str:
@@ -175,11 +203,11 @@ def _reverse_title(ctx: Ctx, inp: S.ReverseJournal) -> str:
 
 @command("gl.reverse_journal", stage="commit", effect="destructive", doc_type="journal", title=_reverse_title)
 def reverse_journal(ctx: Ctx, inp: S.ReverseJournal) -> dict[str, Any]:
-    """Cancel a manual journal or a GST payment with an equal and opposite entry."""
+    """Cancel a manual or recurring journal, or a GST payment, with an equal and opposite entry."""
     je = ctx.session.get(JournalEntry, inp.entry_id)
     if je is None:
         raise NotFound("journal entry not found")
-    if je.source_type not in (MANUAL, SETTLEMENT):
+    if je.source_type not in (MANUAL, SETTLEMENT, RECURRING):
         raise InvalidState(f"{je.number} comes from a {je.source_type or 'system'} document; cancel the document")
     if je.reverses_id is not None:
         raise InvalidState(f"{je.number} is itself a reversal; post a new journal instead")

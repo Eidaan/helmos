@@ -38,6 +38,7 @@ PACK_FILES = (
     "hr.yaml",
     "projects.yaml",
     "purchasing.yaml",
+    "assets.yaml",
 )
 
 
@@ -321,6 +322,31 @@ class PurchasingConfig(_Strict):
     tds_due_day: int = Field(default=7, ge=1, le=28)  # deposit by this day of the next month (March: 30 April)
 
 
+ASSET_ACCOUNTS = ("asset_clearing", "depreciation", "asset_disposal_gain", "asset_disposal_loss")
+
+
+class AssetClass(_Strict):
+    """A class of fixed assets: where its cost and depreciation sit in the books and how it
+    wears out. Useful lives follow Schedule II of the Companies Act, 2013 by default; the
+    written-down-value rate is the one that reaches the residual value over the same life."""
+
+    label: str
+    asset_account: str
+    depreciation_account: str  # accumulated depreciation, shown against the asset account
+    method: Literal["slm", "wdv"] = "slm"
+    life_years: Decimal = Field(gt=0, le=100)
+    wdv_rate: Decimal = Field(default=Decimal("0"), ge=0, le=100)  # percent a year, on the opening book value
+    residual_pct: Decimal = Field(default=Decimal("5"), ge=0, le=100)
+
+
+class AssetsConfig(_Strict):
+    """The fixed asset register: classes, monthly depreciation, capitalisation and disposal."""
+
+    enabled: bool = False
+    capitalise_above: Decimal = Field(default=Decimal("5000"), ge=0)  # cheaper items are usually expensed
+    classes: dict[str, AssetClass] = Field(default_factory=dict)
+
+
 class CompanyConfig(_Strict):
     pack: PackInfo
     company: CompanyInfo = CompanyInfo()
@@ -337,6 +363,7 @@ class CompanyConfig(_Strict):
     hr: HrConfig = HrConfig()
     projects: ProjectsConfig = ProjectsConfig()
     purchasing: PurchasingConfig = PurchasingConfig()
+    assets: AssetsConfig = AssetsConfig()
 
     @model_validator(mode="after")
     def _inventory_accounts(self) -> CompanyConfig:
@@ -371,6 +398,17 @@ class CompanyConfig(_Strict):
             missing = [k for k in PURCHASING_ACCOUNTS if k not in self.coa.mapping]
             if missing:
                 raise ValueError(f"purchasing is on but the chart of accounts maps no account for: {missing}")
+        if self.assets.enabled:
+            missing = [k for k in ASSET_ACCOUNTS if k not in self.coa.mapping]
+            if missing:
+                raise ValueError(f"fixed assets are on but the chart of accounts maps no account for: {missing}")
+            codes = {a.code for a in self.coa.accounts}
+            for key, cls in self.assets.classes.items():
+                for acc in (cls.asset_account, cls.depreciation_account):
+                    if acc not in codes:
+                        raise ValueError(f"asset class {key} uses account {acc}, which is not in the chart")
+                if cls.method == "wdv" and cls.wdv_rate <= 0:
+                    raise ValueError(f"asset class {key} is written-down value but has no rate")
         return self
 
     @field_validator("numbering")

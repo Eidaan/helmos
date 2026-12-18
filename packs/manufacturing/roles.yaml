@@ -97,6 +97,13 @@ roles:
       - o2c.apply_credit
       - gl.post_journal
       - gl.reverse_journal
+      - gl.create_recurring_journal
+      - gl.update_recurring_journal
+      - gl.post_due_journals
+      - gl.create_asset
+      - gl.capitalise_asset
+      - gl.run_depreciation
+      - gl.dispose_asset
       - conn.import_bank_statement
       - conn.auto_match_bank
       - conn.match_bank_line

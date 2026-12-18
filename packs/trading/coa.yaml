@@ -53,6 +53,21 @@ coa:
     - {code: "5050", name: Purchases and services, type: expense}
     - {code: "5150", name: Purchase price variance, type: expense}
     - {code: "6950", name: GST not claimable, type: expense, parent: "6000"}
+    - {code: "1810", name: Computers and IT equipment, type: asset, parent: "1800"}
+    - {code: "1815", name: Accumulated depreciation on computers, type: asset, parent: "1800"}
+    - {code: "1820", name: Furniture and fittings, type: asset, parent: "1800"}
+    - {code: "1825", name: Accumulated depreciation on furniture, type: asset, parent: "1800"}
+    - {code: "1830", name: Office equipment, type: asset, parent: "1800"}
+    - {code: "1835", name: Accumulated depreciation on office equipment, type: asset, parent: "1800"}
+    - {code: "1840", name: Motor vehicles, type: asset, parent: "1800"}
+    - {code: "1845", name: Accumulated depreciation on vehicles, type: asset, parent: "1800"}
+    - {code: "1850", name: Plant and machinery, type: asset, parent: "1800"}
+    - {code: "1855", name: Accumulated depreciation on plant and machinery, type: asset, parent: "1800"}
+    - {code: "1890", name: Assets awaiting capitalisation, type: asset, parent: "1800"}
+    - {code: "2360", name: Accrued expenses, type: liability, parent: "2000"}
+    - {code: "4910", name: Gain on sale of fixed assets, type: income, parent: "4900"}
+    - {code: "6800", name: Depreciation, type: expense, parent: "6000"}
+    - {code: "6960", name: Loss on sale of fixed assets, type: expense, parent: "6000"}
   mapping:
     receivable: "1300"
     bank: "1200"
@@ -94,3 +109,8 @@ coa:
     tds_payable: "2450"
     rcm_payable: "2230"
     gst_not_claimable: "6950"
+    asset_clearing: "1890"
+    depreciation: "6800"
+    asset_disposal_gain: "4910"
+    asset_disposal_loss: "6960"
+    accrued_expenses: "2360"

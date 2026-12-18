@@ -31,6 +31,7 @@ class Line:
     credit: Decimal = Decimal("0")
     party_type: str | None = None
     party_id: uuid.UUID | None = None
+    note: str = ""
 
 
 def seed_accounts(ctx: Ctx, config: CompanyConfig) -> int:
@@ -70,6 +71,7 @@ def post(
     source_type: str | None = None,
     source_id: str | None = None,
     reverses: uuid.UUID | None = None,
+    auto_reverse_on: date | None = None,
 ) -> JournalEntry:
     clean = [ln for ln in lines if ln.debit != 0 or ln.credit != 0]
     if len(clean) < 2:
@@ -99,6 +101,7 @@ def post(
         source_type=source_type,
         source_id=source_id,
         reverses_id=reverses,
+        auto_reverse_on=auto_reverse_on,
         created_by=ctx.actor.key,
         created_at=ctx.now,
     )
@@ -112,6 +115,7 @@ def post(
                 credit=ln.credit,
                 party_type=ln.party_type,
                 party_id=ln.party_id,
+                note=ln.note[:200],
             )
         )
     ctx.session.add(entry)
@@ -129,7 +133,14 @@ def reverse(ctx: Ctx, entry_id: uuid.UUID, *, on: date, memo: str) -> JournalEnt
     if already:
         raise InvalidState(f"{original.number} is already reversed")
     lines = [
-        Line(ln.account_code, debit=ln.credit, credit=ln.debit, party_type=ln.party_type, party_id=ln.party_id)
+        Line(
+            ln.account_code,
+            debit=ln.credit,
+            credit=ln.debit,
+            party_type=ln.party_type,
+            party_id=ln.party_id,
+            note=ln.note,
+        )
         for ln in original.lines
     ]
     return post(

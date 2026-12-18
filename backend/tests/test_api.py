@@ -219,3 +219,25 @@ def test_configuration_reads(api, company, stock):
         "/api/config", headers=h, json={"patch": {"inventory": {"default_warehouse": "X"}}, "reason": "x y"}
     )
     assert bad.status_code == 422 and "invalid settings" in bad.json()["message"]
+
+
+def test_fixed_asset_and_recurring_reads(api, company):
+    from .test_assets import do, fund_clearing, laptop
+
+    fund_clearing(company, "120000")
+    aid = laptop(company)
+    do(company, "gl.capitalise_asset", {"asset_id": aid, "date": "2026-07-10"})
+    company.session.commit()
+    h = api.login("accountant")
+    reg = api.get("/api/gl/assets", headers=h).json()
+    assert [r["status"] for r in reg["rows"]] == ["active"] and reg["runs"] == []
+    assert reg["next_run"] == "2026-07-31"
+    assert api.get("/api/gl/assets?status=draft", headers=h).json()["rows"] == []
+    one = api.get(f"/api/gl/assets/{aid}", headers=h).json()
+    assert one["journals"] and one["forecast"] and one["activity"]
+    prev = api.get("/api/gl/assets/preview?period_end=2026-07-31", headers=h).json()
+    assert prev["problem"] is None and prev["lines"][0]["asset_id"] == aid
+    assert api.get("/api/gl/recurring", headers=h).json() == {"rows": [], "due": 0, "due_reversals": []}
+    close = api.get("/api/gl/close", headers=h).json()
+    assert close["month_end"]["depreciation"]["can_run"] is True
+    assert api.get("/api/gl/assets", headers=api.login("sales_exec")).status_code == 403

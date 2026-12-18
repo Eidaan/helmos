@@ -177,3 +177,23 @@ approvals:
     when: "true"
     require_roles: [finance_head]
     message: Paying TDS to the government needs a finance head.
+  - id: recurring_journal
+    command: gl.create_recurring_journal
+    when: total > 100000 or touches_gst
+    require_roles: [finance_head]
+    message: A recurring journal above Rs 1,00,000 a time, or one that touches GST, needs a finance head.
+  - id: capitalise_asset
+    command: gl.capitalise_asset
+    when: amount > 500000
+    require_roles: [finance_head]
+    message: Capitalising an asset costing more than Rs 5,00,000 needs a finance head.
+  - id: depreciation_run
+    command: gl.run_depreciation
+    when: amount > 100000
+    require_roles: [finance_head]
+    message: A depreciation run above Rs 1,00,000 needs a finance head.
+  - id: dispose_asset
+    command: gl.dispose_asset
+    when: "true"
+    require_roles: [finance_head]
+    message: Selling or writing off a fixed asset needs a finance head.

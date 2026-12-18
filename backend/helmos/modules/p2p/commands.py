@@ -787,6 +787,14 @@ def create_bill(ctx: Ctx, inp: S.CreateBill) -> dict[str, Any]:
             m = ctx.config.coa.mapping
             if acct.code in {m[k] for k in CONTROL_KEYS if k in m} or acct.type not in ("expense", "asset"):
                 raise InvalidInput(f"line {i}: bill an expense or asset account, not {acct.code} {acct.name}")
+            if ctx.config.assets.enabled and acct.code in {
+                a for c in ctx.config.assets.classes.values() for a in (c.asset_account, c.depreciation_account)
+            }:
+                clearing = m.get("asset_clearing", "the asset clearing account")
+                raise InvalidInput(
+                    f"line {i}: {acct.code} is kept by the fixed asset register; bill the purchase to {clearing} "
+                    "and capitalise the asset from there"
+                )
             account = acct.code
             desc, hsn = ln.description or acct.name, ln.hsn or ""
             gst_rate = ln.gst_rate if ln.gst_rate is not None else Z

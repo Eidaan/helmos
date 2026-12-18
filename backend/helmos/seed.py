@@ -404,9 +404,6 @@ def _books(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None
         start = end.replace(day=1)
         label = f"{end:%b %Y}"
         journal(
-            start + timedelta(days=4), f"Warehouse rent for {label}", [("6100", "35000", "0"), ("1200", "0", "35000")]
-        )
-        journal(
             start + timedelta(days=11),
             f"Electricity bill for {label}",
             [("6300", "8400", "0"), ("1500", "756", "0"), ("1510", "756", "0"), ("1200", "0", "9912")],
@@ -416,20 +413,23 @@ def _books(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None
             f"Freight to customers, {label}",
             [("6500", "12600", "0"), ("1500", "315", "0"), ("1510", "315", "0"), ("1200", "0", "13230")],
         )
-        # Supplier bills for the month's goods receipts, paid from the bank (purchasing comes later).
+        # Supplier bills for the month's goods receipts, paid from the bank. These came before
+        # purchasing went live, so they post as one entry straight to the ledger; a person can no
+        # longer journal to the goods-received account, which purchasing now keeps.
         goods, tax = _received(s, start, end)
-        if goods:
+        if goods and end < today:
             half = (tax / 2).quantize(Decimal("0.01"))
-            journal(
-                end,
-                f"Supplier bills for goods received in {label}",
-                [
-                    ("2350", str(goods), "0"),
-                    ("1500", str(half), "0"),
-                    ("1510", str(tax - half), "0"),
-                    ("1200", "0", str(goods + tax)),
+            gl.post(
+                entered(end),
+                on=end,
+                memo=f"Supplier bills for goods received in {label} (ref BILLS {end:%m%y})",
+                lines=[
+                    gl.Line("2350", debit=goods),
+                    gl.Line("1500", debit=half),
+                    gl.Line("1510", debit=tax - half),
+                    gl.Line("1200", credit=goods + tax),
                 ],
-                f"BILLS {end:%m%y}",
+                source_type="manual",
             )
         if end != ends[-1]:  # the last month runs through payroll (see _people)
             journal(end, f"Salaries for {label}", [("6200", "85000", "0"), ("1200", "0", "85000")])
@@ -449,8 +449,136 @@ def _books(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None
             raise RuntimeError(f"seed GST payment for {end} was not posted: {out.rules}")
     # A journal the books watch should question: a round sum with a memo that says nothing.
     journal(today - timedelta(days=6), "Adjustment", [("6900", "75000", "0"), ("1200", "0", "75000")])
+    _fixed_assets(s, tenant_id, uid, today, ends)
     # Everything up to the month before last is closed.
     _do(finance, "gl.lock_period", {"through": ends[-2].isoformat(), "reason": "Monthly close after GST payment"})
+
+
+def _fixed_assets(s: Session, tenant_id: Any, uid: dict[str, Any], today: date, ends: list[date]) -> None:
+    """Laptops and furniture bought on a supplier bill and capitalised from the clearing account,
+    a van paid from the bank, monthly depreciation runs, one laptop sold, a label printer still
+    waiting to be capitalised, warehouse rent as a recurring journal and an audit fee accrual
+    that reverses each month. Last month's depreciation is left for the month-end close."""
+    acct, finance = _ctx(s, tenant_id, uid["farah"]), _ctx(s, tenant_id, uid["vikram"])
+    vikram = Approval(str(uid["vikram"]), "Vikram Rao", ["finance_head"], "Checked the invoice and the asset tag")
+    m1, m2, m3 = (e.replace(day=1) for e in ends[:3])
+
+    sup = _do(
+        _at(acct, m1),
+        "p2p.create_supplier",
+        {
+            "name": "Deccan Office Systems",
+            "gstin": _gstin("27", "AAKCD4471M"),
+            "email": "billing@deccanoffice.example",
+            "address": "Unit 4, Baner Road, Pune 411045",
+            "payment_terms_days": 30,
+        },
+    )["id"]
+
+    def capex_bill(on: date, number: str, lines: list[tuple[str, str, str]]) -> str:
+        b = _do(
+            _at(acct, on),
+            "p2p.create_bill",
+            {
+                "supplier_id": sup,
+                "supplier_invoice_no": number,
+                "supplier_invoice_date": on.isoformat(),
+                "date": on.isoformat(),
+                "lines": [
+                    {"account": "1890", "description": d, "qty": q, "rate": r, "gst_rate": "18"} for d, q, r in lines
+                ],
+            },
+        )
+        _approved(_at(acct, on), "p2p.submit_bill", {"bill_id": b["id"]}, vikram)
+        return b["id"]
+
+    def asset(on: date, name: str, cls: str, cost: str, bill: str | None = None, **kw: Any) -> str:
+        payload = {"name": name, "class_code": cls, "cost": cost, "put_to_use": on.isoformat(), **kw}
+        if bill:
+            payload["bill_id"] = bill
+        return _do(_at(acct, on), "gl.create_asset", payload)["id"]
+
+    def capitalise(on: date, aid: str, **kw: Any) -> None:
+        _approved(_at(acct, on), "gl.capitalise_asset", {"asset_id": aid, "date": on.isoformat(), **kw}, vikram)
+
+    bought = m1 + timedelta(days=6)
+    bill = capex_bill(
+        bought,
+        "DOS/26-27/1182",
+        [("Laptop, 14 inch, 16 GB", "3", "72000"), ("Workstations and chairs for the office, set of 6", "1", "145000")],
+    )
+    put = bought + timedelta(days=2)
+    laptops = [
+        asset(put, f"Laptop for {who}", "COMP", "72000", bill, serial_no=sn, custodian=who, location="Pune office")
+        for who, sn in (("Eidaan", "PF4K21X9"), ("Mansi", "PF4K22B3"), ("the accounts desk", "PF4K22C7"))
+    ]
+    desks = asset(put, "Office workstations, set of 6", "FURN", "145000", bill, location="Pune office")
+    for aid in [*laptops, desks]:
+        capitalise(put, aid)
+    van = asset(
+        m2 + timedelta(days=2),
+        "Delivery van MH12 TK 4471",
+        "VEH",
+        "625000",
+        serial_no="MAT612345K9P20871",
+        location="Bhosari warehouse",
+    )
+    capitalise(m2 + timedelta(days=2), van, credit_account="1200")
+
+    def depreciate(end: date) -> None:
+        _approved(_at(acct, end + timedelta(days=1)), "gl.run_depreciation", {"period_end": end.isoformat()}, vikram)
+
+    depreciate(ends[0])
+    depreciate(ends[1])
+    sold = m3 + timedelta(days=19)
+    _approved(
+        _at(acct, sold),
+        "gl.dispose_asset",
+        {
+            "asset_id": laptops[2],
+            "date": sold.isoformat(),
+            "kind": "sale",
+            "proceeds": "58000",
+            "reason": "Sold to the staff member who used it, at a dealer's valuation",
+        },
+        vikram,
+    )
+    depreciate(ends[2])
+    # A label printer billed this month, waiting to be capitalised.
+    printer_on = min(ends[3] + timedelta(days=3), today - timedelta(days=1))
+    pbill = capex_bill(printer_on, "DOS/26-27/1307", [("Thermal label printer", "1", "18500")])
+    asset(printer_on, "Thermal label printer", "OFFICE", "18500", pbill, location="Bhosari warehouse")
+
+    _do(
+        _at(finance, m1),
+        "gl.create_recurring_journal",
+        {
+            "name": "Warehouse rent",
+            "memo": "Warehouse rent, Bhosari",
+            "lines": [
+                {"account": "6100", "debit": "35000", "note": "Rent as per the lease"},
+                {"account": "1200", "credit": "35000", "note": "Standing instruction"},
+            ],
+            "day": 5,
+            "start_date": m1.isoformat(),
+        },
+    )
+    _do(
+        _at(finance, m3),
+        "gl.create_recurring_journal",
+        {
+            "name": "Audit fee accrual",
+            "memo": "Statutory audit fee accrued for the month",
+            "lines": [
+                {"account": "6600", "debit": "15000", "note": "1/12 of the yearly audit fee"},
+                {"account": "2360", "credit": "15000"},
+            ],
+            "day": 31,
+            "start_date": m3.isoformat(),
+            "auto_reverse": True,
+        },
+    )
+    _do(_at(acct, today), "gl.post_due_journals", {})
 
 
 def _at(ctx: Ctx, on: date, hour: int = 6) -> Ctx:
