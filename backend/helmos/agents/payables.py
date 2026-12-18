@@ -19,6 +19,7 @@ from sqlalchemy import select
 
 from ..kernel.models import InboxItem
 from ..kernel.money import inr
+from ..kernel.text import count
 from ..modules.o2c.gst import valid_gstin
 from ..modules.p2p import queries as BQ
 from ..modules.p2p import service as ps
@@ -299,8 +300,8 @@ class PayablesWatch:
                     key,
                 )
             )
-        plan.summary = f"{len(plan.proposals)} proposal(s), {len(plan.flags)} flag(s)" + (
-            f", {len(run)} bill(s) in the payment run" if run else ""
+        plan.summary = f"{count(len(plan.proposals), 'proposal')}, {count(len(plan.flags), 'flag')}" + (
+            f", {count(len(run), 'bill')} in the payment run" if run else ""
         )
         return plan
 
@@ -529,7 +530,7 @@ class BillIntake:
                 payload,
                 confidence,
                 f"{s.name} matched by {via}; bill {invoice_no} against {po.number}, "
-                f"{len(lines)} line(s) at the order's rates",
+                f"{count(len(lines), 'line')} at the order's rates",
                 title=f"Draft bill {invoice_no} from {s.name}",
                 evidence=ev,
             ),

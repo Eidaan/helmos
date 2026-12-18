@@ -20,6 +20,7 @@ from sqlalchemy import func, select
 
 from ..kernel.models import InboxItem
 from ..kernel.money import inr
+from ..kernel.text import count
 from ..modules.proj import service as ps
 from ..modules.proj.models import Project, TimeEntry
 from .base import AgentCtx, Flag, Plan, Proposal, register
@@ -75,7 +76,7 @@ class ProjectWatch:
                             + ", ".join(m.name for m in ub.milestones)
                         )
                     if ub.expenses:
-                        parts.append(f"{len(ub.expenses)} billable expense(s)")
+                        parts.append(f"{count(len(ub.expenses), 'billable expense')}")
                     plan.proposals.append(
                         Proposal(
                             "proj.create_invoice",
@@ -201,7 +202,7 @@ class ProjectWatch:
                             )
                         )
 
-        plan.summary = f"{len(plan.proposals)} invoice(s) drafted, {len(plan.flags)} thing(s) flagged"
+        plan.summary = f"{count(len(plan.proposals), 'invoice')} drafted, {count(len(plan.flags), 'thing')} flagged"
         return plan
 
 

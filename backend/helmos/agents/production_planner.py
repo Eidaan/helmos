@@ -17,6 +17,7 @@ from sqlalchemy import select
 
 from ..kernel.models import InboxItem
 from ..kernel.money import inr
+from ..kernel.text import count
 from ..modules.inv.service import fmt_qty
 from ..modules.mfg import queries as MQ
 from ..modules.mfg import service as mf
@@ -152,7 +153,7 @@ class ProductionPlanner:
                 )
             )
         n_make, n_flag = len(plan.proposals), len(plan.flags)
-        plan.summary = f"{n_make} work order(s) drafted, {n_flag} thing(s) flagged"
+        plan.summary = f"{count(n_make, 'work order')} drafted, {count(n_flag, 'thing')} flagged"
         return plan
 
 

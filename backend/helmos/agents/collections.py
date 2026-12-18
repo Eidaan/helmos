@@ -9,6 +9,7 @@ from typing import ClassVar
 
 from sqlalchemy import select
 
+from ..kernel.text import count
 from ..modules.o2c.commands import UNPAID
 from ..modules.o2c.models import Customer, SalesInvoice
 from .base import AgentCtx, Flag, Plan, Proposal, register
@@ -103,12 +104,12 @@ class Collections:
                         "body": body,
                     },
                     confidence=0.95,
-                    reason=f"{len(rows)} invoice(s), oldest {oldest} days overdue",
+                    reason=f"{count(len(rows), 'invoice')}, oldest {oldest} days overdue",
                     title=f"Remind {cust.name} about Rs {total:,.0f}",
                     evidence=evidence,
                 )
             )
-        plan.summary = f"{len(plan.proposals)} reminder(s), {len(plan.flags)} flag(s)"
+        plan.summary = f"{count(len(plan.proposals), 'reminder')}, {count(len(plan.flags), 'flag')}"
         return plan
 
 

@@ -26,6 +26,7 @@ from ...kernel.commands import command
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState, NotFound
 from ...kernel.numbering import next_number
+from ...kernel.text import count
 from ..ledger import service as gl
 from ..o2c.models import Delivery, Item
 from . import schemas as S
@@ -71,7 +72,7 @@ def update_warehouse(ctx: Ctx, inp: S.UpdateWarehouse) -> dict[str, Any]:
             select(func.count()).select_from(StockBin).where(StockBin.warehouse_id == wh.id, StockBin.qty > 0)
         ).scalar_one()
         if held:
-            raise InvalidState(f"{wh.code} still holds stock of {held} item(s); move or write it off first")
+            raise InvalidState(f"{wh.code} still holds stock of {count(held, 'item')}; move or write it off first")
         if ctx.config.inventory.default_warehouse == wh.code:
             raise InvalidState(f"{wh.code} is the default warehouse; choose another default first")
     if inp.name is not None:

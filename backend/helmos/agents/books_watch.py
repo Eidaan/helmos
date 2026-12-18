@@ -17,6 +17,7 @@ from sqlalchemy.orm import aliased
 
 from ..kernel.models import InboxItem
 from ..kernel.money import inr as _money
+from ..kernel.text import count
 from ..modules.gl import queries as GQ
 from ..modules.gl.commands import MANUAL
 from ..modules.inv import queries as IQ
@@ -181,7 +182,7 @@ class BooksWatch:
                 label = f"{month_end:%B %Y}"
                 if drafts:
                     flag(
-                        f"{drafts} draft invoice(s) hold up closing {label}",
+                        f"{count(drafts, 'draft invoice')} hold up closing {label}",
                         f"Submit or redate them, then {label} can be closed.",
                         0.9,
                         "period",
@@ -189,7 +190,7 @@ class BooksWatch:
                         {"month_end": month_end, "draft_invoices": drafts},
                     )
                 elif problems:
-                    plan.summary = f"{label} is not ready to close: {problems} check(s) need attention"
+                    plan.summary = f"{label} is not ready to close: {count(problems, 'check')} need attention"
                 else:
                     plan.proposals.append(
                         Proposal(
@@ -202,7 +203,7 @@ class BooksWatch:
                         )
                     )
         if not plan.summary:
-            plan.summary = f"{len(plan.flags)} flag(s), {len(plan.proposals)} suggestion(s)"
+            plan.summary = f"{count(len(plan.flags), 'flag')}, {count(len(plan.proposals), 'suggestion')}"
         return plan
 
 

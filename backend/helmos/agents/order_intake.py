@@ -13,6 +13,7 @@ from typing import Any, ClassVar
 
 from sqlalchemy import select
 
+from ..kernel.text import count
 from ..modules.o2c.models import Item
 from . import matching
 from .base import AgentCtx, Flag, Plan, Proposal, register
@@ -106,7 +107,7 @@ class OrderIntake:
             return Plan(
                 flags=[
                     Flag(
-                        title=f"{cust.label}: {len(unmatched)} product(s) I couldn't match",
+                        title=f"{cust.label}: {count(len(unmatched), 'product')} I couldn't match",
                         summary="Not in the item master: " + "; ".join(unmatched[:5]),
                         confidence=0.3,
                         evidence=evidence,
@@ -131,7 +132,9 @@ class OrderIntake:
             f"Submit the {self.doc_noun} drafted from the email",
             evidence=evidence,
         )
-        return Plan(proposals=[create, submit], summary=f"{len(lines)} line(s) for {cust.label}", planner=planner)
+        return Plan(
+            proposals=[create, submit], summary=f"{count(len(lines), 'line')} for {cust.label}", planner=planner
+        )
 
     def create_payload(
         self, actx: AgentCtx, customer_id: str, lines: list[dict[str, Any]], text: str

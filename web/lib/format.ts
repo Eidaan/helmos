@@ -75,11 +75,20 @@ export function ago(v: string | null | undefined, now: number = Date.now()): str
   return date(v);
 }
 
+/** "just now", "5m ago", or the date once it is older than a month. */
+export function agoText(v: string | null | undefined, now: number = Date.now()): string {
+  const a = ago(v, now);
+  return !a || a === "just now" || !/^\d+[mhd]$/.test(a) ? a : `${a} ago`;
+}
+
+const ACRONYMS = new Set(["gst", "tds", "tcs", "msme", "pf", "esi", "pt", "bom", "wip", "irn", "itc", "gstr", "llm", "mcp"]);
+
 /** order_intake -> Order intake; o2c.create_sales_order -> Create sales order. */
 export function humanize(v: string | null | undefined): string {
   if (!v) return "";
   const last = v.includes(".") ? v.slice(v.lastIndexOf(".") + 1) : v;
-  const s = last.replace(/[_-]+/g, " ").trim();
+  const words = last.replace(/[_-]+/g, " ").trim().split(/\s+/);
+  const s = words.map((w) => (ACRONYMS.has(w.toLowerCase()) ? w.toUpperCase() : w)).join(" ");
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 

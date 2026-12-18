@@ -16,6 +16,7 @@ from sqlalchemy import select
 
 from ..kernel.models import InboxItem
 from ..kernel.money import inr
+from ..kernel.text import count, days
 from ..modules.gst import queries as Q
 from ..modules.gst import service as svc
 from ..modules.gst.models import Gstr2bLine
@@ -141,7 +142,7 @@ class GstWatch:
                     plan.flags.append(
                         Flag(
                             f"{row['number']} must reach the IRP by {row['report_by']:%d %b}",
-                            f"{left} day(s) left to report {row['number']} to {row['customer']}. "
+                            f"{days(left)} left to report {row['number']} to {row['customer']}. "
                             "It is waiting in the Inbox for approval.",
                             1.0,
                             {"invoice": row["number"], "days_left": left},
@@ -248,7 +249,7 @@ class GstWatch:
                 continue
             name = KIND[r["kind"]]
             if ctx.today > due:
-                title = f"{name} for {_month(r['period'])} is {r['days_late']} day(s) late"
+                title = f"{name} for {_month(r['period'])} is {days(r['days_late'])} late"
             elif ctx.today == due:
                 title = f"{name} for {_month(r['period'])} is due today"
             else:
@@ -260,7 +261,7 @@ class GstWatch:
                 if g["check"]["difference"]:
                     notes.append(f"Its tax differs from the ledger by {inr(g['check']['difference'])}.")
                 if g["einvoice_missing"]:
-                    notes.append(f"{len(g['einvoice_missing'])} B2B invoice(s) have no IRN yet.")
+                    notes.append(f"{count(len(g['einvoice_missing']), 'B2B invoice')} without an IRN yet.")
                 ev |= {"check": g["check"], "einvoice_missing": g["einvoice_missing"][:20]}
             plan.flags.append(
                 Flag(
@@ -272,9 +273,7 @@ class GstWatch:
                     key,
                 )
             )
-        plan.summary = (
-            f"{prepared} e-invoice(s) prepared, {reported} sent for approval, {len(plan.flags)} item(s) flagged"
-        )
+        plan.summary = f"{count(prepared, 'e-invoice')} prepared, {reported} sent for approval, {count(len(plan.flags), 'item')} flagged"
         return plan
 
 

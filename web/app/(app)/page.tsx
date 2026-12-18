@@ -10,7 +10,7 @@ import { INBOX_CHANGED } from "@/components/shell";
 import { useToast } from "@/components/toast";
 import { Button, EmptyState, ErrorState, InlineError, Kbd, LEVEL_INFO, LoadingRows, Section, Spinner, Tabs } from "@/components/ui";
 import { ApiError, approveInboxItem, getInboxItem, listInbox, rejectInboxItem } from "@/lib/api";
-import { ago, date, dateTime, humanize, money, pct } from "@/lib/format";
+import { ago, agoText, date, dateTime, humanize, money, pct } from "@/lib/format";
 import { useApi, useHotkeys } from "@/lib/hooks";
 import { invalidateLookups, loadLookups } from "@/lib/lookups";
 import { diff, validate, type Change } from "@/lib/schema";
@@ -150,7 +150,7 @@ export default function InboxPage() {
     },
   });
 
-  const counts = { open: filter === "open" ? items.length : undefined };
+  const counts = { open: filter === "open" && list.data ? items.length : undefined };
 
   return (
     <div className="flex h-[calc(100dvh-3.5rem)] min-h-0">
@@ -263,7 +263,7 @@ export default function InboxPage() {
               }
             }}
           />
-        ) : (
+        ) : !list.data ? null : (
           <EmptyState
             icon={<ScrollText className="size-4" />}
             title={items.length ? "Pick an item" : "All clear"}
@@ -451,7 +451,7 @@ function Detail({
             </span>
           )}
           <span>·</span>
-          <span title={dateTime(item.created_at)}>{ago(item.created_at)} ago</span>
+          <span title={dateTime(item.created_at)}>{agoText(item.created_at)}</span>
           {item.run_id ? (
             <>
               <span>·</span>

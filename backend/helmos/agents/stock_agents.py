@@ -16,6 +16,7 @@ from sqlalchemy import select
 
 from ..kernel.models import InboxItem
 from ..kernel.money import inr as _money
+from ..kernel.text import count, days
 from ..modules.inv import queries as IQ
 from ..modules.inv.models import StockBin, StockEntry, StockEntryLine, Warehouse
 from ..modules.inv.service import fmt_qty
@@ -213,7 +214,7 @@ class ReorderPlanner:
                         )
                     )
                     seen.add(key)
-        plan.summary = f"{len(plan.proposals)} draft(s), {len(plan.flags)} item(s) to reorder"
+        plan.summary = f"{count(len(plan.proposals), 'draft')}, {count(len(plan.flags), 'item')} to reorder"
         return plan
 
 
@@ -274,7 +275,7 @@ class ExpiryWatcher:
                             "lines": [{"sku": it.sku, "batch_no": b["batch"], "qty": str(-qty)}],
                         },
                         confidence=0.9,
-                        reason=f"Batch {b['batch']} expired {-b['days_left']} day(s) ago and cannot be shipped",
+                        reason=f"Batch {b['batch']} expired {days(-b['days_left'])} ago and cannot be shipped",
                         title=f"Write off expired {it.sku} batch {b['batch']} ({fmt_qty(qty)} {it.uom})",
                         evidence=ev,
                     )

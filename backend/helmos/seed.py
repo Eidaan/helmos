@@ -30,6 +30,8 @@ from .modules.gst.models import InwardInvoice
 from .modules.hr import service as hrs
 from .modules.inv import service as stock
 from .modules.inv.models import StockEntry, StockEntryLine
+from .modules.ledger import service as gl
+from .modules.ledger.models import JournalEntry, JournalLine
 from .modules.o2c.gst import gstin_check_char
 from .modules.o2c.models import Item
 
@@ -992,6 +994,41 @@ def _bill_email(po: dict[str, Any], today: date) -> dict[str, str]:
     }
 
 
+def _bank(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None:
+    """Last month's statement from the main bank, as the accountant downloaded it yesterday.
+
+    It holds every bank entry in the books for the period, plus two the books don't have
+    yet: the bank's own charges and a deposit from a customer, so the bank reco agent has
+    lines to match, a receipt to propose and something left to explain.
+    """
+    acct = _ctx(s, tenant_id, uid["farah"])
+    code = acct.config.coa.mapping.get("bank") or "1200"
+    start, end = today - timedelta(days=30), today - timedelta(days=1)
+    opening = gl.balances(acct, end=start - timedelta(days=1), codes=[code]).get(code, Decimal(0))
+    rows: list[tuple[date, str, Decimal, Decimal]] = []
+    for je, ln in s.execute(
+        select(JournalEntry, JournalLine)
+        .join(JournalLine, JournalLine.entry_id == JournalEntry.id)
+        .where(JournalLine.account_code == code, JournalEntry.date >= start, JournalEntry.date <= end)
+        .order_by(JournalEntry.date, JournalEntry.number)
+    ).all():
+        memo = " ".join(je.memo.upper().split())[:60]
+        rows.append((je.date, f"NEFT CR-{memo}" if ln.debit else f"NEFT DR-{memo}", ln.debit, ln.credit))
+    rows.append((end - timedelta(days=3), "CHGS INCL GST-NEFT CHARGES", Decimal(0), Decimal("177.00")))
+    rows.append((end, "NEFT CR-KONKAN RETAIL LLP-UTR8812044193", Decimal("12000.00"), Decimal(0)))
+    rows.sort(key=lambda r: r[0])
+    out = ["Date,Narration,Withdrawal,Deposit,Balance"]
+    bal = opening
+    for on, text, money_in, money_out in rows:
+        bal += money_in - money_out
+        out.append(f"{on:%d/%m/%Y},{text.replace(',', ' ')},{money_out or ''},{money_in or ''},{bal:.2f}")
+    _do(
+        acct,
+        "conn.import_bank_statement",
+        {"filename": f"sbi-{end:%b-%Y}.csv".lower(), "content": "\n".join(out) + "\n", "account": code},
+    )
+
+
 def seed_demo(s: Session, *, today: date | None = None, seed: int = 7, password: str = DEMO_PASSWORD) -> Demo:
     """Create the demo company and its history in ``s``. The caller commits."""
     rnd = random.Random(seed)
@@ -1208,6 +1245,7 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7, password:
     _gst(s, p.tenant_id, uid, today)
     _make(s, p.tenant_id, uid, today, cust["Narmada Hotels and Resorts"])
     _people(s, p.tenant_id, uid, today)
+    _bank(s, p.tenant_id, uid, today)
 
     # Let the agents do a morning's work so the inbox has something real in it.
     ops = _ctx(s, p.tenant_id, uid["neha"])
@@ -1224,6 +1262,7 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7, password:
     run_agent(ops, "production_planner", Trigger("schedule"))
     run_agent(ops, "payroll_prep", Trigger("schedule"))
     run_agent(ops, "payables_watch", Trigger("schedule"))
+    run_agent(ops, "bank_reco", Trigger("schedule"))
     # A dry run at a higher level, so the Trust page shows what L4 would have done.
     run_agent(ops, "collections", Trigger("schedule"), shadow=True, levels={"o2c.send_reminder": "L4"})
     ev.store(admin, ev.run_suites())

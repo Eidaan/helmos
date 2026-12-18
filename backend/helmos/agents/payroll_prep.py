@@ -20,6 +20,7 @@ from sqlalchemy import select
 
 from ..kernel.models import InboxItem
 from ..kernel.money import inr
+from ..kernel.text import count, days
 from ..modules.hr import service as hs
 from ..modules.hr.models import Employee, LeaveEntry, PayrollRun
 from .base import AgentCtx, Flag, Plan, Proposal, register
@@ -127,7 +128,7 @@ class PayrollPrep:
             plan.flags.append(
                 Flag(
                     f"Decide {e.name}'s {label}",
-                    f"{e.name} asked on {asked.isoformat()} for {hs.fmt_days(le.days)} day(s) from {le.from_date.isoformat()} "
+                    f"{e.name} asked on {asked.isoformat()} for {days(le.days)} from {le.from_date.isoformat()} "
                     f"to {le.to_date.isoformat()}.{unpaid}",
                     0.9,
                     {"employee": e.code, "kind": le.kind, "days": le.days, "from": le.from_date.isoformat()},
@@ -215,7 +216,7 @@ class PayrollPrep:
                 )
             )
 
-        plan.summary = f"{len(plan.proposals)} payroll(s) prepared, {_s(len(plan.flags), 'thing')} flagged"
+        plan.summary = f"{count(len(plan.proposals), 'payroll')} prepared, {_s(len(plan.flags), 'thing')} flagged"
         return plan
 
 

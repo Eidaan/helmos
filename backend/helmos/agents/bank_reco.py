@@ -22,6 +22,7 @@ from sqlalchemy import func, select
 
 from ..kernel.models import InboxItem
 from ..kernel.money import inr
+from ..kernel.text import count
 from ..modules.conn import service as cs
 from ..modules.conn.models import BankLine, BankStatement
 from ..modules.o2c.models import Customer, SalesInvoice
@@ -104,7 +105,7 @@ class BankReco:
                 if key not in seen:
                     plan.flags.append(
                         Flag(
-                            f"The {label} has {st.balance_breaks} balance break(s)",
+                            f"The {label} has {count(st.balance_breaks, 'balance break')}",
                             "The running balance on the file doesn't follow from the lines, so some lines are "
                             "missing or doubled. Get the statement again from the bank before relying on it.",
                             0.95,
@@ -128,16 +129,16 @@ class BankReco:
                         "conn.auto_match_bank",
                         {"statement_id": str(st.id)},
                         confidence=0.9,
-                        reason=f"{len(matchable)} open line(s) on the {label} each have exactly one book entry "
+                        reason=f"{count(len(matchable), 'open line')} on the {label} each have exactly one book entry "
                         "with the same amount on the same side within the date window.",
-                        title=f"Match {len(matchable)} bank line(s) on the {label}",
+                        title=f"Match {count(len(matchable), 'bank line')} on the {label}",
                         evidence={"statement": str(st.id), "lines": len(matchable)},
                     )
                 )
 
             # deposits with no book entry yet
+            taken = {ln.id for ln in matchable}
             if st.account_code == main_bank:
-                taken = {ln.id for ln in matchable}
                 for ln in open_lines:
                     if ln.id in taken or not ln.money_in or str(ln.id) in pending:
                         continue
@@ -162,6 +163,7 @@ class BankReco:
                     ).first()
                     fits = exact is not None or ln.money_in == owed
                     n_receipts += 1
+                    taken.add(ln.id)
                     plan.proposals.append(
                         Proposal(
                             "o2c.record_payment",
@@ -188,14 +190,15 @@ class BankReco:
                         )
                     )
 
-            stale = [ln for ln in open_lines if (today - ln.date).days >= stale_days]
+            # lines this run matches or proposes a receipt for are being dealt with already
+            stale = [ln for ln in open_lines if ln.id not in taken and (today - ln.date).days >= stale_days]
             if stale:
                 key = f"stale:{st.id}:{len(stale)}"
                 if key not in seen:
                     total = sum((ln.amount for ln in stale), Z)
                     plan.flags.append(
                         Flag(
-                            f"{len(stale)} bank line(s) on the {label} are still unexplained",
+                            f"{count(len(stale), 'bank line')} on the {label} are still unexplained",
                             f"They have been open {stale_days} days or more ({inr(total)} in all). Each one needs a "
                             "book entry, a match to an existing one, or a reason to ignore it.",
                             0.85,
@@ -230,8 +233,8 @@ class BankReco:
                     )
 
         plan.summary = (
-            f"{len(statements)} statement(s) checked; {n_matchable} line(s) ready to match, "
-            f"{n_receipts} receipt(s) proposed, {len(plan.flags)} flag(s)"
+            f"{count(len(statements), 'statement')} checked; {count(n_matchable, 'line')} ready to match, "
+            f"{count(n_receipts, 'receipt')} proposed, {count(len(plan.flags), 'flag')}"
         )
         return plan
 

@@ -23,6 +23,7 @@ from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState, NotFound
 from ...kernel.models import Tenant
 from ...kernel.settings import current_overrides, update_overrides, validated
+from ...kernel.text import count
 from ..inv.models import StockEntry
 from ..inv.service import seed_warehouses
 from ..ledger.models import JournalEntry
@@ -216,7 +217,7 @@ def set_custom_field(ctx: Ctx, inp: SetCustomField) -> dict[str, Any]:
         if inp.key not in (doc_over.get("properties") or {}):
             raise InvalidState(f"{inp.key} comes from the industry pack or does not exist, so it cannot be removed")
         if used:
-            raise InvalidState(f"{used} {inp.doc}(s) have a value in {inp.key}; clear those first")
+            raise InvalidState(f"{count(used, inp.doc + ' record')} have a value in {inp.key}; clear those first")
         del doc_over["properties"][inp.key]
         fields = {**(over.get("fields") or {}), inp.doc: doc_over}
         update_overrides(ctx, {**over, "fields": fields}, inp.reason, replace=True)
@@ -224,7 +225,9 @@ def set_custom_field(ctx: Ctx, inp: SetCustomField) -> dict[str, Any]:
     current = (ctx.config.fields.get(inp.doc) or {}).get("properties", {}).get(inp.key)
     schema = _schema(inp)
     if current and used and current.get("type") != schema["type"]:
-        raise InvalidState(f"{used} {inp.doc}(s) already hold {inp.key} as {current.get('type')}; keep that type")
+        raise InvalidState(
+            f"{count(used, inp.doc + ' record')} already hold {inp.key} as {current.get('type')}; keep that type"
+        )
     patch: dict[str, Any] = {"fields": {inp.doc: {"properties": {inp.key: schema}}}}
     if not ctx.config.fields.get(inp.doc):
         patch["fields"][inp.doc] |= {"type": "object", "additionalProperties": False}

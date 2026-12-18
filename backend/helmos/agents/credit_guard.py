@@ -7,6 +7,7 @@ from typing import ClassVar
 
 from sqlalchemy import func, select
 
+from ..kernel.text import count
 from ..modules.o2c.commands import UNPAID, exposure
 from ..modules.o2c.models import Customer, SalesInvoice
 from .base import AgentCtx, Flag, Plan, Proposal, register
@@ -63,7 +64,7 @@ class CreditGuard:
                         doc_id=str(c.id),
                     )
                 )
-        plan.summary = f"{len(plan.proposals)} hold(s) suggested, {len(plan.flags)} watch flag(s)"
+        plan.summary = f"{count(len(plan.proposals), 'hold')} suggested, {count(len(plan.flags), 'watch flag')}"
         return plan
 
 

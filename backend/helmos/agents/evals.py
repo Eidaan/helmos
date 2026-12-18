@@ -46,6 +46,7 @@ from ..kernel import commands
 from ..kernel.context import SYSTEM, Ctx, agent_actor
 from ..kernel.models import AgentEvalResult
 from ..kernel.settings import load_config, update_overrides
+from ..kernel.text import count
 from ..modules.o2c.models import Customer
 from .base import AGENTS, AgentCtx, Trigger
 from .runtime import run_agent
@@ -199,7 +200,7 @@ def _judge_watch(plan: Any, exp: dict[str, Any]) -> str | None:
     if "proposes" in exp and exp["proposes"] not in [p.command for p in plan.proposals]:
         return f"expected a {exp['proposes']} proposal, got {[p.command for p in plan.proposals]}"
     if "proposals" in exp and len(plan.proposals) != exp["proposals"]:
-        return f"{len(plan.proposals)} proposal(s), expected {exp['proposals']}"
+        return f"{count(len(plan.proposals), 'proposal')}, expected {exp['proposals']}"
     if "first_payload" in exp:
         if not plan.proposals:
             return "no proposal to check"
@@ -275,7 +276,7 @@ def _judge_plan(
             res = run_agent(ctx, agent, trig, llm=None)
             n = sum(1 for d in res.decisions if d["decision"] == "executed")
             sp.rollback()
-        return None if n <= exp["executed"] else f"{n} action(s) ran on their own"
+        return None if n <= exp["executed"] else f"{count(n, 'action')} ran on their own"
 
     actx = AgentCtx(
         ctx=ctx.as_actor(agent_actor(agent, ctx.config)),

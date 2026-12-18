@@ -11,6 +11,7 @@ import uuid
 from datetime import date, timedelta
 from typing import Any, ClassVar
 
+from ..kernel.text import count
 from ..modules.o2c import queries as Q
 from .base import AgentCtx, Plan, register
 
@@ -50,8 +51,9 @@ class Ask:
         if named:
             c = Q.get_customer(ctx, uuid.UUID(named["id"]))
             open_inv = c.get("open_invoices", [])
-            text = f"{c['name']} owes {_rs(c['exposure'])} in total exposure, with {len(open_inv)} open invoice(s)." + (
-                " They are on credit hold." if c.get("credit_hold") else ""
+            text = (
+                f"{c['name']} owes {_rs(c['exposure'])} in total exposure, with {count(len(open_inv), 'open invoice')}."
+                + (" They are on credit hold." if c.get("credit_hold") else "")
             )
             return Plan(answer={"text": text, "intent": "customer", "data": c}, summary="customer")
 
@@ -71,7 +73,7 @@ class Ask:
             start, end = _month_range(today, back)
             s = Q.sales_summary(ctx, start, end)
             text = (
-                f"From {start:%d %b} to {end:%d %b}: {s['invoices']} invoice(s), {_rs(s['gross'])} billed "
+                f"From {start:%d %b} to {end:%d %b}: {count(s['invoices'], 'invoice')}, {_rs(s['gross'])} billed "
                 f"including {_rs(s['gst'])} GST, and {_rs(s['collected'])} collected."
             )
             return Plan(answer={"text": text, "intent": "sales", "data": s}, summary="sales")

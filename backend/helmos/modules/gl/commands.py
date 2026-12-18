@@ -21,6 +21,7 @@ from sqlalchemy.orm import aliased
 from ...kernel.commands import command
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState, NotFound
+from ...kernel.text import count
 from ..ledger import service as gl
 from ..ledger.models import Account, JournalEntry, PeriodLock
 from . import schemas as S
@@ -101,7 +102,7 @@ def update_account(ctx: Ctx, inp: S.UpdateAccount) -> dict[str, Any]:
             select(func.count()).select_from(Account).where(Account.parent_code == acc.code, Account.is_active)
         ).scalar_one()
         if live_children:
-            raise InvalidState(f"{acc.code} still has {live_children} active sub-account(s)")
+            raise InvalidState(f"{acc.code} still has {count(live_children, 'active sub-account')}")
     if inp.is_active is not None:
         acc.is_active = inp.is_active
     ctx.session.flush()
@@ -224,7 +225,7 @@ def lock_period(ctx: Ctx, inp: S.LockPeriod) -> dict[str, Any]:
         ).scalar_one()
         if drafts:
             raise InvalidState(
-                f"{drafts} draft invoice(s) are dated on or before {inp.through.isoformat()}; "
+                f"{count(drafts, 'draft invoice')} are dated on or before {inp.through.isoformat()}; "
                 "submit or redate them first"
             )
     ctx.session.add(
