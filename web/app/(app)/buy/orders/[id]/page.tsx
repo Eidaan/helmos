@@ -1,14 +1,16 @@
 "use client";
 
-import { Ban, Check, FileText, Lock, PackageCheck } from "lucide-react";
+import { Ban, Check, FileText, Lock, PackageCheck, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { ActivityTimeline } from "@/components/activity";
 import { actorName, FigureRow, reportOutcome } from "@/components/books";
 import { Note } from "@/components/books-actions";
-import { billHref, BillStatusBadge, BuyError, BuyOff, buyOff, CAN_CANCEL_PO, CAN_CLOSE_PO, CAN_CREATE_BILL, CAN_RECEIVE, CAN_SUBMIT_PO, PoStatusBadge, ReceivedBar, SupplierLink } from "@/components/buy";
+import { billHref, BillStatusBadge, BuyError, BuyOff, buyOff, CAN_CANCEL_PO, CAN_CLOSE_PO, CAN_CREATE_BILL, CAN_RECEIVE, CAN_RETURN_GOODS, CAN_SUBMIT_PO, PoStatusBadge, ReceivedBar, returnHref, SupplierLink } from "@/components/buy";
 import { NewBillSheet, OrderReasonSheet, ReceiveGoodsSheet, type OrderChange } from "@/components/buy-actions";
+import { RETURN_REASON, ReturnGoodsSheet } from "@/components/buy-notes";
+import { DocFlowCard } from "@/components/doc-flow";
 import { AgentDraftedBy } from "@/components/stock";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, KV, LoadingRows, PageHeader, Section } from "@/components/ui";
@@ -16,7 +18,7 @@ import { ApiError, getPurchaseOrder, submitPurchaseOrder } from "@/lib/api";
 import { date, money, qty, rate, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
-import type { PurchaseOrderDetail } from "@/lib/types";
+import type { PurchaseOrderDetail, PurchaseReturnReason } from "@/lib/types";
 
 const BACK = { href: "/buy/orders", label: "Purchase orders" };
 
@@ -26,7 +28,7 @@ export default function PurchaseOrderPage() {
   const toast = useToast();
   const order = useApi(() => getPurchaseOrder(id), [id]);
   const [busy, setBusy] = useState(false);
-  const [sheet, setSheet] = useState<"receive" | "bill" | null>(null);
+  const [sheet, setSheet] = useState<"receive" | "bill" | "return" | null>(null);
   const [change, setChange] = useState<OrderChange | null>(null);
   const po = order.data;
 
@@ -56,6 +58,8 @@ export default function PurchaseOrderPage() {
   const canBill = placed && can(CAN_CREATE_BILL);
   const canClose = placed && can(CAN_CLOSE_PO);
   const canCancel = (po.status === "draft" || po.status === "open") && !touched && can(CAN_CANCEL_PO);
+  const returnable = po.receipts.some((g) => g.lines.some((l) => toNumber(l.qty) > toNumber(l.returned_qty)));
+  const canReturn = po.status !== "draft" && po.status !== "cancelled" && returnable && can(CAN_RETURN_GOODS);
 
   const submit = async () => {
     setBusy(true);
@@ -93,6 +97,11 @@ export default function PurchaseOrderPage() {
                 <Lock className="size-3.5" /> Close
               </Button>
             ) : null}
+            {canReturn ? (
+              <Button onClick={() => setSheet("return")}>
+                <Undo2 className="size-3.5" /> Return goods
+              </Button>
+            ) : null}
             {canBill ? (
               <Button variant={po.status === "received" ? "primary" : "secondary"} onClick={() => setSheet("bill")}>
                 <FileText className="size-3.5" /> Book bill
@@ -125,7 +134,9 @@ export default function PurchaseOrderPage() {
 
           <LinesCard po={po} />
           <ReceiptsCard po={po} />
+          <ReturnsCard po={po} />
           <BillsCard po={po} />
+          {po.status !== "draft" ? <DocFlowCard area="buy" kind="purchase_orders" id={po.id} /> : null}
         </div>
 
         <aside className="min-w-0">
@@ -135,6 +146,7 @@ export default function PurchaseOrderPage() {
         </aside>
       </div>
 
+      {canReturn ? <ReturnGoodsSheet open={sheet === "return"} onClose={() => setSheet(null)} po={po} onDone={order.reload} /> : null}
       <ReceiveGoodsSheet open={sheet === "receive"} onClose={() => setSheet(null)} po={po} onDone={order.reload} />
       {canBill ? <NewBillSheet open={sheet === "bill"} onClose={() => setSheet(null)} supplierId={po.supplier?.id} poId={po.id} /> : null}
       <OrderReasonSheet open={!!change} onClose={() => setChange(null)} po={po} change={change ?? "close"} onDone={order.reload} />
@@ -201,6 +213,7 @@ function LinesCard({ po }: { po: PurchaseOrderDetail }) {
                 <td className="num">{l.stocked ? <Done value={l.received_qty} of={l.qty} /> : <span className="text-fg-subtle" title="Billed straight against the order">n/a</span>}</td>
                 <td className="num">
                   <Done value={l.billed_qty} of={l.qty} />
+                  {toNumber(l.returned_qty) ? <div className="text-[11px] text-fg-subtle">{qty(l.returned_qty)} sent back</div> : null}
                 </td>
                 <td className="num text-fg-muted">{money(l.rate)}</td>
                 <td className="num text-fg-muted">{rate(l.gst_rate)}</td>
@@ -236,6 +249,7 @@ function ReceiptsCard({ po }: { po: PurchaseOrderDetail }) {
                 <th>Number</th>
                 <th>Date</th>
                 <th>Supplier&apos;s challan</th>
+                <th className="num">Sent back</th>
                 <th className="num">Value</th>
               </tr>
             </thead>
@@ -245,6 +259,7 @@ function ReceiptsCard({ po }: { po: PurchaseOrderDetail }) {
                   <td className="font-medium whitespace-nowrap">{g.number}</td>
                   <td className="whitespace-nowrap text-fg-muted">{date(g.date)}</td>
                   <td className="font-mono text-[12px] text-fg-muted">{g.challan || "—"}</td>
+                  <td className="num text-fg-muted">{g.lines.some((l) => toNumber(l.returned_qty)) ? qty(g.lines.reduce((t, l) => t + toNumber(l.returned_qty), 0)) : "—"}</td>
                   <td className="num">{money(g.value)}</td>
                 </tr>
               ))}
@@ -252,6 +267,42 @@ function ReceiptsCard({ po }: { po: PurchaseOrderDetail }) {
           </table>
         </div>
       )}
+    </Card>
+  );
+}
+
+function ReturnsCard({ po }: { po: PurchaseOrderDetail }) {
+  if (!po.returns.length) return null;
+  return (
+    <Card title="Returns to the supplier">
+      <div className="overflow-x-auto">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Number</th>
+              <th>Date</th>
+              <th>Why</th>
+              <th className="num">Qty</th>
+              <th className="num">Value</th>
+            </tr>
+          </thead>
+          <tbody>
+            {po.returns.map((r) => (
+              <tr key={r.id}>
+                <td className="font-medium whitespace-nowrap">
+                  <Link href={returnHref(r.id)} className="hover:underline">
+                    {r.number}
+                  </Link>
+                </td>
+                <td className="whitespace-nowrap text-fg-muted">{date(r.date)}</td>
+                <td className="text-fg-muted">{RETURN_REASON[r.reason as PurchaseReturnReason] ?? r.reason}</td>
+                <td className="num">{qty(r.qty)}</td>
+                <td className="num">{money(r.value)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </Card>
   );
 }

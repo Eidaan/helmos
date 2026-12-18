@@ -18,4 +18,6 @@ numbering:
   goods_receipt: "GRN/{fy}/{seq:05d}"
   purchase_bill: "PB/{fy}/{seq:05d}"
   supplier_payment: "PV/{fy}/{seq:05d}"
+  purchase_return: "PRT/{fy}/{seq:05d}"
+  supplier_debit_note: "PDN/{fy}/{seq:05d}"
   tds_deposit: "TDS/{fy}/{seq:03d}"

@@ -382,6 +382,25 @@ def receivables_check(ctx: Ctx) -> dict[str, Any]:
     return {"account": code, "ledger": ledger, "subledger": sub, "difference": ledger - sub}
 
 
+def payables_check(ctx: Ctx) -> dict[str, Any]:
+    """The trade payables control account against the supplier ledger (open bills less advances
+    and open debit notes)."""
+    from ..p2p.models import PurchaseBill, SupplierDebitNote, SupplierPayment
+    from ..p2p.service import OPEN_BILL
+
+    code = ctx.config.coa.mapping["payable"]
+    ledger = -gl.balances(ctx, codes=[code]).get(code, ZERO)
+    open_items = ctx.session.execute(
+        select(func.coalesce(func.sum(PurchaseBill.outstanding), 0)).where(PurchaseBill.status.in_(OPEN_BILL))
+    ).scalar_one()
+    advances = ctx.session.execute(select(func.coalesce(func.sum(SupplierPayment.unallocated), 0))).scalar_one()
+    notes = ctx.session.execute(
+        select(func.coalesce(func.sum(SupplierDebitNote.unapplied), 0)).where(SupplierDebitNote.status == "open")
+    ).scalar_one()
+    sub = Decimal(open_items) - Decimal(advances) - Decimal(notes)
+    return {"account": code, "ledger": ledger, "subledger": sub, "difference": ledger - sub}
+
+
 def output_gst_check(ctx: Ctx) -> dict[str, Any]:
     """Output GST in the ledger against tax on live invoices less credit notes, less GST already paid."""
     from ..o2c.models import CreditNote, SalesInvoice

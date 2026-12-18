@@ -161,6 +161,17 @@ import type {
   SupplierPaymentRef,
   SupplierSummary,
   SupplierTdsReport,
+  GoodsReceiptRow,
+  PurchaseReturnSummary,
+  PurchaseReturnDetail,
+  SupplierDebitNoteSummary,
+  SupplierDebitNoteDetail,
+  PurchaseFlowKind,
+  PurchaseReturnReason,
+  DebitNoteReason,
+  DebitNoteRef,
+  PurchaseReturnRef,
+  SupplierCreditApplied,
   TdsDeposited,
 } from "./types";
 
@@ -880,6 +891,13 @@ export const getPurchaseBill = (id: string) => get<PurchaseBillDetail>(`/p2p/bil
 export const getPayables = (withinDays?: number) => get<Payables>("/p2p/payables", { within_days: withinDays });
 export const listSupplierPayments = (opts: { supplier_id?: string } = {}) => get<SupplierPayment[]>("/p2p/payments", opts);
 export const getSupplierTds = () => get<SupplierTdsReport>("/p2p/tds");
+export const listGoodsReceipts = (opts: { supplier_id?: string; q?: string } = {}) => get<GoodsReceiptRow[]>("/p2p/receipts", opts);
+export const listPurchaseReturns = (opts: { supplier_id?: string } = {}) => get<PurchaseReturnSummary[]>("/p2p/returns", opts);
+export const getPurchaseReturn = (id: string) => get<PurchaseReturnDetail>(`/p2p/returns/${encodeURIComponent(id)}`);
+export const listSupplierDebitNotes = (opts: { status?: "open" | "applied"; supplier_id?: string } = {}) => get<SupplierDebitNoteSummary[]>("/p2p/debit-notes", opts);
+export const getSupplierDebitNote = (id: string) => get<SupplierDebitNoteDetail>(`/p2p/debit-notes/${encodeURIComponent(id)}`);
+export const getPurchaseDocFlow = (kind: PurchaseFlowKind, id: string) => get<{ nodes: FlowNode[] }>(`/p2p/docs/${kind}/${encodeURIComponent(id)}/flow`);
+export const getPurchaseDocJournals = (kind: PurchaseFlowKind, id: string) => get<JournalDetail[]>(`/p2p/docs/${kind}/${encodeURIComponent(id)}/journals`);
 
 /* ------------------------------------------------------------------ procure to pay commands */
 
@@ -936,6 +954,8 @@ export const receiveGoods = (payload: { po_id: string; date?: string; warehouse?
 /** One of po_line_id, sku or account; an expense (account) line needs its gst_rate. */
 export interface BillLineIn {
   po_line_id?: string;
+  /** A freight or clearing charge on this goods receipt: it goes into the cost of those goods. */
+  receipt_id?: string;
   sku?: string;
   account?: string;
   description?: string;
@@ -970,7 +990,35 @@ export const recordSupplierPayment = (payload: {
   mode: SupplierPaymentMode;
   reference?: string;
   allocations?: { bill_id: string; amount: string }[];
+  /** An advance: kept unapplied until it is set against a bill. */
+  on_account?: boolean;
 }) => runCommand<SupplierPaymentRef>("p2p.record_payment", payload);
+
+/** Send goods back against a receipt; a billed quantity raises a debit note on its bill. */
+export const returnGoods = (payload: {
+  receipt_id: string;
+  date?: string;
+  reason: PurchaseReturnReason;
+  supplier_note_no?: string;
+  transporter?: string;
+  vehicle_no?: string;
+  notes?: string;
+  lines: { receipt_line_id: string; qty: string }[];
+}) => runCommand<PurchaseReturnRef>("p2p.return_goods", payload);
+
+/** Reduce a booked bill for a price difference or a discount agreed after it was booked. */
+export const raiseSupplierDebitNote = (payload: {
+  bill_id: string;
+  date?: string;
+  reason: DebitNoteReason;
+  supplier_note_no?: string;
+  notes?: string;
+  lines: { bill_line_id: string; qty: string; rate: string }[];
+}) => runCommand<DebitNoteRef>("p2p.raise_debit_note", payload);
+
+/** Set an advance or an open debit note against open bills; no new journal entry. */
+export const applySupplierCredit = (payload: { source: "payment" | "debit_note"; source_id: string; date?: string; allocations?: { bill_id: string; amount: string }[] }) =>
+  runCommand<SupplierCreditApplied>("p2p.apply_supplier_credit", payload);
 
 /** Each bill paid in full, one payment per supplier, into the account on the supplier master. */
 export const payBills = (payload: { bill_ids: string[]; date?: string; mode: Exclude<SupplierPaymentMode, "cash">; reference?: string }) =>

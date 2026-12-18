@@ -2,20 +2,26 @@
 
 import clsx from "clsx";
 import Link from "next/link";
-import { getDocFlow, getDocJournals } from "@/lib/api";
+import { getDocFlow, getDocJournals, getPurchaseDocFlow, getPurchaseDocJournals } from "@/lib/api";
 import { date, money, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
-import type { DocKind, FlowKind, FlowNode } from "@/lib/types";
+import type { DocKind, FlowKind, FlowNode, PurchaseFlowKind } from "@/lib/types";
 import { Card, ErrorState, LoadingRows, StatusBadge } from "./ui";
 
-const NODE_LABEL: Record<FlowKind, string> = {
+const NODE_LABEL: Record<FlowKind | PurchaseFlowKind, string> = {
   quotes: "Quote",
   sales_orders: "Sales order",
   deliveries: "Delivery",
   invoices: "Invoice",
   credit_notes: "Credit note",
   payments: "Receipt",
+  purchase_orders: "Purchase order",
+  goods_receipts: "Goods receipt",
+  purchase_returns: "Return to supplier",
+  purchase_bills: "Bill",
+  supplier_debit_notes: "Debit note",
+  supplier_payments: "Payment",
 };
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -25,21 +31,39 @@ const SOURCE_LABEL: Record<string, string> = {
   delivery: "Cost of goods",
   invoice_cost: "Cost of goods",
   payment: "Receipt",
+  stock_entry: "Into stock",
+  purchase_bill: "Bill",
+  purchase_return: "Goods back",
+  supplier_debit_note: "Debit note",
+  supplier_payment: "Payment",
+  landed_cost: "Landed cost",
+};
+
+const BUY_HREF: Partial<Record<PurchaseFlowKind, string>> = {
+  purchase_orders: "/buy/orders",
+  purchase_returns: "/buy/returns",
+  purchase_bills: "/buy/bills",
+  supplier_debit_notes: "/buy/debit-notes",
 };
 
 function href(n: FlowNode): string | null {
-  if (n.kind === "deliveries" || n.kind === "payments") return null;
+  if (n.kind in BUY_HREF) return `${BUY_HREF[n.kind as PurchaseFlowKind]}/${n.id}`;
+  if (n.kind === "deliveries" || n.kind === "payments" || n.kind === "goods_receipts" || n.kind === "supplier_payments") return null;
   return `/sales/${n.kind}/${n.id}`;
 }
 
 function label(n: FlowNode): string {
   if (n.kind === "invoices" && n.doc_kind === "debit_note") return "Debit note";
+  if (n.kind === "purchase_bills" && n.landed_cost) return "Freight bill";
   return NODE_LABEL[n.kind];
 }
 
-/** Every linked document from the quote down to receipts, with the journal entries each one posted. */
-export function DocFlowCard({ kind, id }: { kind: FlowKind; id: string }) {
-  const flow = useApi(() => getDocFlow(kind, id), [kind, id]);
+type FlowProps = { kind: FlowKind; id: string; area?: "sales" } | { kind: PurchaseFlowKind; id: string; area: "buy" };
+
+/** Every linked document, order down to payments, with the journal entries each one posted. */
+export function DocFlowCard(props: FlowProps) {
+  const { kind, id } = props;
+  const flow = useApi(() => (props.area === "buy" ? getPurchaseDocFlow(props.kind, id) : getDocFlow(props.kind, id)), [kind, id]);
   const { can } = useSession();
   const journals = can("read:gl.journals");
   return (
@@ -68,7 +92,7 @@ export function DocFlowCard({ kind, id }: { kind: FlowKind; id: string }) {
                   <span>{title}</span>
                 )}
                 <span className="text-fg-subtle">{date(n.date)}</span>
-                {n.status && n.kind !== "payments" ? <StatusBadge status={n.status} /> : null}
+                {n.status && n.kind !== "payments" && n.kind !== "supplier_payments" && n.status !== "posted" ? <StatusBadge status={n.status} /> : null}
                 {n.reason ? <span className="text-[12px] text-fg-muted">{n.reason.replace(/_/g, " ")}</span> : null}
                 {journals && n.journals.length ? (
                   <span className="flex flex-wrap gap-1.5">
@@ -81,7 +105,7 @@ export function DocFlowCard({ kind, id }: { kind: FlowKind; id: string }) {
                 ) : null}
                 <span className="ml-auto tabular-nums">
                   {n.applied !== undefined && n.applied !== null ? <span className="text-fg-muted">applied </span> : null}
-                  {n.kind === "deliveries" && n.applied == null ? <span className="text-fg-muted">goods out</span> : money(n.applied ?? n.amount ?? 0)}
+                  {n.kind === "deliveries" && n.applied == null ? <span className="text-fg-muted">goods out</span> : n.kind === "purchase_returns" ? <span className="text-fg-muted">{money(n.amount ?? 0)} back</span> : money(n.applied ?? n.amount ?? 0)}
                 </span>
               </li>
             );
@@ -93,10 +117,11 @@ export function DocFlowCard({ kind, id }: { kind: FlowKind; id: string }) {
 }
 
 /** The journal entries one document posted, line by line, so the accounting is visible where the document is. */
-export function DocJournalsCard({ kind, id }: { kind: DocKind; id: string }) {
+export function DocJournalsCard(props: { kind: DocKind; id: string; area?: "sales" } | { kind: PurchaseFlowKind; id: string; area: "buy" }) {
+  const { kind, id } = props;
   const { can } = useSession();
   const allowed = can("read:gl.journals");
-  const js = useApi(allowed ? () => getDocJournals(kind, id) : null, [kind, id, allowed]);
+  const js = useApi(allowed ? () => (props.area === "buy" ? getPurchaseDocJournals(props.kind, id) : getDocJournals(props.kind, id)) : null, [kind, id, allowed]);
   if (!allowed) return null;
   return (
     <Card title="Accounting entries">

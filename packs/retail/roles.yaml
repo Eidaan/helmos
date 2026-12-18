@@ -50,6 +50,7 @@ roles:
       - inv.submit_stock_entry
       - inv.cancel_stock_entry
       - p2p.receive_goods
+      - p2p.return_goods
       - read:p2p.orders
       - o2c.create_delivery
       - o2c.submit_delivery
@@ -80,7 +81,10 @@ roles:
       - p2p.update_supplier
       - p2p.create_bill
       - p2p.submit_bill
+      - p2p.raise_debit_note
+      - p2p.return_goods
       - p2p.record_payment
+      - p2p.apply_supplier_credit
       - p2p.pay_bills
       - p2p.deposit_tds
       - gl.settle_gst

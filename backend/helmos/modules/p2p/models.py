@@ -6,6 +6,9 @@
 * ``purchase_bills`` and lines: the supplier's invoice, matched to the order and the receipt.
 * ``supplier_payments`` and allocations: money paid to suppliers and the bills it settled.
 * ``tds_deposits``: tax deducted on bills and paid to the government.
+* ``purchase_returns`` and lines: goods sent back to a supplier out of a goods receipt.
+* ``supplier_debit_notes``, lines and allocations: what a supplier owes back on a bill
+  (goods returned, or a price reduced), and the bills it was set against.
 """
 
 from __future__ import annotations
@@ -105,6 +108,8 @@ class PurchaseOrderLine(TenantMixin, Base):
     # Value received but not yet billed, at the order rate (what sits in goods received not invoiced).
     received_value: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
     billed_value: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    # Billed goods later sent back (covered by debit notes). Unbilled returns reduce received_qty.
+    returned_qty: Mapped[Decimal] = mapped_column(QTY, nullable=False, default=Z)
 
 
 class GoodsReceipt(TenantMixin, Base):
@@ -142,6 +147,7 @@ class GoodsReceiptLine(TenantMixin, Base):
     rate: Mapped[Decimal] = mapped_column(COST, nullable=False)
     value: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     batch_no: Mapped[str | None] = mapped_column(String(40))
+    returned_qty: Mapped[Decimal] = mapped_column(QTY, nullable=False, default=Z)
 
 
 class PurchaseBill(TenantMixin, Base):
@@ -213,6 +219,15 @@ class PurchaseBillLine(TenantMixin, Base):
     igst: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
     # The part of this line that clears goods received not invoiced, at the order rate.
     grni_value: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    # Quantity and value already taken back by debit notes.
+    debited_qty: Mapped[Decimal] = mapped_column(QTY, nullable=False, default=Z)
+    debited_value: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    # Landed cost: freight, loading or clearing billed on goods already received. The cost is
+    # added to the stock still on hand from that receipt; the rest goes to cost of goods sold.
+    receipt_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("goods_receipts.id"), index=True
+    )
+    landed: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
 
 
 class SupplierPayment(TenantMixin, Base):
@@ -261,3 +276,120 @@ class TdsDeposit(TenantMixin, Base):
     journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     created_by: Mapped[str] = mapped_column(String(80), nullable=False)
     created_at: Mapped[datetime] = created_at()
+
+
+class PurchaseReturn(TenantMixin, Base):
+    __tablename__ = "purchase_returns"
+    __table_args__ = (UniqueConstraint("tenant_id", "number", name="uq_purchase_returns_number"),)
+    id: Mapped[uuid.UUID] = uuid_pk()
+    number: Mapped[str] = mapped_column(String(40), nullable=False)
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
+    supplier_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("suppliers.id"), index=True, nullable=False
+    )
+    po_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("purchase_orders.id"), index=True)
+    receipt_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("goods_receipts.id"), index=True, nullable=False
+    )
+    warehouse_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("warehouses.id"), nullable=False)
+    reason: Mapped[str] = mapped_column(String(20), nullable=False)  # damaged | wrong_item | excess | quality | other
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="posted")
+    value: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)  # stock value that left
+    transporter: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    vehicle_no: Mapped[str] = mapped_column(String(20), nullable=False, default="")
+    journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = created_at()
+    lines: Mapped[list[PurchaseReturnLine]] = relationship(
+        cascade="all, delete-orphan", order_by="PurchaseReturnLine.line_no"
+    )
+
+
+class PurchaseReturnLine(TenantMixin, Base):
+    __tablename__ = "purchase_return_lines"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    return_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("purchase_returns.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    line_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    receipt_line_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("goods_receipt_lines.id"), index=True, nullable=False
+    )
+    po_line_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("purchase_order_lines.id"))
+    item_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("items.id"), nullable=False)
+    qty: Mapped[Decimal] = mapped_column(QTY, nullable=False)
+    unbilled_qty: Mapped[Decimal] = mapped_column(QTY, nullable=False, default=Z)  # the rest is on debit notes
+    cost: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)  # stock value issued
+
+
+class SupplierDebitNote(TenantMixin, Base):
+    __tablename__ = "supplier_debit_notes"
+    __table_args__ = (UniqueConstraint("tenant_id", "number", name="uq_supplier_debit_notes_number"),)
+    id: Mapped[uuid.UUID] = uuid_pk()
+    number: Mapped[str] = mapped_column(String(40), nullable=False)
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
+    supplier_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("suppliers.id"), index=True, nullable=False
+    )
+    bill_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("purchase_bills.id"), index=True, nullable=False
+    )
+    return_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("purchase_returns.id"), index=True
+    )
+    reason: Mapped[str] = mapped_column(String(20), nullable=False)  # return | price | discount | shortage
+    # The supplier's own credit note for this, when they have sent one (it is what reaches GSTR-2B).
+    supplier_note_no: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    # open | applied
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open", index=True)
+    subtotal: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    cgst: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    sgst: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    igst: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)  # off what is owed to the supplier
+    unapplied: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    inward_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("inward_invoices.id"))
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = created_at()
+    lines: Mapped[list[SupplierDebitNoteLine]] = relationship(
+        cascade="all, delete-orphan", order_by="SupplierDebitNoteLine.line_no"
+    )
+    allocations: Mapped[list[SupplierDebitNoteAllocation]] = relationship(cascade="all, delete-orphan")
+
+
+class SupplierDebitNoteLine(TenantMixin, Base):
+    __tablename__ = "supplier_debit_note_lines"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    note_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("supplier_debit_notes.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    line_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    bill_line_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("purchase_bill_lines.id"), index=True, nullable=False
+    )
+    description: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    hsn: Mapped[str] = mapped_column(String(8), nullable=False, default="")
+    qty: Mapped[Decimal] = mapped_column(QTY, nullable=False)
+    rate: Mapped[Decimal] = mapped_column(COST, nullable=False)
+    gst_rate: Mapped[Decimal] = mapped_column(RATE, nullable=False)
+    taxable: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    cgst: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    sgst: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    igst: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    cost: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)  # stock value returned, if any
+
+
+class SupplierDebitNoteAllocation(TenantMixin, Base):
+    __tablename__ = "supplier_debit_note_allocations"
+    id: Mapped[uuid.UUID] = uuid_pk()
+    note_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("supplier_debit_notes.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    bill_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("purchase_bills.id"), index=True, nullable=False
+    )
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)

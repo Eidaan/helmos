@@ -41,6 +41,7 @@ def test_demo_seed_builds_a_believable_company() -> None:
         assert gl.locked_through(ctx) == date(2026, 10, 31)
         assert GQ.balance_sheet(ctx, date(2026, 12, 11))["balanced"]
         assert GQ.receivables_check(ctx)["difference"] == 0
+        assert GQ.payables_check(ctx)["difference"] == 0
         assert GQ.output_gst_check(ctx)["difference"] == 0
         assert GQ.gst_summary(ctx, date(2026, 10, 1), date(2026, 10, 31))["paid"] is not None
         assert any(i.title.startswith("Check journal") for i in flagged)

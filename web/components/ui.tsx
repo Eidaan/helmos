@@ -86,6 +86,7 @@ const STATUS_TONE: Record<string, Tone> = {
   approved: "ok",
   done: "ok",
   executed: "ok",
+  applied: "ok",
   partly_paid: "warn",
   unpaid: "warn",
   pending_approval: "warn",

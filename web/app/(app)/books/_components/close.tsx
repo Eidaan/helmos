@@ -15,7 +15,7 @@ export function CloseTab({ version, onChanged }: { version: number; onChanged: (
   const [closing, setClosing] = useState(false);
   const status = useApi(getCloseStatus, [version]);
   const d = status.data;
-  const allAgree = d ? toNumber(d.checks.receivables.difference) === 0 && toNumber(d.checks.output_gst.difference) === 0 : false;
+  const allAgree = d ? toNumber(d.checks.receivables.difference) === 0 && toNumber(d.checks.output_gst.difference) === 0 && toNumber(d.checks.payables?.difference ?? 0) === 0 : false;
 
   return (
     <div className="space-y-6 px-5 py-6 md:px-8">
@@ -76,6 +76,12 @@ export function CloseTab({ version, onChanged }: { version: number; onChanged: (
               <FigureRow label="Ledger" hint={`accounts ${d.checks.output_gst.accounts.join(", ")}`} value={money(d.checks.output_gst.ledger)} />
               <FigureRow label="Expected from invoices" value={money(d.checks.output_gst.expected)} />
             </CheckCard>
+            {d.checks.payables ? (
+              <CheckCard title="Payables" difference={d.checks.payables.difference} explain="The payables account against the supplier ledger: open bills less advances paid and debit notes not yet set off.">
+                <FigureRow label="Ledger" hint={`account ${d.checks.payables.account}`} value={money(d.checks.payables.ledger)} />
+                <FigureRow label="Supplier ledger" value={money(d.checks.payables.subledger)} />
+              </CheckCard>
+            ) : null}
           </div>
 
           <Card title="History">

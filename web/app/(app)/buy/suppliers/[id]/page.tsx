@@ -2,6 +2,7 @@
 
 import clsx from "clsx";
 import { FileText, Landmark, Plus, ShieldAlert, Wallet } from "lucide-react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { ActivityTimeline } from "@/components/activity";
@@ -11,8 +12,11 @@ import {
   BuyError,
   BuyOff,
   buyOff,
+  CAN_APPLY_CREDIT,
   CAN_CREATE_BILL,
   CAN_CREATE_PO,
+  debitNoteHref,
+  returnHref,
   CAN_RECORD_PAYMENT,
   CAN_SET_BANK,
   MatchBadge,
@@ -23,12 +27,13 @@ import {
   ReceivedBar,
 } from "@/components/buy";
 import { NewBillSheet, NewPurchaseOrderSheet, RecordSupplierPaymentSheet, SupplierBankSheet } from "@/components/buy-actions";
+import { ApplySupplierCreditSheet, noteReason, RETURN_REASON } from "@/components/buy-notes";
 import { Badge, Button, Card, KV, LoadingRows, PageHeader, Section, Stat } from "@/components/ui";
 import { getSupplier } from "@/lib/api";
 import { date, money, moneyShort, stateName, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
-import type { SupplierDetail } from "@/lib/types";
+import type { SupplierCredit, SupplierDetail } from "@/lib/types";
 
 const BACK = { href: "/buy/suppliers", label: "Suppliers" };
 
@@ -37,6 +42,7 @@ export default function SupplierPage() {
   const { can } = useSession();
   const supplier = useApi(() => getSupplier(id), [id]);
   const [sheet, setSheet] = useState<"bank" | "order" | "bill" | "pay" | null>(null);
+  const [credit, setCredit] = useState<SupplierCredit | null>(null);
   const s = supplier.data;
 
   if (supplier.loading && !s) return <LoadingRows rows={12} />;
@@ -80,7 +86,7 @@ export default function SupplierPage() {
         }
         actions={
           <>
-            {can(CAN_RECORD_PAYMENT) && openBills.length ? (
+            {can(CAN_RECORD_PAYMENT) ? (
               <Button onClick={() => setSheet("pay")}>
                 <Wallet className="size-3.5" /> Record payment
               </Button>
@@ -103,7 +109,11 @@ export default function SupplierPage() {
       <div className="grid gap-6 px-5 py-6 md:px-8 xl:grid-cols-[1fr_320px]">
         <div className="min-w-0 space-y-6">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Stat label="Owed" value={moneyShort(owed)} hint={`${openBills.length} open ${openBills.length === 1 ? "bill" : "bills"}`} />
+            <Stat
+              label="Owed"
+              value={moneyShort(owed)}
+              hint={toNumber(s.unapplied_credit) ? `${moneyShort(s.unapplied_credit)} in advances and notes to set off` : `${openBills.length} open ${openBills.length === 1 ? "bill" : "bills"}`}
+            />
             <Stat label="Past due" value={overdue ? moneyShort(overdue) : "—"} tone={overdue ? "danger" : undefined} hint={`Terms ${s.payment_terms_days} days`} />
             <Stat label="Open orders" value={openOrders.length} hint={openOrders.length ? moneyShort(openOrders.reduce((t, o) => t + toNumber(o.grand_total), 0)) : "None waiting"} />
           </div>
@@ -116,8 +126,10 @@ export default function SupplierPage() {
             </div>
           </Card>
 
+          {s.open_credits.length ? <CreditsCard supplier={s} canApply={can(CAN_APPLY_CREDIT)} onApply={setCredit} /> : null}
           <BillsCard supplier={s} />
           <OrdersCard supplier={s} />
+          {s.debit_notes.length || s.returns.length ? <NotesCard supplier={s} /> : null}
         </div>
 
         <aside className="min-w-0">
@@ -131,6 +143,7 @@ export default function SupplierPage() {
       <NewPurchaseOrderSheet open={sheet === "order"} onClose={() => setSheet(null)} supplierId={s.id} />
       <NewBillSheet open={sheet === "bill"} onClose={() => setSheet(null)} supplierId={s.id} />
       <RecordSupplierPaymentSheet open={sheet === "pay"} onClose={() => setSheet(null)} supplierId={s.id} onDone={supplier.reload} />
+      <ApplySupplierCreditSheet open={!!credit} onClose={() => setCredit(null)} supplier={s} credit={credit} onDone={supplier.reload} />
     </div>
   );
 }
@@ -276,6 +289,68 @@ function OrdersCard({ supplier: s }: { supplier: SupplierDetail }) {
           </table>
         </div>
       )}
+    </Card>
+  );
+}
+
+function CreditsCard({ supplier: s, canApply, onApply }: { supplier: SupplierDetail; canApply: boolean; onApply: (c: SupplierCredit) => void }) {
+  return (
+    <Card title="Advances and open debit notes" actions={<span className="num text-[13px] text-fg-muted">{money(s.unapplied_credit)} free</span>}>
+      <ul className="divide-y divide-line text-[13px]">
+        {s.open_credits.map((c) => (
+          <li key={`${c.kind}-${c.id}`} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
+            <span className="text-fg-subtle">{c.kind === "payment" ? "Advance" : "Debit note"}</span>
+            {c.kind === "debit_note" ? (
+              <Link href={debitNoteHref(c.id)} className="font-medium hover:underline">
+                {c.number}
+              </Link>
+            ) : (
+              <span className="font-medium">{c.number}</span>
+            )}
+            <span className="text-fg-subtle">{date(c.date)}</span>
+            <span className="num ml-auto">{money(c.amount)}</span>
+            {canApply && s.open_bills.length ? (
+              <Button size="sm" onClick={() => onApply(c)}>
+                Set against bills
+              </Button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function NotesCard({ supplier: s }: { supplier: SupplierDetail }) {
+  return (
+    <Card title="Returns and debit notes">
+      <ul className="divide-y divide-line text-[13px]">
+        {s.returns.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-baseline gap-3 px-4 py-2.5">
+            <span className="text-fg-subtle">Return</span>
+            <Link href={returnHref(r.id)} className="font-medium hover:underline">
+              {r.number}
+            </Link>
+            <span className="text-fg-subtle">{date(r.date)}</span>
+            <span className="text-fg-muted">{RETURN_REASON[r.reason as keyof typeof RETURN_REASON] ?? r.reason}</span>
+            <span className="num ml-auto">{money(r.value)}</span>
+          </li>
+        ))}
+        {s.debit_notes.map((n) => (
+          <li key={n.id} className="flex flex-wrap items-baseline gap-3 px-4 py-2.5">
+            <span className="text-fg-subtle">Debit note</span>
+            <Link href={debitNoteHref(n.id)} className="font-medium hover:underline">
+              {n.number}
+            </Link>
+            <span className="text-fg-subtle">{date(n.date)}</span>
+            <span className="text-fg-muted">
+              {noteReason(n.reason)}
+              {n.bill ? ` on ${n.bill.number}` : ""}
+            </span>
+            <span className="num ml-auto">{money(n.amount)}</span>
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }

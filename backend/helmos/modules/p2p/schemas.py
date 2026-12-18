@@ -186,9 +186,12 @@ class ReceiveGoods(_In):
 
 
 class BillLineIn(_In):
-    """A bill line is one of: an order line (po_line_id), an item (sku) or an expense account."""
+    """A bill line is one of: an order line (po_line_id), an item (sku), an expense account, or
+    a landed cost (receipt_id): freight, loading or clearing on goods already received, which is
+    added to the cost of that stock."""
 
     po_line_id: uuid.UUID | None = None
+    receipt_id: uuid.UUID | None = None
     sku: str | None = Field(default=None, max_length=40)
     account: str | None = Field(default=None, pattern=r"^[0-9A-Z]{2,20}$")
     description: str | None = Field(default=None, max_length=300)
@@ -199,11 +202,11 @@ class BillLineIn(_In):
 
     @model_validator(mode="after")
     def _ref(self) -> BillLineIn:
-        given = sum(x is not None for x in (self.po_line_id, self.sku, self.account))
+        given = sum(x is not None for x in (self.po_line_id, self.sku, self.account, self.receipt_id))
         if given != 1:
-            raise ValueError("give exactly one of po_line_id, sku or account")
-        if self.account and self.gst_rate is None:
-            raise ValueError("an expense line needs its gst_rate")
+            raise ValueError("give exactly one of po_line_id, sku, account or receipt_id")
+        if (self.account or self.receipt_id) and self.gst_rate is None:
+            raise ValueError("an expense or landed cost line needs its gst_rate")
         return self
 
 
@@ -249,6 +252,14 @@ class RecordSupplierPayment(_In):
     mode: Literal["bank", "neft", "rtgs", "imps", "upi", "cheque", "cash"] = "bank"
     reference: str = Field(default="", max_length=80)
     allocations: list[PayAllocationIn] | None = None
+    # An advance: keep the whole amount on account, to set against a later bill.
+    on_account: bool = False
+
+    @model_validator(mode="after")
+    def _advance(self) -> RecordSupplierPayment:
+        if self.on_account and self.allocations:
+            raise ValueError("an advance kept on account has no allocations")
+        return self
 
 
 class PayBills(_In):
@@ -267,3 +278,52 @@ class DepositTds(_In):
     date: dt.date | None = None
     challan: str = Field(min_length=5, max_length=40)
     mode: Literal["bank", "neft", "rtgs", "imps", "upi"] = "bank"
+
+
+class ReturnLineIn(_In):
+    receipt_line_id: uuid.UUID
+    qty: Decimal = Qty
+
+
+class ReturnGoods(_In):
+    """Send goods from a receipt back to the supplier. Stock leaves at cost. Goods not yet billed
+    come off goods received not invoiced; goods already billed get a debit note on the bill."""
+
+    receipt_id: uuid.UUID
+    date: dt.date | None = None
+    reason: Literal["damaged", "wrong_item", "excess", "quality", "other"]
+    supplier_note_no: str = Field(default="", max_length=40)
+    transporter: str = Field(default="", max_length=120)
+    vehicle_no: str = Field(default="", max_length=20)
+    notes: str = Field(default="", max_length=2000)
+    lines: list[ReturnLineIn] = Field(min_length=1, max_length=200)
+
+
+class DebitNoteLineIn(_In):
+    """A reduction on one bill line: ``qty`` units at ``rate`` less (before GST)."""
+
+    bill_line_id: uuid.UUID
+    qty: Decimal = Qty
+    rate: Decimal = Field(gt=0, max_digits=16, decimal_places=4)
+
+
+class RaiseDebitNote(_In):
+    """Claim money back from a supplier on a booked bill: a price agreed lower, a discount, or
+    any other reduction. For goods sent back use p2p.return_goods, which raises the note itself."""
+
+    bill_id: uuid.UUID
+    date: dt.date | None = None
+    reason: Literal["price", "discount", "other"]
+    supplier_note_no: str = Field(default="", max_length=40)
+    notes: str = Field(default="", max_length=2000)
+    lines: list[DebitNoteLineIn] = Field(min_length=1, max_length=200)
+
+
+class ApplySupplierCredit(_In):
+    """Set an advance (or unused payment) or an open debit note against open bills of the same
+    supplier. Nothing is posted: both sides already sit in trade payables."""
+
+    source: Literal["payment", "debit_note"]
+    source_id: uuid.UUID
+    date: dt.date | None = None
+    allocations: list[PayAllocationIn] | None = None

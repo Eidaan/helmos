@@ -192,6 +192,7 @@ export interface Item {
 
 export type DocKind = "quotes" | "sales_orders" | "invoices" | "credit_notes";
 export type FlowKind = DocKind | "deliveries" | "payments";
+export type PurchaseFlowKind = "purchase_orders" | "goods_receipts" | "purchase_returns" | "purchase_bills" | "supplier_debit_notes" | "supplier_payments";
 
 export interface DocBase {
   id: UUID;
@@ -272,7 +273,7 @@ export interface DocCharge {
 }
 
 export interface FlowNode {
-  kind: FlowKind;
+  kind: FlowKind | PurchaseFlowKind;
   id: UUID;
   number: string;
   date: ISODate;
@@ -284,6 +285,8 @@ export interface FlowNode {
   reason?: string;
   outstanding?: Money;
   applied?: Money;
+  /** A freight or clearing bill that added cost to a goods receipt. */
+  landed_cost?: boolean;
   journals: { id: UUID; number: string; source_type: string; reversal: boolean }[];
 }
 
@@ -823,7 +826,8 @@ export interface OutputGstCheck {
 export interface CloseStatus {
   locked_through: ISODate | null;
   history: PeriodLockEntry[];
-  checks: { receivables: ReceivablesCheck; output_gst: OutputGstCheck };
+  /** payables is there only while purchasing is on. */
+  checks: { receivables: ReceivablesCheck; output_gst: OutputGstCheck; payables?: ReceivablesCheck };
 }
 
 export interface StatementRow {
@@ -2503,7 +2507,23 @@ export interface SupplierDetail extends SupplierBase {
   bank_history: string[];
   bills: PurchaseBillSummary[];
   orders: PurchaseOrderSummary[];
+  debit_notes: SupplierDebitNoteSummary[];
+  returns: PurchaseReturnSummary[];
+  /** What open bills still owe the supplier. */
+  outstanding: Money;
+  /** Advances and debit notes not yet set against a bill. */
+  open_credits: SupplierCredit[];
+  unapplied_credit: Money;
+  open_bills: { id: UUID; number: string; invoice: string; due_date: ISODate; outstanding: Money }[];
   activity?: AuditEvent[];
+}
+
+export interface SupplierCredit {
+  kind: "payment" | "debit_note";
+  id: UUID;
+  number: string;
+  date: ISODate;
+  amount: Money;
 }
 
 export type PurchaseOrderStatus = "draft" | "open" | "partly_received" | "received" | "closed" | "cancelled";
@@ -2535,6 +2555,8 @@ export interface PurchaseOrderLine {
   taxable: Money;
   received_qty: Decimal;
   billed_qty: Decimal;
+  /** Sent back to the supplier after it was billed. */
+  returned_qty: Decimal;
   /** A stock item while inventory is on: it has to be received before it is billed. */
   stocked: boolean;
 }
@@ -2548,7 +2570,8 @@ export interface PurchaseOrderDetail extends PurchaseOrderSummary {
   round_off: Money;
   created_by: string;
   lines: PurchaseOrderLine[];
-  receipts: { id: UUID; number: string; date: ISODate; value: Money; challan: string }[];
+  receipts: GoodsReceiptOnOrder[];
+  returns: PurchaseReturnSummary[];
   bills: { id: UUID; number: string; invoice: string; status: PurchaseBillStatus }[];
   activity?: AuditEvent[];
 }
@@ -2598,8 +2621,39 @@ export interface PurchaseBillSummary {
   source: string;
 }
 
+export interface GoodsReceiptOnOrder {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  value: Money;
+  challan: string;
+  lines: { id: UUID; sku: string | null; description: string; qty: Decimal; returned_qty: Decimal; rate: Decimal; batch_no: string | null }[];
+}
+
+export interface GoodsReceiptRow {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  supplier: SupplierRef | null;
+  order: string | null;
+  po_id: UUID;
+  value: Money;
+  challan: string;
+}
+
+export interface LandedCost {
+  receipt: string;
+  lines: { item: string; share: Money; on_hand: Money; sold: Money }[];
+}
+
 export interface PurchaseBillLine {
+  id: UUID;
   line_no: number;
+  debited_qty: Decimal;
+  debited_value: Money;
+  /** Taxable value a debit note can still take off this line. */
+  left_to_reduce: Money;
+  landed: LandedCost | null;
   description: string;
   account: string | null;
   on_order: boolean;
@@ -2627,7 +2681,89 @@ export interface PurchaseBillDetail extends PurchaseBillSummary {
   notes: string;
   created_by: string;
   lines: PurchaseBillLine[];
+  debit_notes: SupplierDebitNoteSummary[];
+  /** Payments and debit notes set against this bill. */
+  applied: SupplierCredit[];
   activity?: AuditEvent[];
+}
+
+export type PurchaseReturnReason = "damaged" | "wrong_item" | "excess" | "quality" | "other";
+export type DebitNoteReason = "price" | "discount" | "other";
+
+export interface PurchaseReturnSummary {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  status: string;
+  supplier: SupplierRef | null;
+  reason: PurchaseReturnReason | string;
+  value: Money;
+  qty: Decimal;
+}
+
+export interface PurchaseReturnDetail extends PurchaseReturnSummary {
+  receipt: { id: UUID; number: string } | null;
+  order: { id: UUID; number: string } | null;
+  transporter: string;
+  vehicle_no: string;
+  notes: string;
+  created_by: string;
+  lines: { line_no: number; sku: string | null; description: string; qty: Decimal; unbilled_qty: Decimal; billed_qty: Decimal; cost: Money }[];
+  debit_notes: SupplierDebitNoteSummary[];
+  activity?: AuditEvent[];
+}
+
+export interface SupplierDebitNoteSummary {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  status: "open" | "applied" | string;
+  supplier: SupplierRef | null;
+  bill: { id: UUID; number: string; invoice: string } | null;
+  reason: string;
+  supplier_note_no: string;
+  subtotal: Money;
+  tax: Money;
+  amount: Money;
+  unapplied: Money;
+}
+
+export interface SupplierDebitNoteDetail extends SupplierDebitNoteSummary {
+  cgst: Money;
+  sgst: Money;
+  igst: Money;
+  reverse_charge: boolean;
+  return: { id: UUID; number: string } | null;
+  in_purchase_register: boolean;
+  notes: string;
+  created_by: string;
+  lines: { line_no: number; description: string; hsn: string; qty: Decimal; rate: Decimal; gst_rate: Decimal; taxable: Money; tax: Money; cost: Money }[];
+  allocations: { bill: { id: UUID; number: string } | null; date: ISODate; amount: Money }[];
+  activity?: AuditEvent[];
+}
+
+export interface DebitNoteRef {
+  id: UUID;
+  number: string;
+  status: string;
+  amount: Money;
+  applied: Money;
+  unapplied: Money;
+}
+
+export interface PurchaseReturnRef {
+  id: UUID;
+  number: string;
+  value: Money;
+  order: string;
+  order_status: PurchaseOrderStatus;
+  debit_notes: DebitNoteRef[];
+}
+
+export interface SupplierCreditApplied {
+  source: string;
+  applied: { bill: string; amount: Money; bill_status: PurchaseBillStatus }[];
+  left: Money;
 }
 
 export type PayablesBucket = "not_due" | "1_30" | "31_60" | "61_90" | "over_90";

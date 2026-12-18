@@ -35,6 +35,7 @@ from .modules.ledger import service as gl
 from .modules.ledger.models import JournalEntry, JournalLine
 from .modules.o2c.gst import gstin_check_char
 from .modules.o2c.models import Item
+from .modules.p2p.models import GoodsReceiptLine, PurchaseBillLine
 
 log = logging.getLogger(__name__)
 
@@ -854,8 +855,8 @@ def _purchasing(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) ->
         _do(_at(finance, day(on)), "p2p.submit_purchase_order", {"po_id": po["id"]})
         return po
 
-    def receive(po: dict[str, Any], on: int, lines: list[tuple[str, str]], challan: str) -> None:
-        _do(
+    def receive(po: dict[str, Any], on: int, lines: list[tuple[str, str]], challan: str) -> dict[str, Any]:
+        return _do(
             _at(admin, day(on)),
             "p2p.receive_goods",
             {
@@ -883,9 +884,24 @@ def _purchasing(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) ->
 
     # Bulk tea: an earlier order received, billed at the order rate and paid.
     po_old = order("Assam Leaf Co", 75, [("CTC-25KG", "30", "3050")], expected=68)
-    receive(po_old, 68, [("CTC-25KG", "30")], "ALC-DC-0871")
+    grn_old = receive(po_old, 68, [("CTC-25KG", "30")], "ALC-DC-0871")
     _, out = bill("Assam Leaf Co", 66, "ALC/26-27/0388", [{"sku": "CTC-25KG", "qty": "30", "rate": "3050"}], po_old)
     paid = out.result
+    # The transporter's bill for bringing that tea from Guwahati goes into the cost of the tea.
+    bill(
+        "Western Ghats Logistics",
+        65,
+        "WGL/1098",
+        [
+            {
+                "receipt_id": grn_old["id"],
+                "description": f"Inward freight, Guwahati to Bhiwandi, on {grn_old['number']}",
+                "hsn": "996511",
+                "rate": "2700",
+                "gst_rate": "18",
+            }
+        ],
+    )
     _do(
         _at(acct, day(36)),
         "p2p.record_payment",
@@ -909,8 +925,23 @@ def _purchasing(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) ->
 
     # Tins from an MSME: accepted 41 days ago, so the 45-day limit is four days off.
     po_tins = order("Mysore Tinware", 48, [("CADDY-250", "400", "38")], expected=42)
-    receive(po_tins, 41, [("CADDY-250", "400")], "MT-DC-2207")
+    grn_tins = receive(po_tins, 41, [("CADDY-250", "400")], "MT-DC-2207")
     bill("Mysore Tinware", 41, "MT/2589", [{"sku": "CADDY-250", "qty": "400", "rate": "38"}], po_tins)
+    # Twenty caddies came dented; they go back and the supplier's bill is reduced.
+    tin_line = s.execute(select(GoodsReceiptLine.id).where(GoodsReceiptLine.receipt_id == grn_tins["id"])).scalar_one()
+    _do(
+        _at(admin, day(38)),
+        "p2p.return_goods",
+        {
+            "receipt_id": grn_tins["id"],
+            "date": day(38).isoformat(),
+            "reason": "damaged",
+            "supplier_note_no": "MT/CN/0117",
+            "transporter": "Western Ghats Logistics",
+            "notes": "Dented lids found at quality check",
+            "lines": [{"receipt_line_id": str(tin_line), "qty": "20"}],
+        },
+    )
     # A second tin order, partly delivered; its bill comes by email (bill intake drafts it).
     po_part = order("Mysore Tinware", 20, [("CADDY-250", "500", "38")], expected=12)
     receive(po_part, 15, [("CADDY-250", "300")], "MT-DC-2291")
@@ -962,9 +993,22 @@ def _purchasing(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) ->
             "notes": "For the festive blend; confirm the rate before placing",
         },
     )
+    # An advance for that order, paid before any bill exists.
+    _do(
+        _at(acct, day(1)),
+        "p2p.record_payment",
+        {
+            "supplier_id": sup["Assam Leaf Co"],
+            "amount": "20000",
+            "date": day(1).isoformat(),
+            "mode": "neft",
+            "on_account": True,
+            "reference": f"UTR{today:%y%m}88120561 advance festive blend",
+        },
+    )
 
     # The transporter's monthly bill: a service, no order, TDS under 194C.
-    bill(
+    wgl, _ = bill(
         "Western Ghats Logistics",
         12,
         "WGL/1142",
@@ -978,6 +1022,20 @@ def _purchasing(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) ->
                 "gst_rate": "18",
             }
         ],
+    )
+    # One of those trips ran two days late; the transporter agreed a rebate on the bill.
+    wgl_line = s.execute(select(PurchaseBillLine.id).where(PurchaseBillLine.bill_id == wgl["id"])).scalar_one()
+    _do(
+        _at(acct, day(6)),
+        "p2p.raise_debit_note",
+        {
+            "bill_id": wgl["id"],
+            "date": day(6).isoformat(),
+            "reason": "discount",
+            "supplier_note_no": "WGL/CN/0042",
+            "notes": "Rebate for the Thane trip delivered two days late",
+            "lines": [{"bill_line_id": str(wgl_line), "qty": "1", "rate": "1500"}],
+        },
     )
     return {"suppliers": sup, "partial_order": po_part}
 

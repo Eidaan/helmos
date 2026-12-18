@@ -334,6 +334,7 @@ def gl_close(r: Req = Depends(current)) -> dict[str, Any]:
         "checks": {
             "receivables": GQ.receivables_check(r.ctx),
             "output_gst": GQ.output_gst_check(r.ctx),
+            **({"payables": GQ.payables_check(r.ctx)} if r.ctx.config.purchasing.enabled else {}),
             **({"inventory": IQ.valuation_check(r.ctx)} if stock.enabled(r.ctx) else {}),
             **({"wip": MQ.wip_check(r.ctx)} if mf.enabled(r.ctx) else {}),
             **({"payroll": HQ.payroll_check(r.ctx)} if hrs.enabled(r.ctx) else {}),
@@ -640,6 +641,93 @@ def p2p_bill(bill_id: str, r: Req = Depends(current)) -> dict[str, Any]:
     d = BQ.bill_detail(r.ctx, _uuid(bill_id))
     d["activity"] = _doc_activity(r, bill_id)
     return d
+
+
+@router.get("/p2p/receipts", tags=["purchasing"])
+def p2p_receipts(
+    supplier_id: str | None = None, q: str | None = Query(default=None, max_length=40), r: Req = Depends(current)
+) -> list[dict[str, Any]]:
+    _buy(r, "read:p2p.orders")
+    return BQ.list_receipts(r.ctx, supplier_id=_uuid(supplier_id) if supplier_id else None, q=q)
+
+
+@router.get("/p2p/returns", tags=["purchasing"])
+def p2p_returns(supplier_id: str | None = None, r: Req = Depends(current)) -> list[dict[str, Any]]:
+    _buy(r, "read:p2p.orders")
+    return BQ.list_returns(r.ctx, supplier_id=_uuid(supplier_id) if supplier_id else None)
+
+
+@router.get("/p2p/returns/{rid}", tags=["purchasing"])
+def p2p_return(rid: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _buy(r, "read:p2p.orders")
+    d = BQ.return_detail(r.ctx, _uuid(rid))
+    d["activity"] = _doc_activity(r, rid)
+    return d
+
+
+@router.get("/p2p/debit-notes", tags=["purchasing"])
+def p2p_debit_notes(
+    status: Literal["open", "applied"] | None = None, supplier_id: str | None = None, r: Req = Depends(current)
+) -> list[dict[str, Any]]:
+    _buy(r, "read:p2p.bills")
+    return BQ.list_debit_notes(r.ctx, status=status, supplier_id=_uuid(supplier_id) if supplier_id else None)
+
+
+@router.get("/p2p/debit-notes/{nid}", tags=["purchasing"])
+def p2p_debit_note(nid: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _buy(r, "read:p2p.bills")
+    d = BQ.debit_note_detail(r.ctx, _uuid(nid))
+    d["activity"] = _doc_activity(r, nid)
+    return d
+
+
+PurchaseFlowKind = Literal[
+    "purchase_orders",
+    "goods_receipts",
+    "purchase_returns",
+    "purchase_bills",
+    "supplier_debit_notes",
+    "supplier_payments",
+]
+_BUY_READ = {
+    "purchase_orders": "read:p2p.orders",
+    "goods_receipts": "read:p2p.orders",
+    "purchase_returns": "read:p2p.orders",
+    "purchase_bills": "read:p2p.bills",
+    "supplier_debit_notes": "read:p2p.bills",
+    "supplier_payments": "read:p2p.payments",
+}
+
+
+@router.get("/p2p/docs/{kind}/{doc_id}/flow", tags=["purchasing"])
+def p2p_doc_flow(kind: PurchaseFlowKind, doc_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    """Every linked purchase document, order to payment, with the journal entries each posted."""
+    _buy(r, _BUY_READ[kind])
+    return BQ.document_flow(r.ctx, kind, _uuid(doc_id))
+
+
+@router.get("/p2p/docs/{kind}/{doc_id}/journals", tags=["purchasing"])
+def p2p_doc_journals(kind: PurchaseFlowKind, doc_id: str, r: Req = Depends(current)) -> list[dict[str, Any]]:
+    """The journal entries a purchase document posted, with their lines."""
+    _buy(r, _BUY_READ[kind])
+    r.require("read:gl.journals")
+    ids = [doc_id]
+    if kind == "goods_receipts":  # a receipt posts through its stock entry
+        from ..modules.p2p.models import GoodsReceipt
+
+        g = r.ctx.session.get(GoodsReceipt, _uuid(doc_id))
+        if g is not None:
+            ids.append(str(g.stock_entry_id))
+    elif kind == "purchase_returns":  # goods already billed come off through the return's debit notes
+        from ..modules.p2p.models import SupplierDebitNote
+
+        ids += [
+            str(n)
+            for n in r.ctx.session.scalars(
+                select(SupplierDebitNote.id).where(SupplierDebitNote.return_id == _uuid(doc_id))
+            )
+        ]
+    return GQ.journals_for(r.ctx, ids)
 
 
 @router.get("/p2p/payables", tags=["purchasing"])

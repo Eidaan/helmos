@@ -32,14 +32,18 @@ export const CAN_CANCEL_BILL = "p2p.cancel_bill";
 export const CAN_RECORD_PAYMENT = "p2p.record_payment";
 export const CAN_PAY_BILLS = "p2p.pay_bills";
 export const CAN_DEPOSIT_TDS = "p2p.deposit_tds";
+export const CAN_RETURN_GOODS = "p2p.return_goods";
+export const CAN_RAISE_DEBIT_NOTE = "p2p.raise_debit_note";
+export const CAN_APPLY_CREDIT = "p2p.apply_supplier_credit";
 
 /* ------------------------------------------------------------------ sections */
 
-type BuyTab = "/buy" | "/buy/orders" | "/buy/bills" | "/buy/suppliers" | "/buy/payments" | "/buy/tds";
+type BuyTab = "/buy" | "/buy/orders" | "/buy/bills" | "/buy/debit-notes" | "/buy/suppliers" | "/buy/payments" | "/buy/tds";
 const SECTIONS: { value: BuyTab; label: string; perm: string }[] = [
   { value: "/buy", label: "Overview", perm: BILLS_READ },
   { value: "/buy/orders", label: "Orders", perm: ORDERS_READ },
   { value: "/buy/bills", label: "Bills", perm: BILLS_READ },
+  { value: "/buy/debit-notes", label: "Debit notes", perm: BILLS_READ },
   { value: "/buy/suppliers", label: "Suppliers", perm: SUPPLIERS_READ },
   { value: "/buy/payments", label: "Payments", perm: PAYMENTS_READ },
   { value: "/buy/tds", label: "TDS", perm: TDS_READ },
@@ -190,6 +194,8 @@ export function MsmeBadge() {
 export const supplierHref = (id: string) => `/buy/suppliers/${encodeURIComponent(id)}`;
 export const orderHref = (id: string) => `/buy/orders/${encodeURIComponent(id)}`;
 export const billHref = (id: string) => `/buy/bills/${encodeURIComponent(id)}`;
+export const debitNoteHref = (id: string) => `/buy/debit-notes/${encodeURIComponent(id)}`;
+export const returnHref = (id: string) => `/buy/returns/${encodeURIComponent(id)}`;
 
 export function SupplierLink({ supplier, className, showCode }: { supplier: SupplierRef | null | undefined; className?: string; showCode?: boolean }) {
   if (!supplier) return <span className="text-fg-subtle">—</span>;

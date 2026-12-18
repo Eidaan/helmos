@@ -16,10 +16,15 @@ from . import service as ps
 from .models import (
     GoodsReceipt,
     PurchaseBill,
+    PurchaseBillLine,
     PurchaseOrder,
     PurchaseOrderLine,
+    PurchaseReturn,
     Supplier,
+    SupplierDebitNote,
+    SupplierDebitNoteAllocation,
     SupplierPayment,
+    SupplierPaymentAllocation,
     TdsDeposit,
 )
 
@@ -86,6 +91,37 @@ def supplier_detail(ctx: Ctx, sid: uuid.UUID) -> dict[str, Any]:
     out["bank_history"] = s.extra.get("bank_history", [])
     out["bills"] = list_bills(ctx, supplier_id=sid)[:50]
     out["orders"] = list_orders(ctx, supplier_id=sid)[:50]
+    out["debit_notes"] = list_debit_notes(ctx, supplier_id=sid)[:50]
+    out["returns"] = list_returns(ctx, supplier_id=sid)[:50]
+    out["outstanding"] = sum((Decimal(b["outstanding"]) for b in out["bills"] if b["status"] in ps.OPEN_BILL), Z)
+    credits = [
+        {"kind": "payment", "id": str(p.id), "number": p.number, "date": p.date, "amount": p.unallocated}
+        for p in ctx.session.execute(
+            select(SupplierPayment)
+            .where(SupplierPayment.supplier_id == sid, SupplierPayment.unallocated > 0)
+            .order_by(SupplierPayment.date)
+        ).scalars()
+    ] + [
+        {"kind": "debit_note", "id": str(n.id), "number": n.number, "date": n.date, "amount": n.unapplied}
+        for n in ctx.session.execute(
+            select(SupplierDebitNote)
+            .where(SupplierDebitNote.supplier_id == sid, SupplierDebitNote.status == "open")
+            .order_by(SupplierDebitNote.date)
+        ).scalars()
+    ]
+    out["open_credits"] = credits
+    out["unapplied_credit"] = sum((c["amount"] for c in credits), Z)
+    out["open_bills"] = [
+        {
+            "id": b["id"],
+            "number": b["number"],
+            "invoice": b["supplier_invoice_no"],
+            "due_date": b["due_date"],
+            "outstanding": b["outstanding"],
+        }
+        for b in sorted(out["bills"], key=lambda x: x["due_date"])
+        if b["status"] in ps.OPEN_BILL
+    ]
     return out
 
 
@@ -152,6 +188,7 @@ def order_detail(ctx: Ctx, po_id: uuid.UUID) -> dict[str, Any]:
                 "taxable": ln.taxable,
                 "received_qty": ln.received_qty,
                 "billed_qty": ln.billed_qty,
+                "returned_qty": ln.returned_qty,
                 "stocked": bool(
                     ctx.config.inventory.enabled and ln.item_id in items and items[ln.item_id].is_stock_item
                 ),
@@ -159,11 +196,30 @@ def order_detail(ctx: Ctx, po_id: uuid.UUID) -> dict[str, Any]:
             for ln in po.lines
         ],
         "receipts": [
-            {"id": str(g.id), "number": g.number, "date": g.date, "value": g.value, "challan": g.supplier_challan}
+            {
+                "id": str(g.id),
+                "number": g.number,
+                "date": g.date,
+                "value": g.value,
+                "challan": g.supplier_challan,
+                "lines": [
+                    {
+                        "id": str(gl_.id),
+                        "sku": items[gl_.item_id].sku if gl_.item_id in items else None,
+                        "description": items[gl_.item_id].name if gl_.item_id in items else "",
+                        "qty": gl_.qty,
+                        "returned_qty": gl_.returned_qty,
+                        "rate": gl_.rate,
+                        "batch_no": gl_.batch_no,
+                    }
+                    for gl_ in g.lines
+                ],
+            }
             for g in ctx.session.execute(
                 select(GoodsReceipt).where(GoodsReceipt.po_id == po.id).order_by(GoodsReceipt.date)
             ).scalars()
         ],
+        "returns": list_returns(ctx, po_id=po.id),
         "bills": [
             {"id": str(b.id), "number": b.number, "invoice": b.supplier_invoice_no, "status": b.status}
             for b in ctx.session.execute(
@@ -271,12 +327,36 @@ def bill_detail(ctx: Ctx, bill_id: uuid.UUID) -> dict[str, Any]:
         "msme_deadline": b.due_date if sups.get(b.supplier_id) and sups[b.supplier_id].msme else None,
         "notes": b.notes,
         "created_by": b.created_by,
+        "debit_notes": list_debit_notes(ctx, bill_id=b.id),
+        "applied": [
+            {"kind": "payment", "id": str(p.id), "number": p.number, "date": p.date, "amount": a}
+            for p, a in ctx.session.execute(
+                select(SupplierPayment, SupplierPaymentAllocation.amount)
+                .join(SupplierPaymentAllocation, SupplierPaymentAllocation.payment_id == SupplierPayment.id)
+                .where(SupplierPaymentAllocation.bill_id == b.id)
+                .order_by(SupplierPayment.date)
+            ).all()
+        ]
+        + [
+            {"kind": "debit_note", "id": str(n.id), "number": n.number, "date": d, "amount": a}
+            for n, a, d in ctx.session.execute(
+                select(SupplierDebitNote, SupplierDebitNoteAllocation.amount, SupplierDebitNoteAllocation.date)
+                .join(SupplierDebitNoteAllocation, SupplierDebitNoteAllocation.note_id == SupplierDebitNote.id)
+                .where(SupplierDebitNoteAllocation.bill_id == b.id)
+                .order_by(SupplierDebitNoteAllocation.date)
+            ).all()
+        ],
         "lines": [
             {
+                "id": str(ln.id),
                 "line_no": ln.line_no,
                 "description": ln.description,
                 "account": ln.account_code,
                 "on_order": ln.po_line_id is not None,
+                "debited_qty": ln.debited_qty,
+                "debited_value": ln.debited_value,
+                "left_to_reduce": ln.taxable - ln.debited_value,
+                "landed": ln.landed or None,
                 "hsn": ln.hsn,
                 "qty": ln.qty,
                 "rate": ln.rate,
@@ -416,3 +496,331 @@ def tds(ctx: Ctx) -> dict[str, Any]:
             k: {"label": v.label, "rate": v.rate, "enabled": v.enabled} for k, v in ctx.config.purchasing.tds.items()
         },
     }
+
+
+# ------------------------------------------------------------------ receipts, returns and debit notes
+
+
+def list_receipts(ctx: Ctx, *, supplier_id: uuid.UUID | None = None, q: str | None = None) -> list[dict[str, Any]]:
+    """Goods receipts, newest first: a freight or clearing bill picks the receipt it adds cost to."""
+    stmt = select(GoodsReceipt).order_by(GoodsReceipt.date.desc(), GoodsReceipt.number.desc())
+    if supplier_id:
+        stmt = stmt.where(GoodsReceipt.supplier_id == supplier_id)
+    if q:
+        stmt = stmt.where(GoodsReceipt.number.ilike(f"%{q.strip()}%"))
+    rows = list(ctx.session.execute(stmt.limit(300)).scalars())
+    sups = _suppliers(ctx, {g.supplier_id for g in rows})
+    pos = {
+        p.id: p.number
+        for p in ctx.session.execute(
+            select(PurchaseOrder).where(PurchaseOrder.id.in_({g.po_id for g in rows}))
+        ).scalars()
+    }
+    return [
+        {
+            "id": str(g.id),
+            "number": g.number,
+            "date": g.date,
+            "supplier": _sup(sups.get(g.supplier_id)),
+            "order": pos.get(g.po_id),
+            "po_id": str(g.po_id),
+            "value": g.value,
+            "challan": g.supplier_challan,
+        }
+        for g in rows
+    ]
+
+
+def _return_row(r: PurchaseReturn, sups: dict[uuid.UUID, Supplier]) -> dict[str, Any]:
+    return {
+        "id": str(r.id),
+        "number": r.number,
+        "date": r.date,
+        "status": r.status,
+        "supplier": _sup(sups.get(r.supplier_id)),
+        "reason": r.reason,
+        "value": r.value,
+        "qty": sum((ln.qty for ln in r.lines), Z),
+    }
+
+
+def list_returns(
+    ctx: Ctx, *, supplier_id: uuid.UUID | None = None, po_id: uuid.UUID | None = None
+) -> list[dict[str, Any]]:
+    stmt = select(PurchaseReturn).order_by(PurchaseReturn.date.desc(), PurchaseReturn.number.desc())
+    if supplier_id:
+        stmt = stmt.where(PurchaseReturn.supplier_id == supplier_id)
+    if po_id:
+        stmt = stmt.where(PurchaseReturn.po_id == po_id)
+    rows = list(ctx.session.execute(stmt.limit(500)).scalars())
+    sups = _suppliers(ctx, {r.supplier_id for r in rows})
+    return [_return_row(r, sups) for r in rows]
+
+
+def return_detail(ctx: Ctx, rid: uuid.UUID) -> dict[str, Any]:
+    r = ctx.session.get(PurchaseReturn, rid)
+    if r is None:
+        raise NotFound("purchase return not found")
+    sups = _suppliers(ctx, {r.supplier_id})
+    items = {
+        i.id: i for i in ctx.session.execute(select(Item).where(Item.id.in_({ln.item_id for ln in r.lines}))).scalars()
+    }
+    grn = ctx.session.get(GoodsReceipt, r.receipt_id)
+    po = ctx.session.get(PurchaseOrder, r.po_id) if r.po_id else None
+    return _return_row(r, sups) | {
+        "receipt": {"id": str(grn.id), "number": grn.number} if grn else None,
+        "order": {"id": str(po.id), "number": po.number} if po else None,
+        "transporter": r.transporter,
+        "vehicle_no": r.vehicle_no,
+        "notes": r.notes,
+        "created_by": r.created_by,
+        "lines": [
+            {
+                "line_no": ln.line_no,
+                "sku": items[ln.item_id].sku if ln.item_id in items else None,
+                "description": items[ln.item_id].name if ln.item_id in items else "",
+                "qty": ln.qty,
+                "unbilled_qty": ln.unbilled_qty,
+                "billed_qty": ln.qty - ln.unbilled_qty,
+                "cost": ln.cost,
+            }
+            for ln in r.lines
+        ],
+        "debit_notes": list_debit_notes(ctx, return_id=r.id),
+    }
+
+
+def _note_row(
+    n: SupplierDebitNote, sups: dict[uuid.UUID, Supplier], bills: dict[uuid.UUID, PurchaseBill]
+) -> dict[str, Any]:
+    b = bills.get(n.bill_id)
+    return {
+        "id": str(n.id),
+        "number": n.number,
+        "date": n.date,
+        "status": n.status,
+        "supplier": _sup(sups.get(n.supplier_id)),
+        "bill": {"id": str(b.id), "number": b.number, "invoice": b.supplier_invoice_no} if b else None,
+        "reason": n.reason,
+        "supplier_note_no": n.supplier_note_no,
+        "subtotal": n.subtotal,
+        "tax": n.cgst + n.sgst + n.igst,
+        "amount": n.amount,
+        "unapplied": n.unapplied,
+    }
+
+
+def list_debit_notes(
+    ctx: Ctx,
+    *,
+    supplier_id: uuid.UUID | None = None,
+    bill_id: uuid.UUID | None = None,
+    return_id: uuid.UUID | None = None,
+    status: str | None = None,
+) -> list[dict[str, Any]]:
+    stmt = select(SupplierDebitNote).order_by(SupplierDebitNote.date.desc(), SupplierDebitNote.number.desc())
+    if supplier_id:
+        stmt = stmt.where(SupplierDebitNote.supplier_id == supplier_id)
+    if bill_id:
+        stmt = stmt.where(SupplierDebitNote.bill_id == bill_id)
+    if return_id:
+        stmt = stmt.where(SupplierDebitNote.return_id == return_id)
+    if status:
+        stmt = stmt.where(SupplierDebitNote.status == status)
+    rows = list(ctx.session.execute(stmt.limit(500)).scalars())
+    sups = _suppliers(ctx, {n.supplier_id for n in rows})
+    bills = {
+        b.id: b
+        for b in ctx.session.execute(
+            select(PurchaseBill).where(PurchaseBill.id.in_({n.bill_id for n in rows}))
+        ).scalars()
+    }
+    return [_note_row(n, sups, bills) for n in rows]
+
+
+def debit_note_detail(ctx: Ctx, nid: uuid.UUID) -> dict[str, Any]:
+    n = ctx.session.get(SupplierDebitNote, nid)
+    if n is None:
+        raise NotFound("debit note not found")
+    sups = _suppliers(ctx, {n.supplier_id})
+    b = ctx.session.get(PurchaseBill, n.bill_id)
+    ret = ctx.session.get(PurchaseReturn, n.return_id) if n.return_id else None
+    alloc_bills = {
+        x.id: x
+        for x in ctx.session.execute(
+            select(PurchaseBill).where(PurchaseBill.id.in_({a.bill_id for a in n.allocations}))
+        ).scalars()
+    }
+    return _note_row(n, sups, {b.id: b} if b else {}) | {
+        "cgst": n.cgst,
+        "sgst": n.sgst,
+        "igst": n.igst,
+        "reverse_charge": b.reverse_charge if b else False,
+        "return": {"id": str(ret.id), "number": ret.number} if ret else None,
+        "in_purchase_register": n.inward_id is not None,
+        "notes": n.notes,
+        "created_by": n.created_by,
+        "lines": [
+            {
+                "line_no": ln.line_no,
+                "description": ln.description,
+                "hsn": ln.hsn,
+                "qty": ln.qty,
+                "rate": ln.rate,
+                "gst_rate": ln.gst_rate,
+                "taxable": ln.taxable,
+                "tax": ln.cgst + ln.sgst + ln.igst,
+                "cost": ln.cost,
+            }
+            for ln in n.lines
+        ],
+        "allocations": [
+            {
+                "bill": {"id": str(a.bill_id), "number": alloc_bills[a.bill_id].number}
+                if a.bill_id in alloc_bills
+                else None,
+                "date": a.date,
+                "amount": a.amount,
+            }
+            for a in n.allocations
+        ],
+    }
+
+
+# ------------------------------------------------------------------ document flow
+
+
+FLOW_KINDS = (
+    "purchase_orders",
+    "goods_receipts",
+    "purchase_returns",
+    "purchase_bills",
+    "supplier_debit_notes",
+    "supplier_payments",
+)
+
+
+def _node(kind: str, doc: Any, depth: int, amount: Decimal | None = None, **extra: Any) -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "id": str(doc.id),
+        "number": doc.number,
+        "date": doc.date,
+        "status": getattr(doc, "status", "posted"),
+        "amount": amount,
+        "depth": depth,
+        **extra,
+    }
+
+
+def document_flow(ctx: Ctx, kind: str, ident: uuid.UUID) -> dict[str, Any]:
+    """Every purchase document linked to one, order to payment, as an indented list, each with
+    the journal entries it posted."""
+    from ..ledger.models import JournalEntry
+
+    s = ctx.session
+    asked = str(ident)
+    po: PurchaseOrder | None = None
+    bill: PurchaseBill | None = None
+    if kind == "purchase_orders":
+        po = s.get(PurchaseOrder, ident)
+    elif kind == "goods_receipts":
+        g = s.get(GoodsReceipt, ident)
+        po = s.get(PurchaseOrder, g.po_id) if g else None
+    elif kind == "purchase_returns":
+        r = s.get(PurchaseReturn, ident)
+        po = s.get(PurchaseOrder, r.po_id) if r and r.po_id else None
+    elif kind in ("purchase_bills", "supplier_debit_notes", "supplier_payments"):
+        bid: uuid.UUID | None = ident
+        if kind == "supplier_debit_notes":
+            n = s.get(SupplierDebitNote, ident)
+            bid = n.bill_id if n else None
+        elif kind == "supplier_payments":
+            row = s.execute(
+                select(SupplierPaymentAllocation.bill_id).where(SupplierPaymentAllocation.payment_id == ident)
+            ).first()
+            if row is None:
+                p = s.get(SupplierPayment, ident)
+                if p is None:
+                    raise NotFound("payment not found")
+                return {"nodes": [_node("supplier_payments", p, 0, p.amount, current=True, journals=[])]}
+            bid = row[0]
+        bill = s.get(PurchaseBill, bid) if bid else None
+        if bill is not None and bill.po_id:
+            po = s.get(PurchaseOrder, bill.po_id)
+    if po is None and bill is None:
+        raise NotFound("document not found")
+
+    nodes: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def add(n: dict[str, Any]) -> None:
+        nodes.append(n)
+        seen.add(n["id"])
+
+    def add_bill(b: PurchaseBill, depth: int, **extra: Any) -> None:
+        add(_node("purchase_bills", b, depth, b.grand_total, outstanding=b.outstanding, **extra))
+        for n in s.execute(
+            select(SupplierDebitNote).where(SupplierDebitNote.bill_id == b.id).order_by(SupplierDebitNote.date)
+        ).scalars():
+            add(_node("supplier_debit_notes", n, depth + 1, n.amount, reason=n.reason))
+        for p, amt in s.execute(
+            select(SupplierPayment, SupplierPaymentAllocation.amount)
+            .join(SupplierPaymentAllocation, SupplierPaymentAllocation.payment_id == SupplierPayment.id)
+            .where(SupplierPaymentAllocation.bill_id == b.id)
+            .order_by(SupplierPayment.date)
+        ).all():
+            add(_node("supplier_payments", p, depth + 1, p.amount, applied=amt))
+        for n, amt in s.execute(
+            select(SupplierDebitNote, SupplierDebitNoteAllocation.amount)
+            .join(SupplierDebitNoteAllocation, SupplierDebitNoteAllocation.note_id == SupplierDebitNote.id)
+            .where(SupplierDebitNoteAllocation.bill_id == b.id, SupplierDebitNote.bill_id != b.id)
+        ).all():
+            add(_node("supplier_debit_notes", n, depth + 1, n.amount, reason=n.reason, applied=amt))
+
+    if po is not None:
+        add(_node("purchase_orders", po, 0, po.grand_total))
+        for g in s.execute(
+            select(GoodsReceipt).where(GoodsReceipt.po_id == po.id).order_by(GoodsReceipt.date)
+        ).scalars():
+            add(_node("goods_receipts", g, 1, g.value, entry_id=str(g.stock_entry_id)))
+            for r in s.execute(
+                select(PurchaseReturn).where(PurchaseReturn.receipt_id == g.id).order_by(PurchaseReturn.date)
+            ).scalars():
+                add(_node("purchase_returns", r, 2, r.value, reason=r.reason))
+            landed = s.execute(
+                select(PurchaseBill)
+                .join(PurchaseBillLine, PurchaseBillLine.bill_id == PurchaseBill.id)
+                .where(PurchaseBillLine.receipt_id == g.id)
+                .distinct()
+            ).scalars()
+            for b in landed:
+                add(_node("purchase_bills", b, 2, b.grand_total, outstanding=b.outstanding, landed_cost=True))
+        line_ids = [ln.id for ln in po.lines]
+        bills = s.execute(
+            select(PurchaseBill)
+            .where(
+                (PurchaseBill.po_id == po.id)
+                | PurchaseBill.id.in_(select(PurchaseBillLine.bill_id).where(PurchaseBillLine.po_line_id.in_(line_ids)))
+            )
+            .order_by(PurchaseBill.date, PurchaseBill.number)
+        ).scalars()
+        for b in bills:
+            if str(b.id) not in seen:
+                add_bill(b, 1)
+    else:
+        assert bill is not None
+        add_bill(bill, 0)
+
+    ids = [n["id"] for n in nodes] + [n["entry_id"] for n in nodes if n.get("entry_id")]
+    je: dict[str, list[dict[str, Any]]] = {}
+    for e in s.execute(
+        select(JournalEntry).where(JournalEntry.source_id.in_(ids)).order_by(JournalEntry.date, JournalEntry.number)
+    ).scalars():
+        je.setdefault(e.source_id or "", []).append(
+            {"id": str(e.id), "number": e.number, "source_type": e.source_type, "reversal": e.reverses_id is not None}
+        )
+    for n in nodes:
+        n["journals"] = je.get(n["id"], []) + je.get(n.pop("entry_id", None) or "", [])
+        n["current"] = n["id"] == asked
+    return {"nodes": nodes}

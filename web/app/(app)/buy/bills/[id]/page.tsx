@@ -1,14 +1,16 @@
 "use client";
 
-import { Ban, Check, CheckCircle2, CircleAlert, Wallet } from "lucide-react";
+import { Ban, Check, CheckCircle2, CircleAlert, FileMinus, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { ActivityTimeline } from "@/components/activity";
 import { AccountLink, actorName, FigureRow, reportOutcome } from "@/components/books";
 import { Note } from "@/components/books-actions";
-import { BillStatusBadge, BuyError, BuyOff, buyOff, CAN_CANCEL_BILL, CAN_RECORD_PAYMENT, CAN_SUBMIT_BILL, exceptionLabel, MatchBadge, MsmeBadge, orderHref, SupplierLink } from "@/components/buy";
+import { BillStatusBadge, BuyError, BuyOff, buyOff, CAN_CANCEL_BILL, CAN_RAISE_DEBIT_NOTE, CAN_RECORD_PAYMENT, CAN_SUBMIT_BILL, debitNoteHref, exceptionLabel, MatchBadge, MsmeBadge, orderHref, SupplierLink } from "@/components/buy";
 import { CancelBillSheet, RecordSupplierPaymentSheet } from "@/components/buy-actions";
+import { noteReason, RaiseDebitNoteSheet } from "@/components/buy-notes";
+import { DocFlowCard, DocJournalsCard } from "@/components/doc-flow";
 import { AgentDraftedBy } from "@/components/stock";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, KV, LoadingRows, PageHeader, Section } from "@/components/ui";
@@ -26,7 +28,7 @@ export default function PurchaseBillPage() {
   const toast = useToast();
   const bill = useApi(() => getPurchaseBill(id), [id]);
   const [busy, setBusy] = useState(false);
-  const [sheet, setSheet] = useState<"cancel" | "pay" | null>(null);
+  const [sheet, setSheet] = useState<"cancel" | "pay" | "note" | null>(null);
   const b = bill.data;
 
   if (bill.loading && !b) return <LoadingRows rows={12} />;
@@ -50,7 +52,9 @@ export default function PurchaseBillPage() {
   const open = b.status === "unpaid" || b.status === "partly_paid";
   const canSubmit = b.status === "draft" && can(CAN_SUBMIT_BILL);
   const canPay = open && can(CAN_RECORD_PAYMENT);
-  const canCancel = (b.status === "draft" || (b.status === "unpaid" && !b.tds_paid)) && can(CAN_CANCEL_BILL);
+  const canCancel = (b.status === "draft" || (b.status === "unpaid" && !b.tds_paid)) && !b.debit_notes.length && can(CAN_CANCEL_BILL);
+  const booked = b.status === "unpaid" || b.status === "partly_paid" || b.status === "paid";
+  const canNote = booked && b.lines.some((l) => toNumber(l.left_to_reduce) > 0) && can(CAN_RAISE_DEBIT_NOTE);
   const exceptions = b.match_detail.exceptions ?? [];
 
   const submit = async () => {
@@ -95,6 +99,11 @@ export default function PurchaseBillPage() {
                 <Ban className="size-3.5" /> Cancel
               </Button>
             ) : null}
+            {canNote ? (
+              <Button onClick={() => setSheet("note")}>
+                <FileMinus className="size-3.5" /> Debit note
+              </Button>
+            ) : null}
             {canPay ? (
               <Button variant="primary" onClick={() => setSheet("pay")}>
                 <Wallet className="size-3.5" /> Record payment
@@ -127,10 +136,14 @@ export default function PurchaseBillPage() {
           </Card>
 
           <LinesCard bill={b} />
+          {b.lines.some((l) => l.landed) ? <LandedCard bill={b} /> : null}
+          {b.status !== "draft" ? <DocFlowCard area="buy" kind="purchase_bills" id={b.id} /> : null}
+          <DocJournalsCard area="buy" kind="purchase_bills" id={b.id} />
         </div>
 
         <aside className="min-w-0 space-y-6">
           <AmountsCard bill={b} />
+          {b.applied.length || b.debit_notes.length ? <SettledCard bill={b} /> : null}
           <Section title="Activity" className="mt-0">
             <ActivityTimeline events={[...(b.activity ?? [])].sort((x, y) => y.seq - x.seq)} />
           </Section>
@@ -138,6 +151,7 @@ export default function PurchaseBillPage() {
       </div>
 
       <CancelBillSheet open={sheet === "cancel"} onClose={() => setSheet(null)} bill={b} onDone={bill.reload} />
+      {canNote ? <RaiseDebitNoteSheet open={sheet === "note"} onClose={() => setSheet(null)} bill={b} onDone={bill.reload} /> : null}
       {canPay ? <RecordSupplierPaymentSheet open={sheet === "pay"} onClose={() => setSheet(null)} bill={b} onDone={bill.reload} /> : null}
     </div>
   );
@@ -292,9 +306,12 @@ function LinesCard({ bill: b }: { bill: PurchaseBillDetail }) {
                   </div>
                 </td>
                 <td className="whitespace-nowrap">
-                  {l.account ? <AccountLink code={l.account} /> : <span className="text-fg-muted">{l.on_order ? "Against the order" : "Stock"}</span>}
+                  {l.landed ? <span className="text-fg-muted">Cost of {l.landed.receipt}</span> : l.account ? <AccountLink code={l.account} /> : <span className="text-fg-muted">{l.on_order ? "Against the order" : "Stock"}</span>}
                 </td>
-                <td className="num">{qty(l.qty)}</td>
+                <td className="num">
+                  {qty(l.qty)}
+                  {toNumber(l.debited_value) ? <div className="text-[11px] text-fg-subtle">{money(l.debited_value)} debited</div> : null}
+                </td>
                 <td className="num text-fg-muted">{money(l.rate)}</td>
                 <td className="num text-fg-muted">{rate(l.gst_rate)}</td>
                 <td className="num">{money(l.taxable)}</td>
@@ -340,6 +357,78 @@ function AmountsCard({ bill: b }: { bill: PurchaseBillDetail }) {
           {b.tds.note ? <div className="mt-1 text-fg-subtle first-letter:uppercase">{b.tds.note}</div> : null}
         </div>
       ) : null}
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ landed cost */
+
+function LandedCard({ bill: b }: { bill: PurchaseBillDetail }) {
+  return (
+    <Card title="Added to the cost of goods">
+      <div className="px-4 pt-3 text-[13px] text-fg-muted">The charge is spread over the receipt by value. What is still in stock carries it; what was already sold or sent back goes to cost of goods sold.</div>
+      <div className="overflow-x-auto">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Receipt</th>
+              <th>Item</th>
+              <th className="num">Share</th>
+              <th className="num">Into stock</th>
+              <th className="num">To cost of sales</th>
+            </tr>
+          </thead>
+          <tbody>
+            {b.lines.flatMap((l) =>
+              (l.landed?.lines ?? []).map((x, i) => (
+                <tr key={`${l.id}-${i}`}>
+                  <td className="text-fg-muted">{l.landed?.receipt}</td>
+                  <td className="font-mono text-[12px]">{x.item}</td>
+                  <td className="num">{money(x.share)}</td>
+                  <td className="num">{money(x.on_hand)}</td>
+                  <td className="num text-fg-muted">{toNumber(x.sold) ? money(x.sold) : "—"}</td>
+                </tr>
+              )),
+            )}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ what settled the bill */
+
+function SettledCard({ bill: b }: { bill: PurchaseBillDetail }) {
+  return (
+    <Card title="Settled by">
+      <ul className="divide-y divide-line text-[13px]">
+        {b.applied.map((a) => (
+          <li key={`${a.kind}-${a.id}-${a.date}`} className="flex items-baseline gap-3 px-4 py-2.5">
+            <span className="text-fg-subtle">{a.kind === "payment" ? "Payment" : "Debit note"}</span>
+            {a.kind === "debit_note" ? (
+              <Link href={debitNoteHref(a.id)} className="font-medium hover:underline">
+                {a.number}
+              </Link>
+            ) : (
+              <span className="font-medium">{a.number}</span>
+            )}
+            <span className="text-fg-subtle">{date(a.date)}</span>
+            <span className="num ml-auto">{money(a.amount)}</span>
+          </li>
+        ))}
+        {b.debit_notes
+          .filter((n) => toNumber(n.unapplied) > 0)
+          .map((n) => (
+            <li key={n.id} className="flex items-baseline gap-3 px-4 py-2.5">
+              <Link href={debitNoteHref(n.id)} className="font-medium hover:underline">
+                {n.number}
+              </Link>
+              <span className="text-fg-muted">{noteReason(n.reason)}</span>
+              <span className="num ml-auto text-fg-muted">{money(n.unapplied)} free</span>
+            </li>
+          ))}
+      </ul>
     </Card>
   );
 }

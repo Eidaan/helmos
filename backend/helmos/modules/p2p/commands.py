@@ -365,10 +365,12 @@ def refresh_po(ctx: Ctx, po: PurchaseOrder) -> None:
     got = []
     for ln in po.lines:
         it = ctx.session.get(Item, ln.item_id)
-        done = ln.received_qty if (it is not None and _stocked(ctx, it)) else ln.billed_qty
+        # Goods sent back after billing came back off the order through a debit note.
+        billed = ln.billed_qty - ln.returned_qty
+        done = ln.received_qty - ln.returned_qty if (it is not None and _stocked(ctx, it)) else billed
         got.append((done, ln))
     if all(d >= ln.qty for d, ln in got):
-        po.status = "closed" if all(ln.billed_qty >= ln.qty for _, ln in got) else "received"
+        po.status = "closed" if all(ln.billed_qty - ln.returned_qty >= ln.qty for _, ln in got) else "received"
     elif any(d > 0 for d, _ in got):
         po.status = "partly_received"
     else:
@@ -447,11 +449,11 @@ def receive_goods(ctx: Ctx, inp: S.ReceiveGoods) -> dict[str, Any]:
             raise InvalidInput(f"line {i}: {it.sku} is not a stocked item; bill it straight against the order")
         if any(p is pl for p, _, _ in picked):
             raise InvalidInput(f"line {i}: {it.sku} appears twice; combine the lines")
-        room = pl.qty * (1 + tol / 100) - pl.received_qty
+        kept = pl.received_qty - pl.returned_qty
+        room = pl.qty * (1 + tol / 100) - kept
         if r.qty > room:
             raise InvalidInput(
-                f"line {i}: {it.sku} ordered {pl.qty:g}, already received {pl.received_qty:g}; "
-                f"{r.qty:g} more is above the order"
+                f"line {i}: {it.sku} ordered {pl.qty:g}, already received {kept:g}; {r.qty:g} more is above the order"
             )
         picked.append((pl, it, r))
     entry = inv_cmd.create_stock_entry(
@@ -536,6 +538,8 @@ def evaluate(ctx: Ctx, bill: PurchaseBill) -> dict[str, Any]:
     exceptions: list[dict[str, Any]] = []
     order_lines = 0
     for ln in bill.lines:
+        if ln.receipt_id is not None:  # a landed cost on goods already received
+            continue
         if ln.po_line_id is None:
             it = ctx.session.get(Item, ln.item_id) if ln.item_id else None
             if bill.po_id is not None:
@@ -619,6 +623,60 @@ def _grni(ctx: Ctx, ln: PurchaseBillLine) -> Decimal:
     return ps.money(qty * pl.rate)
 
 
+def _landed(ctx: Ctx, bill: PurchaseBill, ln: PurchaseBillLine) -> tuple[Decimal, Decimal]:
+    """Spread a landed cost over a receipt's lines by value. What is still on hand from that
+    receipt takes its share into stock (raising its unit cost); the share of goods already
+    sold or used goes to cost of goods sold. Returns (to inventory, to cost of goods sold)."""
+    from ..inv import service as stock
+    from ..inv.models import StockEntry, StockLot, StockMove, Warehouse
+
+    grn = _get(ctx, GoodsReceipt, ln.receipt_id, "goods receipt")  # type: ignore[arg-type]
+    entry = ctx.session.get(StockEntry, grn.stock_entry_id)
+    assert entry is not None and entry.to_warehouse_id is not None
+    wh = ctx.session.get(Warehouse, entry.to_warehouse_id)
+    assert wh is not None
+    base = sum((g.value for g in grn.lines), Z)
+    if base <= 0:
+        raise InvalidState(f"{grn.number} has no value to spread a landed cost over")
+    left, on_hand_total = ln.taxable, Z
+    detail: list[dict[str, str]] = []
+    moves: list[dict[str, str]] = []
+    for k, g in enumerate(grn.lines):
+        share = left if k == len(grn.lines) - 1 else ps.money(ln.taxable * g.value / base)
+        left -= share
+        it = ctx.session.get(Item, g.item_id)
+        assert it is not None
+        lots = list(
+            ctx.session.execute(
+                select(StockLot)
+                .join(StockMove, StockMove.id == StockLot.move_id)
+                .where(
+                    StockMove.source_type == "stock_entry",
+                    StockMove.source_id == grn.stock_entry_id,
+                    StockMove.item_id == g.item_id,
+                    StockMove.qty > 0,
+                )
+                .with_for_update(of=StockLot)
+            ).scalars()
+        )
+        qty_in = sum((lot.qty_in for lot in lots), Z)
+        parts = []
+        on_hand = Z
+        for lot in lots:
+            part = ps.money(share * lot.qty_in / qty_in) if qty_in else Z
+            here = ps.money(part * lot.qty_left / lot.qty_in) if lot.qty_in else Z
+            parts.append((lot, here))
+            on_hand += here
+        if on_hand > 0:
+            moves += stock.revalue(
+                ctx, on=bill.date, item=it, wh=wh, parts=parts, src=stock.Source("landed_cost", bill.id, ln.id)
+            )
+        on_hand_total += on_hand
+        detail.append({"item": it.sku, "share": str(share), "on_hand": str(on_hand), "sold": str(share - on_hand)})
+    ln.landed = {"receipt": grn.number, "lines": detail, "moves": moves}
+    return on_hand_total, ln.taxable - on_hand_total
+
+
 def _bill_title(ctx: Ctx, inp: Any) -> str:
     bill = ctx.session.get(PurchaseBill, inp.bill_id) if hasattr(inp, "bill_id") else None
     sid = bill.supplier_id if bill else getattr(inp, "supplier_id", None)
@@ -678,7 +736,7 @@ def create_bill(ctx: Ctx, inp: S.CreateBill) -> dict[str, Any]:
     )
     taxes: list[LineTax] = []
     for i, ln in enumerate(inp.lines, start=1):
-        po_line_id = item_id = None
+        po_line_id = item_id = receipt_id = None
         account = None
         if ln.po_line_id or (ln.sku and po is not None):
             if po is None:
@@ -701,6 +759,13 @@ def create_bill(ctx: Ctx, inp: S.CreateBill) -> dict[str, Any]:
                 po_line_id, item_id = pl.id, it.id
                 desc, hsn = ln.description or pl.description, pl.hsn
                 gst_rate = ln.gst_rate if ln.gst_rate is not None else (pl.gst_rate if s.gstin else it.gst_rate)
+        elif ln.receipt_id:
+            if not ctx.config.inventory.enabled:
+                raise InvalidInput(f"line {i}: this company keeps no stock; bill freight to an expense account")
+            grn = _get(ctx, GoodsReceipt, ln.receipt_id, "goods receipt")
+            receipt_id = grn.id
+            desc, hsn = ln.description or f"Freight and handling on {grn.number}", ln.hsn or ""
+            gst_rate = ln.gst_rate if ln.gst_rate is not None else Z
         elif ln.sku:
             it = _item(ctx, None, ln.sku)
             item_id, desc, hsn = it.id, ln.description or it.name, it.hsn
@@ -726,6 +791,7 @@ def create_bill(ctx: Ctx, inp: S.CreateBill) -> dict[str, Any]:
                 tenant_id=ctx.tenant_id,
                 line_no=i,
                 po_line_id=po_line_id,
+                receipt_id=receipt_id,
                 item_id=item_id,
                 account_code=account,
                 description=desc[:300],
@@ -837,7 +903,11 @@ def submit_bill(ctx: Ctx, inp: S.BillRef) -> dict[str, Any]:
             ).scalar_one()
             po_lines[pl.id] = pl
         ln.grni_value = _grni(ctx, ln)
-        if ln.grni_value > 0:
+        if ln.receipt_id is not None:
+            on_hand, sold = _landed(ctx, bill, ln)
+            lines.append(gl.Line(m["inventory"], debit=on_hand))
+            lines.append(gl.Line(m["cogs"], debit=sold))
+        elif ln.grni_value > 0:
             lines.append(gl.Line(m["grni"], debit=ln.grni_value))
             diff = ln.taxable - ln.grni_value
             if diff > 0:
@@ -929,6 +999,13 @@ def _register(ctx: Ctx, bill: PurchaseBill, s: Supplier, je_id: uuid.UUID) -> uu
 def cancel_bill(ctx: Ctx, inp: S.CancelBill) -> dict[str, Any]:
     """Cancel a bill nothing has been paid against, by reversing its journal entry."""
     bill = _get(ctx, PurchaseBill, inp.bill_id, "bill", lock=True)
+    from .models import SupplierDebitNote
+
+    noted = ctx.session.execute(
+        select(SupplierDebitNote.number).where(SupplierDebitNote.bill_id == bill.id).limit(1)
+    ).scalar_one_or_none()
+    if noted:
+        raise InvalidState(f"{bill.number} has debit note {noted}; it can no longer be cancelled")
     if bill.status not in ("draft", "unpaid"):
         raise InvalidState(f"{bill.number} is {bill.status}; reverse its payments first")
     if bill.status == "unpaid" and bill.outstanding != bill.payable:
@@ -948,6 +1025,12 @@ def cancel_bill(ctx: Ctx, inp: S.CancelBill) -> dict[str, Any]:
             ctx.session.execute(
                 delete(InwardInvoice).where(InwardInvoice.id == inward_id, InwardInvoice.reference == bill.number)
             )
+        landed = [ln for ln in bill.lines if ln.receipt_id is not None and ln.landed.get("moves")]
+        if landed:
+            from ..inv import service as stock
+
+            for ln in landed:
+                stock.unrevalue(ctx, ln.landed["moves"], on=ctx.today, src=stock.Source("landed_cost", bill.id, ln.id))
         if bill.journal_entry_id:
             rev = gl.reverse(ctx, bill.journal_entry_id, on=ctx.today, memo=f"Cancel {bill.number}: {inp.reason}")
         for ln in bill.lines:
@@ -1058,7 +1141,9 @@ def record_payment(ctx: Ctx, inp: S.RecordSupplierPayment) -> dict[str, Any]:
     bills = _open_for(ctx, s.id)
     by_id = {b.id: b for b in bills}
     plan: list[tuple[PurchaseBill, Decimal]] = []
-    if inp.allocations:
+    if inp.on_account:
+        pass  # an advance: it stays unallocated until it is set against a bill
+    elif inp.allocations:
         if sum((a.amount for a in inp.allocations), Z) > inp.amount:
             raise InvalidInput("allocations add up to more than the amount paid")
         for a in inp.allocations:

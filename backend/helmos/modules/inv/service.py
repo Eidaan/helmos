@@ -327,6 +327,112 @@ def issue(
     return moves
 
 
+def _value_move(
+    ctx: Ctx,
+    *,
+    on: date,
+    item: Item,
+    wh: Warehouse,
+    b: StockBin,
+    lot: StockLot,
+    value: Decimal,
+    src: Source,
+    reverses: uuid.UUID | None = None,
+) -> StockMove:
+    b.value += value
+    mv = StockMove(
+        tenant_id=ctx.tenant_id,
+        date=on,
+        item_id=item.id,
+        warehouse_id=wh.id,
+        batch_id=lot.batch_id,
+        qty=Z,
+        rate=Z,
+        value=value,
+        balance_qty=b.qty,
+        balance_value=b.value,
+        source_type=src.type,
+        source_id=src.id,
+        source_line_id=src.line_id,
+        reverses_id=reverses,
+        created_by=ctx.actor.key,
+        created_at=ctx.now,
+    )
+    ctx.session.add(mv)
+    ctx.session.flush()
+    ctx.session.refresh(mv, ["seq"])
+    b.last_date = on
+    b.last_seq = mv.seq
+    return mv
+
+
+def revalue(
+    ctx: Ctx, *, on: date, item: Item, wh: Warehouse, parts: list[tuple[StockLot, Decimal]], src: Source
+) -> list[dict[str, str]]:
+    """Add cost to stock still on hand (a landed cost billed after the goods arrived). No
+    quantity moves: each lot's value, and so its unit cost, goes up. Returns what was done, so
+    it can be undone exactly while nothing else has moved."""
+    gl.check_open(ctx, on)
+    b = bin_for(ctx, item, wh)
+    _in_order(item, wh, b, on)
+    done: list[dict[str, str]] = []
+    for lot, value in parts:
+        if value <= 0 or lot.qty_left <= 0:
+            continue
+        old = lot.rate
+        lot.rate = unit((lot.rate * lot.qty_left + value) / lot.qty_left)
+        mv = _value_move(ctx, on=on, item=item, wh=wh, b=b, lot=lot, value=value, src=src)
+        done.append(
+            {
+                "move_id": str(mv.id),
+                "lot_id": str(lot.id),
+                "item_id": str(item.id),
+                "warehouse_id": str(wh.id),
+                "old_rate": str(old),
+                "qty_left": str(lot.qty_left),
+                "value": str(value),
+            }
+        )
+    ctx.session.flush()
+    return done
+
+
+def unrevalue(ctx: Ctx, done: list[dict[str, str]], *, on: date, src: Source) -> None:
+    """Undo ``revalue``: allowed only while nothing else has moved those items in those warehouses."""
+    gl.check_open(ctx, on)
+    mine = {uuid.UUID(d["move_id"]) for d in done}
+    plan: list[tuple[dict[str, str], Item, Warehouse, StockBin, StockLot]] = []
+    for d in done:
+        item = ctx.session.get(Item, uuid.UUID(d["item_id"]))
+        wh = ctx.session.get(Warehouse, uuid.UUID(d["warehouse_id"]))
+        assert item is not None and wh is not None
+        b = bin_for(ctx, item, wh)
+        last = ctx.session.execute(select(StockMove.id).where(StockMove.seq == b.last_seq)).scalar_one_or_none()
+        lot = ctx.session.execute(
+            select(StockLot).where(StockLot.id == uuid.UUID(d["lot_id"])).with_for_update()
+        ).scalar_one()
+        if last not in mine or lot.qty_left != Decimal(d["qty_left"]):
+            raise InvalidState(
+                f"{item.sku} in {wh.code} has moved since the landed cost was added; post a correcting entry instead"
+            )
+        _in_order(item, wh, b, on)
+        plan.append((d, item, wh, b, lot))
+    for d, item, wh, b, lot in reversed(plan):
+        lot.rate = Decimal(d["old_rate"])
+        _value_move(
+            ctx,
+            on=on,
+            item=item,
+            wh=wh,
+            b=b,
+            lot=lot,
+            value=-Decimal(d["value"]),
+            src=src,
+            reverses=uuid.UUID(d["move_id"]),
+        )
+    ctx.session.flush()
+
+
 def reverse_source(ctx: Ctx, src_type: str, src_id: uuid.UUID, *, on: date) -> list[StockMove]:
     """Undo every move of one document, newest first. Allowed only while nothing else has
     moved the same items in the same warehouses since, so costs stay exactly as posted."""

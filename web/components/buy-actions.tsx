@@ -14,6 +14,7 @@ import {
   getPurchaseOrder,
   getSupplier,
   listGlAccounts,
+  listGoodsReceipts,
   listItems,
   listPurchaseOrders,
   listSuppliers,
@@ -676,7 +677,7 @@ export function OrderReasonSheet({ open, onClose, po, change, onDone }: { open: 
 
 /* ------------------------------------------------------------------ new bill */
 
-type BillLineKind = "order" | "item" | "expense";
+type BillLineKind = "order" | "item" | "expense" | "freight";
 
 interface BillLineDraft {
   kind: BillLineKind;
@@ -684,6 +685,8 @@ interface BillLineDraft {
   poLineId: string;
   sku: string;
   account: string;
+  /** For a freight line: the goods receipt whose cost it adds to. */
+  receiptId: string;
   description: string;
   qty: string;
   rate: string;
@@ -692,7 +695,7 @@ interface BillLineDraft {
   billable?: number;
 }
 
-const emptyBillLine = (kind: BillLineKind = "expense"): BillLineDraft => ({ kind, include: true, poLineId: "", sku: "", account: "", description: "", qty: "1", rate: "", gst: "18" });
+const emptyBillLine = (kind: BillLineKind = "expense"): BillLineDraft => ({ kind, include: true, poLineId: "", sku: "", account: "", receiptId: "", description: "", qty: "1", rate: "", gst: "18" });
 
 function orderLines(po: PurchaseOrderDetail): BillLineDraft[] {
   return po.lines.map((l) => {
@@ -704,6 +707,7 @@ function orderLines(po: PurchaseOrderDetail): BillLineDraft[] {
       poLineId: l.id,
       sku: l.sku ?? "",
       account: "",
+      receiptId: "",
       description: l.description,
       qty: billable > 0 ? String(billable) : "",
       rate: String(toNumber(l.rate)),
@@ -720,6 +724,8 @@ export function NewBillSheet({ open, onClose, supplierId, poId }: { open: boolea
   const suppliers = useSupplierOptions(open);
   const items = useApi(open ? () => listItems() : null, [open]);
   const accounts = useApi(open ? () => listGlAccounts() : null, [open]);
+  // Receipts a freight or clearing charge can go onto; missing when stock or orders can't be read.
+  const receipts = useApi(open ? () => listGoodsReceipts() : null, [open]);
   const [supplier, setSupplier] = useState("");
   const [invoiceNo, setInvoiceNo] = useState("");
   const [invoiceDate, setInvoiceDate] = useState("");
@@ -760,7 +766,7 @@ export function NewBillSheet({ open, onClose, supplierId, poId }: { open: boolea
   const expenseAccounts = useMemo(() => (accounts.data ?? []).filter((a) => a.is_active && !a.control && (a.type === "expense" || a.type === "asset")), [accounts.data]);
   const activeItems = useMemo(() => (items.data ?? []).filter((i) => i.is_active), [items.data]);
   const setLine = (i: number, patch: Partial<BillLineDraft>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
-  const used = lines.filter((l) => l.include && (l.kind === "order" || l.sku || l.account || l.rate));
+  const used = lines.filter((l) => l.include && (l.kind === "order" || l.sku || l.account || l.receiptId || l.rate));
   const taxable = used.reduce((t, l) => t + (toNumber(l.qty) || 0) * (toNumber(l.rate) || 0), 0);
   const tax = used.reduce((t, l) => t + (toNumber(l.qty) || 0) * (toNumber(l.rate) || 0) * ((toNumber(l.gst) || 0) / 100), 0);
 
@@ -774,6 +780,7 @@ export function NewBillSheet({ open, onClose, supplierId, poId }: { open: boolea
     for (const [n, l] of used.entries()) {
       if (l.kind === "item" && !l.sku) return `Choose the item on line ${n + 1}`;
       if (l.kind === "expense" && !l.account) return `Choose the account on line ${n + 1}`;
+      if (l.kind === "freight" && !l.receiptId) return `Choose the goods receipt on line ${n + 1}`;
       if (!positive(l.qty)) return `Enter the quantity on line ${n + 1}`;
       if (!l.rate.trim()) return `Enter the rate on line ${n + 1}`;
     }
@@ -785,6 +792,7 @@ export function NewBillSheet({ open, onClose, supplierId, poId }: { open: boolea
     const base = { qty: l.qty.trim(), rate: l.rate.trim(), ...(l.description.trim() ? { description: l.description.trim() } : {}) };
     if (l.kind === "order") return { po_line_id: l.poLineId, ...base, gst_rate: l.gst };
     if (l.kind === "item") return { sku: l.sku, ...base, gst_rate: l.gst };
+    if (l.kind === "freight") return { receipt_id: l.receiptId, ...base, gst_rate: l.gst };
     return { account: l.account, ...base, gst_rate: l.gst };
   };
 
@@ -836,7 +844,9 @@ export function NewBillSheet({ open, onClose, supplierId, poId }: { open: boolea
         )
       ) : (
         <div className="space-y-4">
-          <p className="text-[13px] text-fg-muted">Book a supplier&apos;s invoice. Lines against an order are checked against what was ordered and received, and the result decides who has to approve it.</p>
+          <p className="text-[13px] text-fg-muted">
+            Book a supplier&apos;s invoice. Lines against an order are checked against what was ordered and received, and the result decides who has to approve it. A freight or clearing charge on goods goes into what those goods cost.
+          </p>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Supplier" required error={s.errors.supplier_id}>
               <select
@@ -926,13 +936,23 @@ export function NewBillSheet({ open, onClose, supplierId, poId }: { open: boolea
                                   <select
                                     className={`${CELL} w-28 shrink-0`}
                                     value={l.kind}
-                                    onChange={(e) => setLine(i, { kind: e.target.value as BillLineKind, sku: "", account: "" })}
+                                    onChange={(e) => setLine(i, { kind: e.target.value as BillLineKind, sku: "", account: "", receiptId: "" })}
                                     aria-label={`Kind of line ${i + 1}`}
                                   >
                                     <option value="expense">Expense</option>
                                     <option value="item">Item</option>
+                                    {receipts.data?.length ? <option value="freight">Freight on goods</option> : null}
                                   </select>
-                                  {l.kind === "item" ? (
+                                  {l.kind === "freight" ? (
+                                    <select className={CELL} value={l.receiptId} onChange={(e) => setLine(i, { receiptId: e.target.value })} aria-label={`Goods receipt on line ${i + 1}`}>
+                                      <option value="">Choose the goods receipt</option>
+                                      {(receipts.data ?? []).map((g) => (
+                                        <option key={g.id} value={g.id}>
+                                          {g.number} · {g.supplier?.name ?? ""} · {date(g.date)} · {money(g.value)}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  ) : l.kind === "item" ? (
                                     <select
                                       className={CELL}
                                       value={l.sku}
@@ -1104,6 +1124,7 @@ export function RecordSupplierPaymentSheet({
   const [on, setOn] = useState("");
   const [mode, setMode] = useState<SupplierPaymentMode>("neft");
   const [reference, setReference] = useState("");
+  const [advance, setAdvance] = useState(false);
   const chosen = bill?.supplier?.id ?? supplier;
   const detail = useApi(open && chosen ? () => getSupplier(chosen) : null, [open, chosen]);
 
@@ -1114,6 +1135,7 @@ export function RecordSupplierPaymentSheet({
     setOn("");
     setMode("neft");
     setReference("");
+    setAdvance(false);
     s.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, supplierId, bill?.id]);
@@ -1137,7 +1159,7 @@ export function RecordSupplierPaymentSheet({
         ...(on ? { date: on } : {}),
         mode,
         ...(reference.trim() ? { reference: reference.trim() } : {}),
-        ...(bill ? { allocations: [{ bill_id: bill.id, amount: String(Math.min(toNumber(amt), toNumber(bill.outstanding))) }] } : {}),
+        ...(bill ? { allocations: [{ bill_id: bill.id, amount: String(Math.min(toNumber(amt), toNumber(bill.outstanding))) }] } : advance ? { on_account: true } : {}),
       });
       const r = out.result;
       reportOutcome(toast, out, {
@@ -1152,7 +1174,7 @@ export function RecordSupplierPaymentSheet({
     <Sheet open={open} onClose={onClose} title={bill ? `Record payment for ${bill.number}` : "Record payment"} footer={<Footer why={why} onClose={onClose} busy={s.busy} onSubmit={submit} label="Record payment" />}>
       <div className="space-y-4">
         <p className="text-[13px] text-fg-muted">
-          Record money already paid to a supplier. Helmos does not move money. {bill ? "It settles this bill." : "It settles open bills, earliest due first."}
+          Record money already paid to a supplier. Helmos does not move money. {bill ? "It settles this bill." : advance ? "It stays as an advance until you set it against a bill." : "It settles open bills, earliest due first."}
         </p>
         {bill ? null : (
           <Field label="Supplier" required error={s.errors.supplier_id}>
@@ -1209,6 +1231,11 @@ export function RecordSupplierPaymentSheet({
             <input className="input font-mono" maxLength={80} value={reference} onChange={(e) => setReference(e.target.value)} />
           </Field>
         </div>
+        {bill ? null : (
+          <Checkbox checked={advance} onChange={setAdvance} hint="Paid before the bill, for example against an order. It sits on the supplier's account until it is set against a bill.">
+            This is an advance
+          </Checkbox>
+        )}
         {bill && toNumber(amount) > toNumber(bill.outstanding) ? (
           <Note tone="neutral">{money(toNumber(amount) - toNumber(bill.outstanding))} more than this bill is kept as an advance to the supplier.</Note>
         ) : null}
