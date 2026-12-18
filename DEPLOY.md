@@ -26,8 +26,7 @@ entirely made up.
    | `HELMOS_ENV` | `prod` |
    | `HELMOS_AUTO_BOOTSTRAP` | `true` |
    | `HELMOS_DEMO_MODE` | `true` |
-   | `HELMOS_SECRET_KEY` | Key that signs sign-in tokens | made on first start and kept in the database |
-| `HELMOS_DB_APP_ROLE` | `helmos_app` |
+   | `HELMOS_DB_APP_ROLE` | `helmos_app` |
    | `HELMOS_ALLOW_SIGNUP` | `true` to let anyone create a company, `false` to keep only the demo |
 
    The key that signs sign-in tokens is made on the first start and kept in the database,
@@ -102,6 +101,7 @@ agents only propose work to the Inbox, and never move money.
 | Name | Meaning | Default |
 | --- | --- | --- |
 | `HELMOS_DATABASE_URL` | Database URL; overrides the Neon variables | `DATABASE_URL_UNPOOLED`, then `POSTGRES_URL_NON_POOLING`, `DATABASE_URL`, `POSTGRES_URL` |
+| `HELMOS_SECRET_KEY` | Key that signs sign-in tokens | made on first start and kept in the database |
 | `HELMOS_DB_APP_ROLE` | Role without BYPASSRLS that every request switches to | unset |
 | `HELMOS_AUTO_BOOTSTRAP` | Migrate, set up the role and seed on the first request | `false` |
 | `HELMOS_DEMO_MODE` | Seed the demo company and show "Try the demo" | `false` |
