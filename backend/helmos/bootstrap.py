@@ -111,22 +111,55 @@ def demo_is_stale(created_at: datetime, today: date) -> bool:
     return created_at.astimezone(UTC).date() < today
 
 
-def seed_demo_if_missing(today: date | None = None) -> str | None:
-    """Seed the demo company unless it exists and was seeded today; an older one is purged
-    and seeded again. Its users get a random password nobody knows: visitors come in through
-    the demo sign-in, never with a password."""
+def demo_revision() -> str:
+    """A fingerprint of the demo seed, so a deploy that changes the demo data reseeds it the
+    same day instead of waiting for tomorrow."""
+    import hashlib
+
+    from . import seed
+
+    return hashlib.sha256(Path(seed.__file__).read_bytes()).hexdigest()[:16]
+
+
+def _demo_revision_seeded(conn: Connection, role: str | None) -> str | None:
+    """The fingerprint of the seed the demo was last made from, kept with the instance key
+    (owner only: the app role never sees that table)."""
+    conn.execute(text(f"CREATE TABLE IF NOT EXISTS {INSTANCE_TABLE} (key text PRIMARY KEY, value text NOT NULL)"))
+    if role and ROLE_NAME.match(role):
+        conn.execute(text(f'REVOKE ALL ON TABLE {INSTANCE_TABLE} FROM "{role}"'))
+    return conn.execute(text("SELECT value FROM helmos_instance WHERE key = 'demo_revision'")).scalar()
+
+
+def seed_demo_if_missing(today: date | None = None, conn: Connection | None = None) -> str | None:
+    """Seed the demo company unless it exists and was seeded today (and, given the owner
+    connection, from the current seed); an older one is purged and seeded again. Its users get
+    a random password nobody knows: visitors come in through the demo sign-in, never with a
+    password."""
     from .kernel.models import Tenant
     from .provisioning import purge_tenant
     from .seed import DEMO_SLUG, seed_demo
 
     today = today or datetime.now(UTC).date()
+    rev = demo_revision() if conn is not None else None
+    same_seed = conn is None or _demo_revision_seeded(conn, get_settings().db_app_role) == rev
+    if conn is not None:
+        conn.commit()
     with global_session() as s:
         row = s.execute(select(Tenant.id, Tenant.created_at).where(Tenant.slug == DEMO_SLUG)).first()
         if row is not None:
-            if not demo_is_stale(row.created_at, today):
+            if not demo_is_stale(row.created_at, today) and same_seed:
                 return None
             purge_tenant(s, row.id)
         demo = seed_demo(s, today=today, password=secrets.token_urlsafe(24))
+    if conn is not None:
+        conn.execute(
+            text(
+                "INSERT INTO helmos_instance (key, value) VALUES ('demo_revision', :v) "
+                "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
+            ),
+            {"v": rev},
+        )
+        conn.commit()
     return demo.tenant_id
 
 
@@ -148,7 +181,7 @@ def run() -> list[str]:
                 conn.commit()
                 did.append("token key loaded from the database")
             if s.demo_mode:
-                tid = seed_demo_if_missing()
+                tid = seed_demo_if_missing(conn=conn)
                 did.append(f"seeded the demo company ({tid})" if tid else "demo company already there")
         finally:
             conn.rollback()

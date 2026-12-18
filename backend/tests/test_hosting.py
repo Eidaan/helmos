@@ -283,3 +283,10 @@ def test_purge_removes_a_company_and_its_posted_books(make_company):  # type: ig
     assert entries() == 0
     with db.global_session() as s:
         assert s.get(Tenant, c.tenant_id) is None
+
+
+def test_demo_revision_fingerprints_the_seed():
+    from helmos.bootstrap import demo_revision
+
+    rev = demo_revision()
+    assert len(rev) == 16 and rev == demo_revision()
