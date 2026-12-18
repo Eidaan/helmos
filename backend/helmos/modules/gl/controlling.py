@@ -405,10 +405,16 @@ def list_cost_centres(ctx: Ctx, as_of: date | None = None) -> dict[str, Any]:
     budget = approved_budget(ctx, start)
     upto = month_index(start, as_of)
     spent_budget: dict[str, Decimal] = defaultdict(lambda: Z)
+    # Spend on the lines the budget covers, so a cost budgeted for the whole company
+    # (salaries, say) does not count against a centre's own budget.
+    spent_on_budgeted: dict[str, Decimal] = defaultdict(lambda: Z)
     if budget is not None:
         for bl in budget.lines:
             if bl.cost_centre and kinds.get(bl.account_code) == "expense":
                 spent_budget[bl.cost_centre] += sum((Decimal(m) for m in bl.months[: upto + 1]), Z)
+                spent_on_budgeted[bl.cost_centre] += sum(
+                    (amt for (a, cc, _, _), amt in act.items() if a == bl.account_code and cc == bl.cost_centre), Z
+                )
     centres = list(ctx.session.execute(select(CostCentre).order_by(CostCentre.code)).scalars())
     parent_of = {c.code: c.parent_code for c in centres}
 
@@ -437,6 +443,7 @@ def list_cost_centres(ctx: Ctx, as_of: date | None = None) -> dict[str, Any]:
                 "expense": expense[c.code],
                 "net": income[c.code] - expense[c.code],
                 "budget_expense": spent_budget[c.code] if budget is not None else None,
+                "budget_actual": spent_on_budgeted[c.code] if budget is not None else None,
                 "postings": lines[c.code],
                 "children": sorted(tree - {c.code}),
                 "rollup_income": sum((income[x] for x in tree), Z),

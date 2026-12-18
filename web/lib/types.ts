@@ -3278,8 +3278,10 @@ export interface CostCentreRow {
   income: Money;
   expense: Money;
   net: Money;
-  /** Expense budgeted for the year on this centre, or null with no approved budget. */
+  /** Expense budgeted on this centre up to the current month, or null with no approved budget. */
   budget_expense: Money | null;
+  /** This year's spend on the account and centre pairs that budget covers. */
+  budget_actual: Money | null;
   postings: number;
   children: string[];
   rollup_income: Money;

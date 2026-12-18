@@ -174,7 +174,7 @@ function CentreTable({
                 <td className="num font-mono tabular-nums">{toNumber(income) ? money(income) : "—"}</td>
                 <td className="num font-mono tabular-nums">{toNumber(expense) ? money(expense) : "—"}</td>
                 <td className={clsx("num font-mono tabular-nums", net < 0 ? "text-fg-muted" : "text-ok")}>{net ? money(net) : "—"}</td>
-                <td>{!profit && budget > 0 ? <UsageBar ratio={toNumber(r.expense) / budget} /> : <span className="text-[12px] text-fg-subtle">{profit ? "" : "Not budgeted"}</span>}</td>
+                <td>{!profit && budget > 0 ? <UsageBar ratio={toNumber(r.budget_actual) / budget} /> : <span className="text-[12px] text-fg-subtle">{profit ? "" : "Not budgeted"}</span>}</td>
                 <td className="num font-mono text-fg-muted tabular-nums">{r.postings}</td>
                 {canEdit ? (
                   <td className="text-right whitespace-nowrap">
@@ -199,7 +199,7 @@ function CentreTable({
           </tr>
         </tbody>
       </table>
-      <p className="px-5 pt-3 text-[12px] text-fg-subtle">A profit centre shows the total of the centres under it. Budget use compares this year&apos;s expense with the approved budget for the whole year.</p>
+      <p className="px-5 pt-3 text-[12px] text-fg-subtle">A profit centre shows the total of the centres under it. Budget use compares spend on a centre&apos;s budgeted lines with its budget up to this month. Costs budgeted for the whole company, such as salaries, are left out of it.</p>
     </div>
   );
 }
@@ -214,7 +214,9 @@ function CentrePnl({ version }: { version: number }) {
   const [range, setRange] = useState<[string, string]>([fyStartOf(today), today]);
   const pnl = useApi(() => getCostCentrePnl(range[0], range[1]), [range[0], range[1], version]);
   const p = pnl.data;
-  const cols = p ? [...p.centres.map((c) => c.code), ""] : [];
+  // Centres with nothing in the period, such as a profit centre whose costs sit on its cost centres, are left out.
+  const shown = p ? p.centres.filter((c) => p.rows.some((r) => toNumber(r.by_centre[c.code]))) : [];
+  const cols = p ? [...shown.map((c) => c.code), ""] : [];
   const sum = useMemo(() => new Map((p?.summary ?? []).map((s) => [s.centre ?? "", s])), [p]);
   const total = p?.summary.reduce((t, s) => ({ income: t.income + toNumber(s.income), expense: t.expense + toNumber(s.expense) }), { income: 0, expense: 0 });
 
@@ -232,7 +234,7 @@ function CentrePnl({ version }: { version: number }) {
             <thead>
               <tr>
                 <th className="min-w-[200px]">Account</th>
-                {p.centres.map((c) => (
+                {shown.map((c) => (
                   <th key={c.code} className="num font-mono" title={c.name}>
                     {c.code}
                   </th>
@@ -256,7 +258,7 @@ function CentrePnl({ version }: { version: number }) {
                       <td>
                         <AccountLink code={r.account} name={r.name} />
                       </td>
-                      {p.centres.map((c) => (
+                      {shown.map((c) => (
                         <td key={c.code} className="num font-mono tabular-nums">
                           {toNumber(r.by_centre[c.code]) ? lakhs(r.by_centre[c.code]) : <span className="text-fg-subtle">·</span>}
                         </td>
