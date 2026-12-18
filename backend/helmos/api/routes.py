@@ -409,6 +409,61 @@ def inv_entry(entry_id: str, r: Req = Depends(current)) -> dict[str, Any]:
     return d
 
 
+@router.get("/inventory/inspections", tags=["inventory"])
+def inv_inspections(
+    status: Literal["open", "decided", "cancelled", "rejected"] | None = None,
+    r: Req = Depends(current),
+) -> dict[str, Any]:
+    _inv(r, "read:inventory.quality")
+    return {"summary": IQ.inspection_summary(r.ctx), "lots": IQ.inspection_lots(r.ctx, status=status)}
+
+
+@router.get("/inventory/inspections/{lot_id}", tags=["inventory"])
+def inv_inspection(lot_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _inv(r, "read:inventory.quality")
+    d = IQ.inspection_lot(r.ctx, _uuid(lot_id))
+    d["activity"] = _doc_activity(r, lot_id)
+    return d
+
+
+@router.get("/inventory/counts", tags=["inventory"])
+def inv_counts(
+    status: Literal["open", "counted", "posted", "cancelled"] | None = None, r: Req = Depends(current)
+) -> list[dict[str, Any]]:
+    _inv(r, "read:inventory.counts")
+    return IQ.stock_counts(r.ctx, status=status)
+
+
+@router.get("/inventory/counts/{count_id}", tags=["inventory"])
+def inv_count(count_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _inv(r, "read:inventory.counts")
+    d = IQ.stock_count(r.ctx, _uuid(count_id))
+    d["activity"] = _doc_activity(r, count_id)
+    return d
+
+
+@router.get("/inventory/reports/statement", tags=["inventory"])
+def inv_statement(
+    start: date | None = None,
+    end: date | None = None,
+    warehouse: str | None = Query(default=None, max_length=20),
+    q: str | None = Query(default=None, max_length=100),
+    r: Req = Depends(current),
+) -> dict[str, Any]:
+    _inv(r, "read:inventory.ledger")
+    end = end or r.ctx.today
+    start = start or end.replace(day=1)
+    if start > end:
+        raise InvalidInput("start must be on or before end")
+    return IQ.stock_statement(r.ctx, start=start, end=end, warehouse=warehouse, q=q)
+
+
+@router.get("/inventory/reports/ageing", tags=["inventory"])
+def inv_ageing(warehouse: str | None = Query(default=None, max_length=20), r: Req = Depends(current)) -> dict[str, Any]:
+    _inv(r, "read:inventory.stock")
+    return IQ.stock_ageing(r.ctx, warehouse=warehouse)
+
+
 @router.get("/inventory/valuation", tags=["inventory"])
 def inv_valuation(r: Req = Depends(current)) -> dict[str, Any]:
     _inv(r, "read:inventory.stock")

@@ -54,6 +54,8 @@ class Item(TenantMixin, Base):
     reorder_level: Mapped[Decimal | None] = mapped_column(QTY)
     reorder_qty: Mapped[Decimal | None] = mapped_column(QTY)
     lead_time_days: Mapped[int | None] = mapped_column(Integer)
+    # Purchase receipts of this item wait in quality stock until inspected.
+    inspect_on_receipt: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
 class _Doc(TenantMixin):

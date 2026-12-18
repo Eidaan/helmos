@@ -511,6 +511,15 @@ def receive_goods(ctx: Ctx, inp: S.ReceiveGoods) -> dict[str, Any]:
     ctx.session.add(grn)
     refresh_po(ctx, po)
     ctx.session.flush()
+    from ..inv.models import InspectionLot
+
+    lots = list(
+        ctx.session.execute(
+            select(InspectionLot).where(InspectionLot.stock_entry_id == uuid.UUID(entry["id"]))
+        ).scalars()
+    )
+    for lot in lots:
+        lot.receipt_id = grn.id
     return {
         "id": str(grn.id),
         "number": grn.number,
@@ -518,6 +527,7 @@ def receive_goods(ctx: Ctx, inp: S.ReceiveGoods) -> dict[str, Any]:
         "order_status": po.status,
         "stock_entry": entry["number"],
         "value": str(posted.get("value", total)),
+        "inspection_lots": [lot.number for lot in lots],
     }
 
 

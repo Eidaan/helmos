@@ -49,6 +49,12 @@ roles:
       - inv.create_stock_entry
       - inv.submit_stock_entry
       - inv.cancel_stock_entry
+      - inv.record_inspection
+      - inv.scrap_rejected
+      - inv.create_stock_count
+      - inv.enter_counts
+      - inv.post_stock_count
+      - inv.cancel_stock_count
       - p2p.receive_goods
       - p2p.return_goods
       - read:p2p.orders

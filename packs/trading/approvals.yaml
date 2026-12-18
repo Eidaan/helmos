@@ -77,6 +77,16 @@ approvals:
     when: kind == 'adjustment' and write_off_value > 10000
     require_roles: [finance_head]
     message: Writing off stock worth more than Rs 10,000 needs a finance head.
+  - id: count_write_off
+    command: inv.post_stock_count
+    when: write_off_value > 10000
+    require_roles: [finance_head]
+    message: A physical count that writes off more than Rs 10,000 of stock needs a finance head.
+  - id: scrap_rejected
+    command: inv.scrap_rejected
+    when: value > 10000
+    require_roles: [finance_head]
+    message: Scrapping rejected stock worth more than Rs 10,000 needs a finance head.
   - id: cancel_stock_entry
     command: inv.cancel_stock_entry
     when: was_submitted

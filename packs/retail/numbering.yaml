@@ -10,6 +10,8 @@ numbering:
   sales_debit_note: "SDN/{fy}/{seq:05d}"
   journal: "JV/{fy}/{seq:05d}"
   stock_entry: "SE/{fy}/{seq:05d}"
+  inspection_lot: "QI/{fy}/{seq:05d}"
+  stock_count: "PI/{fy}/{seq:05d}"
   employee: "EMP-{seq:04d}"
   payroll_run: "PAY/{fy}/{seq:03d}"
   project: "PRJ-{seq:04d}"

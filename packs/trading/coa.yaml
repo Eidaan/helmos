@@ -37,6 +37,7 @@ coa:
     - {code: "2350", name: Goods received not invoiced, type: liability, parent: "2000"}
     - {code: "3900", name: Opening balances, type: equity}
     - {code: "5100", name: Stock adjustments, type: expense}
+    - {code: "5110", name: Stock written off, type: expense}
     - {code: "1450", name: Work in progress, type: asset, parent: "1400"}
     - {code: "5200", name: Production variance, type: expense}
     - {code: "5300", name: Conversion costs absorbed, type: expense}
@@ -73,6 +74,7 @@ coa:
     inventory: "1400"
     cogs: "5000"
     stock_adjustment: "5100"
+    stock_write_off: "5110"
     grni: "2350"
     opening_balance: "3900"
     wip: "1450"

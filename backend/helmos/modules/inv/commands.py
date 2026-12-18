@@ -8,7 +8,10 @@ Ledger postings (account keys from the chart of accounts mapping):
 
 * Receipt for a purchase: Dr inventory, Cr goods received not invoiced (cleared by the bill)
 * Opening stock: Dr inventory, Cr opening balances
-* Adjustment: the difference between inventory and stock adjustments, either way
+* Adjustment: the difference between inventory and stock adjustments, either way; losses
+  for damaged, expired or lost stock go to stock written off instead
+* Quality: a purchase receipt of an item marked for inspection lands in quality stock (still
+  Dr inventory, Cr goods received not invoiced) and opens an inspection lot
 * Transfer: no posting, stock stays at the same cost
 * Delivery (in Order-to-Cash): Dr cost of goods sold, Cr inventory
 """
@@ -31,7 +34,7 @@ from ..ledger import service as gl
 from ..o2c.models import Delivery, Item
 from . import schemas as S
 from . import service as st
-from .models import StockBin, StockEntry, StockEntryLine, StockMove, Warehouse
+from .models import InspectionLot, StockBin, StockEntry, StockEntryLine, StockMove, Warehouse
 
 Z = Decimal("0")
 KIND_LABEL = {"receipt": "Receipt", "transfer": "Transfer", "adjustment": "Adjustment"}
@@ -101,7 +104,15 @@ def set_item_stock(ctx: Ctx, inp: S.SetItemStock) -> dict[str, Any]:
             raise InvalidState(
                 f"{it.sku} already has stock history; whether it is stocked or batch-tracked cannot change now"
             )
-    for field in ("is_stock_item", "has_batch", "shelf_life_days", "reorder_level", "reorder_qty", "lead_time_days"):
+    for field in (
+        "is_stock_item",
+        "has_batch",
+        "shelf_life_days",
+        "reorder_level",
+        "reorder_qty",
+        "lead_time_days",
+        "inspect_on_receipt",
+    ):
         v = getattr(inp, field)
         if v is not None:
             setattr(it, field, v)
@@ -114,6 +125,7 @@ def set_item_stock(ctx: Ctx, inp: S.SetItemStock) -> dict[str, Any]:
         "has_batch": it.has_batch,
         "reorder_level": it.reorder_level,
         "reorder_qty": it.reorder_qty,
+        "inspect_on_receipt": it.inspect_on_receipt,
     }
 
 
@@ -175,6 +187,9 @@ def create_stock_entry(ctx: Ctx, inp: S.CreateStockEntry) -> dict[str, Any]:
         purpose = None
     if inp.kind == "adjustment" and len(inp.reason) < 5:
         raise InvalidInput("say why the stock is being adjusted (reason)")
+    if inp.kind != "adjustment" and inp.reason_code:
+        raise InvalidInput("reason_code applies to adjustments only")
+    reason_code = (inp.reason_code or "other") if inp.kind == "adjustment" else None
     lines = _check_lines(ctx, inp.kind, inp)
     se = StockEntry(
         tenant_id=ctx.tenant_id,
@@ -187,6 +202,7 @@ def create_stock_entry(ctx: Ctx, inp: S.CreateStockEntry) -> dict[str, Any]:
         supplier=inp.supplier,
         reference=inp.reference,
         reason=inp.reason,
+        reason_code=reason_code,
         created_by=ctx.actor.key,
     )
     for i, (it, ln) in enumerate(lines, start=1):
@@ -300,6 +316,7 @@ def submit_stock_entry(ctx: Ctx, inp: S.EntryRef) -> dict[str, Any]:
                 if ln.batch_no
                 else None
             )
+            inspect = se.purpose == "purchase" and it.inspect_on_receipt
             mv = st.receive(
                 ctx,
                 on=se.date,
@@ -309,7 +326,26 @@ def submit_stock_entry(ctx: Ctx, inp: S.EntryRef) -> dict[str, Any]:
                 rate=ln.rate or Z,
                 src=src,
                 batch_id=bt.id if bt else None,
+                stock_type="quality" if inspect else "unrestricted",
             )
+            if inspect:
+                ctx.session.add(
+                    InspectionLot(
+                        tenant_id=ctx.tenant_id,
+                        number=next_number(ctx, "inspection_lot", se.date),
+                        date=se.date,
+                        item_id=it.id,
+                        warehouse_id=wh.id,
+                        batch_id=mv.batch_id,
+                        move_id=mv.id,
+                        stock_entry_id=se.id,
+                        supplier=se.supplier,
+                        reference=se.reference,
+                        qty=mv.qty,
+                        rate=mv.rate,
+                        created_by=ctx.actor.key,
+                    )
+                )
             ln.value = mv.value
             total += mv.value
         elif se.kind == "transfer":
@@ -393,16 +429,28 @@ def submit_stock_entry(ctx: Ctx, inp: S.EntryRef) -> dict[str, Any]:
             source_id=str(se.id),
         )
     elif se.kind == "adjustment":
-        se.journal_entry_id = st.post_cost(
-            ctx,
-            on=se.date,
-            memo=f"{label} {se.number}: {se.reason}"[:500],
-            debit="inventory",
-            credit="stock_adjustment",
-            amount=gains - losses,
-            source_type="stock_entry",
-            source_id=str(se.id),
-        )
+        memo = f"{label} {se.number}: {se.reason}"[:500]
+        if se.reason_code in st.WRITE_OFF_REASONS and losses:
+            je = gl.post(
+                ctx,
+                on=se.date,
+                memo=memo,
+                lines=st.adjustment_lines(ctx, gains=gains, losses=losses),
+                source_type="stock_entry",
+                source_id=str(se.id),
+            )
+            se.journal_entry_id = je.id
+        else:
+            se.journal_entry_id = st.post_cost(
+                ctx,
+                on=se.date,
+                memo=memo,
+                debit="inventory",
+                credit="stock_adjustment",
+                amount=gains - losses,
+                source_type="stock_entry",
+                source_id=str(se.id),
+            )
     se.value = total if se.kind != "adjustment" else gains - losses
     se.status = "submitted"
     return {"id": str(se.id), "number": se.number, "status": se.status, "value": se.value}
@@ -429,7 +477,20 @@ def cancel_stock_entry(ctx: Ctx, inp: S.CancelStockEntry) -> dict[str, Any]:
         raise InvalidInput("a cancellation cannot be dated in the future")
     if on < se.date:
         raise InvalidInput(f"cancel on {se.date.isoformat()} or later")
+    lots = list(
+        ctx.session.execute(
+            select(InspectionLot).where(InspectionLot.stock_entry_id == se.id).with_for_update()
+        ).scalars()
+    )
+    decided = [lot.number for lot in lots if lot.status == "decided"]
+    if decided:
+        raise InvalidState(
+            f"{se.number} has been inspected ({', '.join(decided)}); return the goods to the supplier instead"
+        )
     st.reverse_source(ctx, "stock_entry", se.id, on=on)
+    for lot in lots:
+        lot.status = "cancelled"
+        lot.notes = (lot.notes + f" | Receipt {se.number} cancelled").strip(" |")
     if se.journal_entry_id:
         gl.reverse(ctx, se.journal_entry_id, on=on, memo=f"Cancelled {se.number}: {inp.reason}"[:500])
     se.status = "cancelled"

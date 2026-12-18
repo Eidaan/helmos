@@ -313,6 +313,7 @@ def return_goods(ctx: Ctx, inp: S.ReturnGoods) -> dict[str, Any]:
     """Send goods from a receipt back to the supplier; raises debit notes for what was already billed."""
     ps.require_enabled(ctx)
     ps.ensure_accounts(ctx)
+    from ..inv import quality
     from ..inv import service as stock
     from ..inv.models import StockEntry, Warehouse
 
@@ -389,9 +390,28 @@ def return_goods(ctx: Ctx, inp: S.ReturnGoods) -> dict[str, Any]:
         if gline.batch_no:
             bt = stock.batch(ctx, it, gline.batch_no)
             batch_id = bt.id if bt else None
-        moves = stock.issue(
-            ctx, on=on, item=it, wh=wh, qty=q, src=stock.Source("purchase_return", ret.id, rl.id), batch_id=batch_id
-        )
+        src = stock.Source("purchase_return", ret.id, rl.id)
+        moves = []
+        lot = quality.open_lot_for(ctx, grn.stock_entry_id, it.id)
+        if lot is not None and lot.status == "open":
+            raise InvalidState(f"{it.sku} from {grn.number} is waiting on inspection {lot.number}; decide it first")
+        from_rejected = min(q, quality.rejected_left(lot)) if lot is not None else Z
+        if from_rejected > 0 and lot is not None:  # rejected goods go back first, from that receipt
+            moves += stock.issue(
+                ctx,
+                on=on,
+                item=it,
+                wh=wh,
+                qty=from_rejected,
+                src=src,
+                batch_id=batch_id,
+                allow_expired=True,
+                types=("blocked",),
+                from_move=lot.move_id,
+            )
+            lot.returned_qty += from_rejected
+        if q > from_rejected:
+            moves += stock.issue(ctx, on=on, item=it, wh=wh, qty=q - from_rejected, src=src, batch_id=batch_id)
         cost = -sum((mv.value for mv in moves), Z)
         rl.cost = cost
         ret.value += cost

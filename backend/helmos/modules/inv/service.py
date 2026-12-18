@@ -21,15 +21,28 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState
 from ..ledger import service as gl
+from ..ledger.models import Account
 from ..o2c.models import Item
 from .models import Batch, StockBin, StockLot, StockMove, Warehouse
 
 Z = Decimal("0")
+STOCK_TYPES = ("unrestricted", "quality", "blocked")
+TYPE_LABEL = {"unrestricted": "free", "quality": "in quality inspection", "blocked": "blocked"}
+# Adjustment reasons whose losses are written off rather than booked as count differences.
+WRITE_OFF_REASONS = ("damaged", "expired", "lost")
+REASON_LABEL = {
+    "count": "Count difference",
+    "damaged": "Damaged",
+    "expired": "Expired",
+    "lost": "Lost or stolen",
+    "found": "Found",
+    "other": "Other",
+}
 CENT = Decimal("0.01")
 UNIT = Decimal("0.0001")
 
@@ -154,6 +167,7 @@ def _record(
     value: Decimal,
     src: Source,
     reverses: uuid.UUID | None = None,
+    stock_type: str = "unrestricted",
 ) -> StockMove:
     b.qty += qty
     b.value += value
@@ -174,6 +188,7 @@ def _record(
         source_id=src.id,
         source_line_id=src.line_id,
         reverses_id=reverses,
+        stock_type=stock_type,
         created_by=ctx.actor.key,
         created_at=ctx.now,
     )
@@ -201,8 +216,10 @@ def receive(
     value: Decimal | None = None,
     lot_date: date | None = None,
     reverses: uuid.UUID | None = None,
+    stock_type: str = "unrestricted",
 ) -> StockMove:
-    """Bring ``qty`` into ``wh`` at unit cost ``rate`` (or exactly ``value``). Opens a new lot."""
+    """Bring ``qty`` into ``wh`` at unit cost ``rate`` (or exactly ``value``). Opens a new lot,
+    free to use unless ``stock_type`` puts it in quality inspection or blocks it."""
     if qty <= 0:
         raise InvalidInput("a receipt quantity must be positive")
     if item.has_batch and batch_id is None:
@@ -211,7 +228,19 @@ def receive(
     b = bin_for(ctx, item, wh)
     _in_order(item, wh, b, on)
     val = money(qty * rate) if value is None else value
-    mv = _record(ctx, on=on, item=item, wh=wh, b=b, batch_id=batch_id, qty=qty, value=val, src=src, reverses=reverses)
+    mv = _record(
+        ctx,
+        on=on,
+        item=item,
+        wh=wh,
+        b=b,
+        batch_id=batch_id,
+        qty=qty,
+        value=val,
+        src=src,
+        reverses=reverses,
+        stock_type=stock_type,
+    )
     ctx.session.add(
         StockLot(
             tenant_id=ctx.tenant_id,
@@ -223,28 +252,46 @@ def receive(
             qty_in=qty,
             qty_left=qty,
             move_id=mv.id,
+            stock_type=stock_type,
         )
     )
     ctx.session.flush()
     return mv
 
 
-def _lots(ctx: Ctx, item: Item, wh: Warehouse, batch_id: uuid.UUID | None) -> list[tuple[StockLot, Batch | None]]:
+def _lots(
+    ctx: Ctx,
+    item: Item,
+    wh: Warehouse,
+    batch_id: uuid.UUID | None,
+    types: tuple[str, ...] = ("unrestricted",),
+    from_move: uuid.UUID | None = None,
+) -> list[tuple[StockLot, Batch | None]]:
+    """Lots to pick from, in the order of ``types`` and then earliest expiry, oldest first.
+    ``from_move`` keeps to the lots of one receipt (the stock an inspection rejected)."""
+    rank = case({t: i for i, t in enumerate(types)}, value=StockLot.stock_type, else_=len(types))
     q = (
         select(StockLot, Batch)
         .outerjoin(Batch, Batch.id == StockLot.batch_id)
         .join(StockMove, StockMove.id == StockLot.move_id)
-        .where(StockLot.item_id == item.id, StockLot.warehouse_id == wh.id, StockLot.qty_left > 0)
-        .order_by(Batch.expiry_date.asc().nulls_last(), StockLot.date, StockMove.seq)
+        .where(
+            StockLot.item_id == item.id,
+            StockLot.warehouse_id == wh.id,
+            StockLot.qty_left > 0,
+            StockLot.stock_type.in_(types),
+        )
+        .order_by(rank, Batch.expiry_date.asc().nulls_last(), StockLot.date, StockMove.seq)
         .with_for_update(of=StockLot)
     )
     if batch_id is not None:
         q = q.where(StockLot.batch_id == batch_id)
+    if from_move is not None:
+        q = q.where(StockLot.move_id == from_move)
     return [(lot, bt) for lot, bt in ctx.session.execute(q).all()]
 
 
 def available(ctx: Ctx, item: Item, wh: Warehouse, *, on: date | None = None) -> Decimal:
-    """What can be picked now: on hand less batches past their expiry."""
+    """What can be picked now: free stock on hand, less batches past their expiry."""
     on = on or ctx.today
     total = Z
     for lot, bt in _lots_readonly(ctx, item, wh):
@@ -258,9 +305,29 @@ def _lots_readonly(ctx: Ctx, item: Item, wh: Warehouse) -> list[tuple[StockLot, 
     q = (
         select(StockLot, Batch)
         .outerjoin(Batch, Batch.id == StockLot.batch_id)
-        .where(StockLot.item_id == item.id, StockLot.warehouse_id == wh.id, StockLot.qty_left > 0)
+        .where(
+            StockLot.item_id == item.id,
+            StockLot.warehouse_id == wh.id,
+            StockLot.qty_left > 0,
+            StockLot.stock_type == "unrestricted",
+        )
     )
     return [(lot, bt) for lot, bt in ctx.session.execute(q).all()]
+
+
+def held(ctx: Ctx, item: Item, wh: Warehouse) -> dict[str, Decimal]:
+    """Stock of ``item`` in ``wh`` that is not free to use, by stock type."""
+    rows = ctx.session.execute(
+        select(StockLot.stock_type, func.sum(StockLot.qty_left))
+        .where(
+            StockLot.item_id == item.id,
+            StockLot.warehouse_id == wh.id,
+            StockLot.qty_left > 0,
+            StockLot.stock_type != "unrestricted",
+        )
+        .group_by(StockLot.stock_type)
+    ).all()
+    return {t: q for t, q in rows}
 
 
 def issue(
@@ -273,8 +340,12 @@ def issue(
     src: Source,
     batch_id: uuid.UUID | None = None,
     allow_expired: bool = False,
+    types: tuple[str, ...] = ("unrestricted",),
+    from_move: uuid.UUID | None = None,
 ) -> list[StockMove]:
-    """Take ``qty`` out of ``wh``: one move per batch used, valued by the company's method."""
+    """Take ``qty`` out of ``wh``: one move per batch and stock type used, valued by the
+    company's method. Only free stock is picked unless ``types`` names others, in the order
+    to take them (a return to the supplier takes rejected stock first)."""
     if qty <= 0:
         raise InvalidInput("an issue quantity must be positive")
     gl.check_open(ctx, on)
@@ -282,8 +353,8 @@ def issue(
     _in_order(item, wh, b, on)
     if b.qty < qty:
         raise InvalidState(f"only {fmt_qty(b.qty)} {item.uom} of {item.sku} in {wh.code}; {fmt_qty(qty)} needed")
-    lots = _lots(ctx, item, wh, batch_id)
-    picks: OrderedDict[uuid.UUID | None, list[tuple[StockLot, Decimal]]] = OrderedDict()
+    lots = _lots(ctx, item, wh, batch_id, types, from_move)
+    picks: OrderedDict[tuple[uuid.UUID | None, str], list[tuple[StockLot, Decimal]]] = OrderedDict()
     need = qty
     expired_skipped = Z
     for lot, bt in lots:
@@ -298,12 +369,16 @@ def issue(
             expired_skipped += lot.qty_left
             continue
         take = min(lot.qty_left, need)
-        picks.setdefault(lot.batch_id, []).append((lot, take))
+        picks.setdefault((lot.batch_id, lot.stock_type), []).append((lot, take))
         need -= take
     if need > 0:
         bt_row = ctx.session.get(Batch, batch_id) if batch_id else None
         where = f"batch {bt_row.number} in {wh.code}" if bt_row else wh.code
-        extra = f" ({fmt_qty(expired_skipped)} more is past its expiry)" if expired_skipped else ""
+        notes = [f"{fmt_qty(expired_skipped)} more is past its expiry"] if expired_skipped else []
+        for t, q in held(ctx, item, wh).items():
+            if t not in types and q > 0:
+                notes.append(f"{fmt_qty(q)} is {TYPE_LABEL[t]}")
+        extra = f" ({'; '.join(notes)})" if notes else ""
         raise InvalidState(
             f"only {fmt_qty(qty - need)} {item.uom} of {item.sku} can be picked from {where}{extra}; "
             f"{fmt_qty(qty)} needed"
@@ -313,7 +388,7 @@ def issue(
     moves: list[StockMove] = []
     remaining_qty = b.qty - qty
     chunks = list(picks.items())
-    for i, (bid, takes) in enumerate(chunks):
+    for i, ((bid, stype), takes) in enumerate(chunks):
         q = sum((t for _, t in takes), Z)
         val = money(sum((lot.rate * t for lot, t in takes), Z)) if fifo else money(avg * q)
         if i == len(chunks) - 1 and remaining_qty == 0:
@@ -322,7 +397,9 @@ def issue(
             val = b.value
         for lot, t in takes:
             lot.qty_left -= t
-        moves.append(_record(ctx, on=on, item=item, wh=wh, b=b, batch_id=bid, qty=-q, value=-val, src=src))
+        moves.append(
+            _record(ctx, on=on, item=item, wh=wh, b=b, batch_id=bid, qty=-q, value=-val, src=src, stock_type=stype)
+        )
     ctx.session.flush()
     return moves
 
@@ -469,11 +546,14 @@ def reverse_source(ctx: Ctx, src_type: str, src_id: uuid.UUID, *, on: date) -> l
     src = Source(src_type, src_id)
     for m in moves:
         it, wh, b = cache[(m.item_id, m.warehouse_id)]
-        if m.qty > 0:  # undo a receipt: its lot must be untouched
-            lot = ctx.session.execute(select(StockLot).where(StockLot.move_id == m.id).with_for_update()).scalar_one()
-            if lot.qty_left != lot.qty_in:
+        if m.qty > 0:  # undo a receipt: its lots (one, or two once an inspection split it) must be untouched
+            lots = list(
+                ctx.session.execute(select(StockLot).where(StockLot.move_id == m.id).with_for_update()).scalars()
+            )
+            if sum((lot.qty_left for lot in lots), Z) != m.qty:
                 raise InvalidState(f"some of {it.sku} from this entry has already left {wh.code}")
-            lot.qty_left = Z
+            for lot in lots:
+                lot.qty_left = Z
             out.append(
                 _record(
                     ctx,
@@ -486,11 +566,22 @@ def reverse_source(ctx: Ctx, src_type: str, src_id: uuid.UUID, *, on: date) -> l
                     value=-m.value,
                     src=src,
                     reverses=m.id,
+                    stock_type=m.stock_type,
                 )
             )
-        else:  # undo an issue: the goods come back as a lot at the cost they left at
+        else:  # undo an issue: the goods come back as a lot at the cost they left at, as they were
             mv = _record(
-                ctx, on=on, item=it, wh=wh, b=b, batch_id=m.batch_id, qty=-m.qty, value=-m.value, src=src, reverses=m.id
+                ctx,
+                on=on,
+                item=it,
+                wh=wh,
+                b=b,
+                batch_id=m.batch_id,
+                qty=-m.qty,
+                value=-m.value,
+                src=src,
+                reverses=m.id,
+                stock_type=m.stock_type,
             )
             ctx.session.add(
                 StockLot(
@@ -503,6 +594,7 @@ def reverse_source(ctx: Ctx, src_type: str, src_id: uuid.UUID, *, on: date) -> l
                     qty_in=-m.qty,
                     qty_left=-m.qty,
                     move_id=mv.id,
+                    stock_type=m.stock_type,
                 )
             )
             out.append(mv)
@@ -530,6 +622,17 @@ def estimate_issue(ctx: Ctx, item: Item, wh: Warehouse, qty: Decimal) -> Decimal
 def avg_cost(ctx: Ctx, item: Item, wh: Warehouse) -> Decimal | None:
     b = bin_for(ctx, item, wh, lock=False)
     return unit(b.value / b.qty) if b.qty > 0 else None
+
+
+def last_cost(ctx: Ctx, item: Item) -> Decimal | None:
+    """The unit cost of the item's latest receipt in any warehouse (to value stock found where
+    the item has none)."""
+    return ctx.session.execute(
+        select(StockMove.rate)
+        .where(StockMove.item_id == item.id, StockMove.qty > 0, StockMove.reverses_id.is_(None))
+        .order_by(StockMove.seq.desc())
+        .limit(1)
+    ).scalar_one_or_none()
 
 
 def batch_qty(ctx: Ctx, item: Item, wh: Warehouse, batch_id: uuid.UUID) -> Decimal:
@@ -571,6 +674,31 @@ def post_cost(
         source_id=source_id,
     )
     return je.id
+
+
+def write_off_account(ctx: Ctx) -> str:
+    """The account for stock written off: its own where the chart maps one (adding it for
+    companies set up before it existed), otherwise stock adjustments."""
+    m = ctx.config.coa.mapping
+    code = m.get("stock_write_off")
+    if code is None:
+        return m["stock_adjustment"]
+    if ctx.session.execute(select(Account.id).where(Account.code == code)).first() is None:
+        gl.seed_accounts(ctx, ctx.config)
+    return code
+
+
+def adjustment_lines(ctx: Ctx, *, gains: Decimal, losses: Decimal) -> list[gl.Line]:
+    """Ledger lines for an adjustment whose losses are written off: losses to stock written
+    off, any gains to stock adjustments, the net to inventory."""
+    m = ctx.config.coa.mapping
+    lines = [gl.Line(write_off_account(ctx), debit=losses)]
+    if gains:
+        lines.append(gl.Line(m["stock_adjustment"], credit=gains))
+    net = gains - losses
+    if net:
+        lines.append(gl.Line(m["inventory"], debit=net) if net > 0 else gl.Line(m["inventory"], credit=-net))
+    return lines
 
 
 def ship(
