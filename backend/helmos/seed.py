@@ -25,6 +25,7 @@ from .kernel.commands import Approval
 from .kernel.context import Ctx
 from .kernel.identity import load_user_actor
 from .kernel.settings import load_config, update_overrides
+from .modules.gl.commands import gst_position
 from .modules.gst.models import InwardInvoice
 from .modules.hr import service as hrs
 from .modules.inv import service as stock
@@ -432,6 +433,10 @@ def _books(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None
     for end in ends:
         pay_on = end + timedelta(days=20)
         if pay_on >= today:
+            continue
+        # A month whose input credit covers its output tax owes nothing; the credit carries on.
+        owed = gst_position(entered(pay_on), end).liability.values()
+        if sum(owed, Decimal(0)) == 0:
             continue
         payload = {"period_end": end.isoformat(), "date": pay_on.isoformat(), "reference": f"CPIN{end:%y%m}0001"}
         out = commands.execute(entered(pay_on), "gl.settle_gst", payload, approvals=[vikram])
