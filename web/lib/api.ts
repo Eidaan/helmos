@@ -101,6 +101,15 @@ import type {
   EInvoiceDetail,
   EInvoiceList,
   EInvoiceStatus,
+  EWayCancelReason,
+  EWayDetail,
+  EWayList,
+  EWayRef,
+  ExtendReason,
+  Gstr3b,
+  RefundMode,
+  TransportMode,
+  VehicleReason,
   GlAccount,
   Gstr1Summary,
   Gstr2bPeriod,
@@ -468,9 +477,9 @@ export const getGstOverview = () => get<GstOverview>("/gst/overview");
 export const listEInvoices = (opts: { status?: EInvoiceStatus; days?: number } = {}) => get<EInvoiceList>("/gst/einvoices", opts);
 export const getEInvoice = (invoiceId: string) => get<EInvoiceDetail>(`/gst/einvoices/${encodeURIComponent(invoiceId)}`);
 export const getGstr1 = (period: string) => get<Gstr1Summary>("/gst/gstr1", { period });
-/** The GSTR-1 JSON for the portal's offline tool, as a file. */
-export async function downloadGstr1(period: string): Promise<{ blob: Blob; filename: string }> {
-  const { blob, filename } = await download(`/gst/gstr1/${encodeURIComponent(period)}.json`);
+/** A return's JSON for the portal, as a file. */
+async function downloadReturn(kind: "GSTR1" | "GSTR3B", period: string): Promise<{ blob: Blob; filename: string }> {
+  const { blob, filename } = await download(`/gst/${kind.toLowerCase()}/${encodeURIComponent(period)}.json`);
   if (filename) return { blob, filename };
   // Without the header, name it the way the server does, from the GSTIN inside the file.
   let gstin = "";
@@ -480,8 +489,15 @@ export async function downloadGstr1(period: string): Promise<{ blob: Blob; filen
   } catch {
     /* keep the plain name */
   }
-  return { blob, filename: `GSTR1_${gstin || "company"}_${period.replace("-", "")}.json` };
+  return { blob, filename: `${kind}_${gstin || "company"}_${period.replace("-", "")}.json` };
 }
+/** The GSTR-1 JSON for the portal's offline tool, as a file. */
+export const downloadGstr1 = (period: string) => downloadReturn("GSTR1", period);
+export const getGstr3b = (period: string) => get<Gstr3b>("/gst/gstr3b", { period });
+/** The GSTR-3B JSON in the portal's layout, as a file. */
+export const downloadGstr3b = (period: string) => downloadReturn("GSTR3B", period);
+export const listEWayBills = (opts: { days?: number } = {}) => get<EWayList>("/gst/eway-bills", opts);
+export const getEWayBill = (id: string) => get<EWayDetail>(`/gst/eway-bills/${encodeURIComponent(id)}`);
 export const listInward = (opts: { period?: string; q?: string } = {}) => get<InwardList>("/gst/inward", opts);
 export const listGstr2bPeriods = () => get<Gstr2bPeriod[]>("/gst/gstr2b");
 export const getGstr2b = (period: string) => get<Gstr2bView>(`/gst/gstr2b/${encodeURIComponent(period)}`);
@@ -899,6 +915,48 @@ export interface EInvoiceRef {
 export const prepareEInvoice = (invoiceId: string) => runCommand<EInvoiceRef>("gst.prepare_einvoice", { invoice_id: invoiceId });
 export const generateIrn = (invoiceId: string) => runCommand<EInvoiceRef>("gst.generate_irn", { invoice_id: invoiceId });
 export const cancelEInvoice = (payload: { invoice_id: string; reason: IrnCancelReason; remark: string }) => runCommand<EInvoiceRef>("gst.cancel_einvoice", payload);
+export const prepareCreditNoteEInvoice = (creditNoteId: string) => runCommand<EInvoiceRef>("gst.prepare_credit_note_einvoice", { credit_note_id: creditNoteId });
+export const generateCreditNoteIrn = (creditNoteId: string) => runCommand<EInvoiceRef>("gst.generate_credit_note_irn", { credit_note_id: creditNoteId });
+
+export const generateEWayBill = (payload: {
+  invoice_id: string;
+  distance_km: number;
+  transport_mode: TransportMode;
+  vehicle_no?: string | null;
+  transporter_gstin?: string | null;
+  transporter_name?: string;
+  transport_doc_no?: string | null;
+  transport_doc_date?: string | null;
+  from_place?: string;
+  to_place?: string;
+  to_pincode: string;
+}) => runCommand<EWayRef>("gst.generate_eway_bill", payload);
+export const updateEWayVehicle = (payload: { eway_bill_id: string; vehicle_no: string; reason: VehicleReason; place: string; remark?: string }) =>
+  runCommand<EWayRef>("gst.update_eway_vehicle", payload);
+export const extendEWayBill = (payload: { eway_bill_id: string; remaining_km: number; place: string; reason: ExtendReason; remark?: string }) =>
+  runCommand<EWayRef>("gst.extend_eway_bill", payload);
+export const cancelEWayBill = (payload: { eway_bill_id: string; reason: EWayCancelReason; remark: string }) => runCommand<EWayRef>("gst.cancel_eway_bill", payload);
+
+export interface RefundRef {
+  id: UUID;
+  number: string;
+  status: string;
+  amount: Money;
+  source?: string;
+  left?: Money;
+}
+export const refundCustomer = (payload: {
+  customer_id: string;
+  payment_id?: string;
+  credit_note_id?: string;
+  amount: string;
+  date?: string;
+  mode: RefundMode;
+  reference?: string;
+  reason: string;
+}) => runCommand<RefundRef>("o2c.refund_customer", payload);
+export const recordSupplierRefund = (payload: { source: "payment" | "debit_note"; source_id: string; amount: string; date?: string; mode: RefundMode; reference?: string; reason: string }) =>
+  runCommand<RefundRef>("p2p.record_supplier_refund", payload);
 
 export const recordInwardInvoice = (payload: {
   supplier_gstin: string;

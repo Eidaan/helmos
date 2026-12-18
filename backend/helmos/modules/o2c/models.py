@@ -340,3 +340,31 @@ class PaymentAllocation(TenantMixin, Base):
     amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     # Set when an advance or unused receipt is cleared against an invoice later.
     date: Mapped[dt.date | None] = mapped_column(Date)
+
+
+class CustomerRefund(TenantMixin, Base):
+    """Money paid back to a customer out of an advance, an unused receipt or an open credit note.
+
+    The credit it came from goes down by the amount and the bank is paid (Dr receivable,
+    Cr bank). A refund is final: a mistake is corrected with a new receipt.
+    """
+
+    __tablename__ = "customer_refunds"
+    __table_args__ = (UniqueConstraint("tenant_id", "number", name="uq_customer_refunds_number"),)
+    id: Mapped[uuid.UUID] = uuid_pk()
+    number: Mapped[str] = mapped_column(String(40), nullable=False)
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
+    customer_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("customers.id"), index=True, nullable=False
+    )
+    payment_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("payments.id"), index=True)
+    credit_note_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("credit_notes.id"), index=True
+    )
+    amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    mode: Mapped[str] = mapped_column(String(20), nullable=False)
+    reference: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    reason: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = created_at()

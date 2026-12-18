@@ -27,7 +27,7 @@ from .kernel.context import Ctx
 from .kernel.identity import load_user_actor
 from .kernel.settings import load_config, update_overrides
 from .modules.gl import controlling as CO
-from .modules.gl.commands import gst_position
+from .modules.gl.commands import gst_position, rcm_due
 from .modules.gst.models import InwardInvoice
 from .modules.hr import service as hrs
 from .modules.inv import queries as IQ
@@ -455,7 +455,7 @@ def _books(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None
             continue
         # A month whose input credit covers its output tax owes nothing; the credit carries on.
         owed = gst_position(entered(pay_on), end).liability.values()
-        if sum(owed, Decimal(0)) == 0:
+        if sum(owed, Decimal(0)) == 0 and rcm_due(entered(pay_on), end) == 0:
             continue
         payload = {"period_end": end.isoformat(), "date": pay_on.isoformat(), "reference": f"CPIN{end:%y%m}0001"}
         out = commands.execute(entered(pay_on), "gl.settle_gst", payload, approvals=[vikram])
@@ -1335,6 +1335,32 @@ def _purchasing(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) ->
             "lines": [{"bill_line_id": str(wgl_line), "qty": "1", "rate": "1500"}],
         },
     )
+    # A truck booked for a Goa run was called off; the transporter sent the advance back.
+    goa = _do(
+        _at(acct, day(9)),
+        "p2p.record_payment",
+        {
+            "supplier_id": sup["Western Ghats Logistics"],
+            "amount": "6000",
+            "date": day(9).isoformat(),
+            "mode": "neft",
+            "on_account": True,
+            "reference": f"UTR{today:%y%m}21880417 advance Goa run",
+        },
+    )
+    _do(
+        _at(acct, day(4), 11),
+        "p2p.record_supplier_refund",
+        {
+            "source": "payment",
+            "source_id": goa["id"],
+            "amount": "6000",
+            "date": day(4).isoformat(),
+            "mode": "neft",
+            "reference": f"UTR{today:%y%m}21880945",
+            "reason": "Goa run called off, advance returned",
+        },
+    )
 
     # Orthodox leaf is checked before use. Six damp sacks of the first lot were rejected and
     # went back to Assam Leaf; the second lot came in two days ago and waits for its check.
@@ -1461,6 +1487,13 @@ def _bank(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None:
     )
 
 
+def _customer_gstin(ctx: Ctx, customer_id: Any) -> str | None:
+    from .modules.o2c.models import Customer
+
+    c = ctx.session.get(Customer, uuid.UUID(str(customer_id)))
+    return c.gstin if c else None
+
+
 def _sales_depth(
     acct: Ctx, store: _Store, cust: dict[str, Any], billed: list[tuple[str, str, date]], today: date
 ) -> None:
@@ -1500,10 +1533,57 @@ def _sales_depth(
     _do(acct, "o2c.submit_invoice", {"invoice_id": festive["id"]})
     _do(_at(acct, ship, 9), "gst.generate_irn", {"invoice_id": festive["id"]})
     _do(acct, "o2c.apply_credit", {"customer_id": hotel, "payment_id": advance["id"]})
+    # The truck leaves with an e-way bill: 210 km is two days on the road.
+    _do(
+        _at(acct, ship, 10),
+        "gst.generate_eway_bill",
+        {
+            "invoice_id": festive["id"],
+            "distance_km": 210,
+            "transport_mode": "road",
+            "vehicle_no": "MH12QW4821",
+            "transport_doc_no": "LR-58817",
+            "transport_doc_date": ship.isoformat(),
+            "from_place": "Pune",
+            "to_place": "Nashik",
+            "to_pincode": "422001",
+        },
+    )
+
+    # A kitchen studio paid ahead for an order it later dropped; the money went back by NEFT.
+    studio = cust["Ganga Kitchen Studio"]
+    paid_on = today - timedelta(days=24)
+    dropped = _do(
+        acct,
+        "o2c.record_payment",
+        {
+            "customer_id": studio,
+            "amount": "9500",
+            "date": paid_on.isoformat(),
+            "mode": "neft",
+            "reference": "Advance for induction kettles",
+            "on_account": True,
+        },
+    )
+    _do(
+        _at(acct, paid_on + timedelta(days=5), 11),
+        "o2c.refund_customer",
+        {
+            "customer_id": studio,
+            "payment_id": dropped["id"],
+            "amount": "9500",
+            "date": (paid_on + timedelta(days=5)).isoformat(),
+            "mode": "neft",
+            "reference": f"UTR{today:%y%m}40917233",
+            "reason": "Order dropped by the customer, advance returned",
+        },
+    )
 
     # Goods come back: six packs from a recent invoice arrived crushed and go back on the shelf.
     ctx = acct
-    recent = [b for b in billed if b[0] != "Sahyadri Provisions" and 10 <= (today - b[2]).days <= 60]
+    recent = [
+        b for b in billed if b[0] not in ("Sahyadri Provisions", "Coromandel Cafes") and 10 <= (today - b[2]).days <= 60
+    ]
     if recent:
         _who, inv_id, on = recent[0]
         doc = oq.get_doc(ctx, "invoices", uuid.UUID(inv_id))
@@ -1522,6 +1602,11 @@ def _sales_depth(
             },
         )
         _do(acct, "o2c.submit_credit_note", {"credit_note_id": cn["id"]})
+        # A credit note to a registered buyer is reported to the IRP like the invoice it corrects.
+        if doc.get("customer_id") and _customer_gstin(ctx, doc["customer_id"]):
+            ready = _do(_at(acct, today, 7), "gst.prepare_credit_note_einvoice", {"credit_note_id": cn["id"]})
+            if ready["status"] == "ready":  # a buyer whose address lost its PIN code waits on that fix
+                _do(_at(acct, today, 7), "gst.generate_credit_note_irn", {"credit_note_id": cn["id"]})
     # A price agreed at Rs 10 a unit more than was billed, put right with a debit note.
     if len(recent) > 1:
         _who, inv_id, on = recent[1]

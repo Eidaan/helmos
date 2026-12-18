@@ -15,7 +15,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -25,11 +25,21 @@ Z = Decimal("0")
 
 
 class EInvoice(TenantMixin, Base):
+    """The e-invoice of one document: a sales invoice or debit note (``invoice_id``) or a credit
+    note (``credit_note_id``). Exactly one of the two is set."""
+
     __tablename__ = "einvoices"
-    __table_args__ = (UniqueConstraint("tenant_id", "invoice_id"),)
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "invoice_id"),
+        UniqueConstraint("tenant_id", "credit_note_id", name="uq_einvoices_credit_note"),
+        CheckConstraint("num_nonnulls(invoice_id, credit_note_id) = 1", name="one_document"),
+    )
     id: Mapped[uuid.UUID] = uuid_pk()
-    invoice_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("sales_invoices.id"), index=True, nullable=False
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sales_invoices.id"), index=True
+    )
+    credit_note_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("credit_notes.id"), index=True
     )
     status: Mapped[str] = mapped_column(String(16), nullable=False, index=True)  # ready|invalid|generated|cancelled
     mode: Mapped[str] = mapped_column(String(10), nullable=False, default="sandbox")
@@ -126,4 +136,44 @@ class GstReturn(TenantMixin, Base):
     filed_on: Mapped[dt.date] = mapped_column(Date, nullable=False)
     arn: Mapped[str] = mapped_column(String(20), nullable=False, default="")
     filed_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = created_at()
+
+
+class EWayBill(TenantMixin, Base):
+    """An e-way bill for goods moved against a sales invoice (rule 138 of the CGST Rules).
+
+    Part A holds the consignment; Part B the vehicle. Validity runs from the moment Part B is
+    first filled: one day for every 200 km of road (part of 200 km counts as a day), each day
+    ending at midnight. ``vehicles`` keeps every vehicle entered, ``extensions`` every extension.
+    """
+
+    __tablename__ = "eway_bills"
+    __table_args__ = (UniqueConstraint("tenant_id", "number"),)
+    id: Mapped[uuid.UUID] = uuid_pk()
+    number: Mapped[str] = mapped_column(String(12), nullable=False)
+    invoice_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sales_invoices.id"), nullable=False, index=True
+    )
+    status: Mapped[str] = mapped_column(String(12), nullable=False, index=True)  # part_a|active|cancelled
+    mode: Mapped[str] = mapped_column(String(10), nullable=False, default="sandbox")
+    value: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    distance_km: Mapped[int] = mapped_column(Integer, nullable=False)
+    transport_mode: Mapped[str] = mapped_column(String(8), nullable=False)  # road|rail|air|ship
+    transporter_gstin: Mapped[str | None] = mapped_column(String(15))
+    transporter_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    transport_doc_no: Mapped[str | None] = mapped_column(String(30))
+    transport_doc_date: Mapped[dt.date | None] = mapped_column(Date)
+    vehicle_no: Mapped[str | None] = mapped_column(String(15))
+    from_place: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    to_place: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    to_pincode: Mapped[str] = mapped_column(String(6), nullable=False)
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    valid_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    vehicles: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    extensions: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_reason: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(String(80), nullable=False)
     created_at: Mapped[datetime] = created_at()

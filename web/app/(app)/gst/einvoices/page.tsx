@@ -39,9 +39,10 @@ function EInvoices() {
   const list = useApi(() => listEInvoices({ status: status === "all" ? undefined : status, days }), [status, days]);
   const d = list.data;
   const { prepare, busyId } = usePrepareEInvoice(list.reload);
-  const canPrepare = can("gst.prepare_einvoice");
-  const canReport = can("gst.generate_irn");
-  const canCancel = can("gst.cancel_einvoice");
+  const canPrepare = (r: EInvoiceRow) => can(r.kind === "credit_note" ? "gst.prepare_credit_note_einvoice" : "gst.prepare_einvoice");
+  const canReport = (r: EInvoiceRow) => can(r.kind === "credit_note" ? "gst.generate_credit_note_irn" : "gst.generate_irn");
+  // A posted credit note stands, so its IRN is not cancelled either.
+  const canCancel = (r: EInvoiceRow) => r.kind !== "credit_note" && can("gst.cancel_einvoice");
   const actionsOn = !!d?.enabled;
 
   const setStatus = (s: StatusFilter) => router.replace(s === "all" ? pathname : `${pathname}?status=${s}`, { scroll: false });
@@ -128,7 +129,10 @@ function EInvoices() {
             <tbody>
               {rows.map((r) => (
                 <tr key={r.invoice_id} className="row-link" onClick={() => router.push(`/gst/einvoices/${r.invoice_id}`)}>
-                  <td className="pl-5 align-top font-medium whitespace-nowrap md:pl-8">{r.number}</td>
+                  <td className="pl-5 align-top font-medium whitespace-nowrap md:pl-8">
+                    {r.number}
+                    {r.kind === "credit_note" || r.kind === "debit_note" ? <div className="text-[12px] font-normal text-fg-subtle">{r.kind === "credit_note" ? "Credit note" : "Debit note"}</div> : null}
+                  </td>
                   <td className="align-top whitespace-nowrap text-fg-muted">{date(r.date)}</td>
                   <td className="max-w-[340px] align-top">
                     <div className="truncate">{r.customer}</div>
@@ -154,10 +158,10 @@ function EInvoices() {
                       <RowActions
                         row={r}
                         busy={busyId === r.invoice_id}
-                        canPrepare={canPrepare}
-                        canReport={canReport}
-                        canCancel={canCancel}
-                        onPrepare={() => prepare(r.invoice_id, r.number)}
+                        canPrepare={canPrepare(r)}
+                        canReport={canReport(r)}
+                        canCancel={canCancel(r)}
+                        onPrepare={() => prepare(r.invoice_id, r.number, r.kind)}
                         onReport={() => setReporting(r)}
                         onCancel={() => setCancelling(r)}
                       />

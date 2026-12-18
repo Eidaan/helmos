@@ -23,7 +23,7 @@ from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState, NotFound
 from ..ledger.models import JournalEntry
 from ..o2c.gst import valid_gstin
-from ..o2c.models import Customer, SalesInvoice
+from ..o2c.models import CreditNote, Customer, SalesInvoice
 from . import einvoice as ei
 from . import recon
 from . import schemas as S
@@ -122,17 +122,23 @@ def generate_irn(ctx: Ctx, inp: S.InvoiceRef) -> dict[str, Any]:
             f"the IRP takes invoices only within {cfg.report_within_days} days of their date; "
             f"{inv.number} was due by {deadline.isoformat()}"
         )
+    _issue(ctx, e, inv.number, inv.date)
+    return _e_result(inv, e) | {"mode": e.mode}
+
+
+def _issue(ctx: Ctx, e: EInvoice, number: str, on: date) -> None:
+    """Give a checked e-invoice its IRN and simulated acknowledgement (sandbox)."""
     co = ctx.config.company
     assert co.gstin is not None
-    e.irn = ei.irn(co.gstin, ei.fy_label(inv.date, co.fiscal_year_start_month), "INV", inv.number)
+    typ = e.payload["DocDtls"]["Typ"]
+    e.irn = ei.irn(co.gstin, ei.fy_label(on, co.fiscal_year_start_month), typ, number)
     if ctx.session.execute(select(EInvoice.id).where(EInvoice.irn == e.irn, EInvoice.id != e.id)).first():
-        raise InvalidState(f"IRN for {inv.number} already exists: a duplicate invoice number")
+        raise InvalidState(f"IRN for {number} already exists: a duplicate document number")
     e.ack_no = ei.sandbox_ack_no(e.irn)
     e.ack_at = ctx.now
     e.qr_data = ei.qr_data(e.payload, e.irn, ctx.now)
     e.status = "generated"
     ctx.session.flush()
-    return _e_result(inv, e) | {"mode": e.mode}
 
 
 @command(
@@ -161,6 +167,92 @@ def cancel_einvoice(ctx: Ctx, inp: S.CancelEInvoice) -> dict[str, Any]:
     e.cancelled_at = ctx.now
     e.cancel_reason = f"{CANCEL_CODES[inp.reason]}: {inp.remark}"
     return _e_result(inv, e)
+
+
+# ------------------------------------------------------------------ credit notes
+
+
+def _note(ctx: Ctx, credit_note_id: uuid.UUID) -> CreditNote:
+    cn = ctx.session.execute(select(CreditNote).where(CreditNote.id == credit_note_id)).scalar_one_or_none()
+    if cn is None:
+        raise NotFound("credit note not found")
+    return cn
+
+
+def _prepare_note(ctx: Ctx, cn: CreditNote) -> EInvoice:
+    if cn.status not in ("open", "applied"):
+        raise InvalidState(f"credit note {cn.number} is {cn.status}; only posted credit notes are e-invoiced")
+    cust = ctx.session.get(Customer, cn.customer_id)
+    if cust is None or not cust.gstin:
+        raise InvalidState(
+            f"{cust.name if cust else 'the customer'} is not GST registered; e-invoices are for B2B documents"
+        )
+    e = svc.einvoice_of_note(ctx, cn.id, lock=True)
+    if e is not None and e.status in ("generated", "cancelled"):
+        raise InvalidState(f"the e-invoice for {cn.number} is already {e.status}")
+    payload, errors = svc.build_for_note(ctx, cn)
+    if e is None:
+        e = EInvoice(tenant_id=ctx.tenant_id, credit_note_id=cn.id, prepared_by=ctx.actor.key)
+        ctx.session.add(e)
+    e.payload, e.errors = payload, errors
+    e.status = "invalid" if errors else "ready"
+    e.mode = ctx.config.gst.einvoice.mode
+    ctx.session.flush()
+    return e
+
+
+def _note_result(cn: CreditNote, e: EInvoice) -> dict[str, Any]:
+    out: dict[str, Any] = {"id": str(e.id), "number": cn.number, "status": e.status}
+    if e.errors:
+        out["errors"] = e.errors
+    if e.irn:
+        out |= {"irn": e.irn, "ack_no": e.ack_no, "ack_at": e.ack_at.isoformat() if e.ack_at else None}
+    return out
+
+
+@command("gst.prepare_credit_note_einvoice", stage="draft", doc_type="credit_note")
+def prepare_credit_note_einvoice(ctx: Ctx, inp: S.CreditNoteRef) -> dict[str, Any]:
+    """Build the IRP e-invoice JSON (type CRN) for a posted credit note to a registered buyer and check it."""
+    _require_einvoice(ctx)
+    cn = _note(ctx, inp.credit_note_id)
+    return _note_result(cn, _prepare_note(ctx, cn))
+
+
+def _note_title(ctx: Ctx, inp: S.CreditNoteRef) -> str:
+    cn = ctx.session.get(CreditNote, inp.credit_note_id)
+    return f"Report to the IRP: credit note {cn.number}" if cn else "Report a credit note to the IRP"
+
+
+@command(
+    "gst.generate_credit_note_irn",
+    stage="commit",
+    effect="external",
+    doc_type="credit_note",
+    amount=lambda ctx, inp: cn.grand_total if (cn := ctx.session.get(CreditNote, inp.credit_note_id)) else None,
+    title=_note_title,
+)
+def generate_credit_note_irn(ctx: Ctx, inp: S.CreditNoteRef) -> dict[str, Any]:
+    """Report a credit note to the Invoice Registration Portal and record its IRN (sandbox: simulated).
+
+    A posted credit note cannot be cancelled in Helmos, so its IRN is not cancelled either: a
+    wrong note is corrected with a debit note.
+    """
+    _require_einvoice(ctx)
+    cfg = ctx.config.gst.einvoice
+    if cfg.mode != "sandbox":
+        raise InvalidState("the live IRP connection is not set up yet; e-invoices work in sandbox mode only")
+    cn = _note(ctx, inp.credit_note_id)
+    e = _prepare_note(ctx, cn)
+    if e.status == "invalid":
+        raise InvalidState(f"the e-invoice for {cn.number} has problems: " + "; ".join(e.errors))
+    deadline = svc.report_by(ctx, cn.date)
+    if deadline is not None and ctx.today > deadline:
+        raise InvalidState(
+            f"the IRP takes documents only within {cfg.report_within_days} days of their date; "
+            f"{cn.number} was due by {deadline.isoformat()}"
+        )
+    _issue(ctx, e, cn.number, cn.date)
+    return _note_result(cn, e) | {"mode": e.mode}
 
 
 # ------------------------------------------------------------------ purchase register

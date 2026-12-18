@@ -88,13 +88,9 @@ export default function ReturnsPage() {
                             </td>
                           ) : null}
                           <td className="whitespace-nowrap">
-                            {r.kind === "gstr1" ? (
-                              <Link href={`/gst/gstr1?period=${r.period}`} className="hover:underline">
-                                {RETURN_LABEL[r.kind]}
-                              </Link>
-                            ) : (
-                              RETURN_LABEL[r.kind]
-                            )}
+                            <Link href={`/gst/${r.kind}?period=${r.period}`} className="hover:underline">
+                              {RETURN_LABEL[r.kind]}
+                            </Link>
                           </td>
                           <td className="whitespace-nowrap tabular-nums">{date(r.due_on)}</td>
                           <td className="whitespace-nowrap">

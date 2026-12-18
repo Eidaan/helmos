@@ -18,6 +18,7 @@ from .models import (
     CreditNote,
     CreditNoteAllocation,
     Customer,
+    CustomerRefund,
     Delivery,
     Item,
     Payment,
@@ -154,18 +155,89 @@ def get_customer(ctx: Ctx, cid: uuid.UUID) -> dict[str, Any]:
     ]
     d["open_credits"] = open_credit_rows(ctx, c.id)
     d["unapplied_credit"] = sum((x["amount"] for x in d["open_credits"]), ZERO)
+    d["refunds"] = refund_rows(ctx, c.id)
     return d
+
+
+def refund_rows(ctx: Ctx, customer_id: uuid.UUID) -> list[dict[str, Any]]:
+    """Money paid back to a customer, newest first, with the credit each came out of."""
+    refs = list(
+        ctx.session.execute(
+            select(CustomerRefund)
+            .where(CustomerRefund.customer_id == customer_id)
+            .order_by(CustomerRefund.date.desc(), CustomerRefund.number.desc())
+            .limit(50)
+        ).scalars()
+    )
+    pays = {
+        p.id: p.number
+        for p in ctx.session.execute(
+            select(Payment).where(Payment.id.in_([r.payment_id for r in refs if r.payment_id]))
+        ).scalars()
+    }
+    notes = {
+        n.id: n.number
+        for n in ctx.session.execute(
+            select(CreditNote).where(CreditNote.id.in_([r.credit_note_id for r in refs if r.credit_note_id]))
+        ).scalars()
+    }
+    jes = _je_numbers(ctx, [r.journal_entry_id for r in refs])
+    return [
+        {
+            "id": str(r.id),
+            "number": r.number,
+            "date": r.date,
+            "amount": r.amount,
+            "mode": r.mode,
+            "reference": r.reference,
+            "reason": r.reason,
+            "source_kind": "payment" if r.payment_id else "credit_note",
+            "source": pays.get(r.payment_id) if r.payment_id else notes.get(r.credit_note_id),  # type: ignore[arg-type]
+            "journal_entry_id": str(r.journal_entry_id) if r.journal_entry_id else None,
+            "journal_entry": jes.get(r.journal_entry_id) if r.journal_entry_id else None,
+            "created_by": r.created_by,
+        }
+        for r in refs
+    ]
+
+
+def _je_numbers(ctx: Ctx, ids: list[uuid.UUID | None]) -> dict[uuid.UUID, str]:
+    from ..ledger.models import JournalEntry
+
+    want = [i for i in ids if i]
+    if not want:
+        return {}
+    return dict(
+        ctx.session.execute(select(JournalEntry.id, JournalEntry.number).where(JournalEntry.id.in_(want))).all()
+    )
 
 
 def open_credit_rows(ctx: Ctx, customer_id: uuid.UUID) -> list[dict[str, Any]]:
     """Advances, unused receipts and credit notes not yet set against an invoice."""
+    from .refunds import refunded_from_payment
+
     rows = [
-        {"kind": "payment", "id": str(p.id), "number": p.number, "date": p.date, "amount": p.unallocated}
+        {
+            "kind": "payment",
+            "id": str(p.id),
+            "number": p.number,
+            "date": p.date,
+            "amount": p.unallocated,
+            # Tax the customer deducted was never received, so it cannot be paid back.
+            "refundable": max(min(p.unallocated, p.amount - refunded_from_payment(ctx, p.id)), ZERO),
+        }
         for p in ctx.session.execute(
             select(Payment).where(Payment.customer_id == customer_id, Payment.unallocated > 0)
         ).scalars()
     ] + [
-        {"kind": "credit_note", "id": str(n.id), "number": n.number, "date": n.date, "amount": n.unapplied}
+        {
+            "kind": "credit_note",
+            "id": str(n.id),
+            "number": n.number,
+            "date": n.date,
+            "amount": n.unapplied,
+            "refundable": n.unapplied,
+        }
         for n in ctx.session.execute(
             select(CreditNote).where(
                 CreditNote.customer_id == customer_id, CreditNote.status == "open", CreditNote.unapplied > 0
@@ -306,6 +378,10 @@ def get_doc(ctx: Ctx, kind: str, ident: uuid.UUID) -> dict[str, Any]:
             ln["returned_qty"] = q
             ln["credited"] = t
         h["note_deadline"] = note_deadline(ctx, d.date)
+        from ..gst.eway import invoice_bill  # local: gst reads sales, not the other way round
+
+        h["eway_bill"] = invoice_bill(ctx, d.id)
+        h["eway_required"] = d.doc_kind == "invoice" and d.grand_total > ctx.config.gst.eway_bill.threshold
     elif kind == "credit_notes":
         h["lines"] = _note_lines(d)
         inv = ctx.session.get(SalesInvoice, d.invoice_id)

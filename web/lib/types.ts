@@ -168,12 +168,33 @@ export interface OpenCredit {
   number: string;
   date: ISODate;
   amount: Money;
+  /** What can still be paid back; tax the customer deducted never came in, so it is left out. */
+  refundable?: Money;
+}
+
+export type RefundMode = "bank" | "neft" | "rtgs" | "imps" | "upi" | "cheque" | "cash";
+export const REFUND_MODES: RefundMode[] = ["neft", "rtgs", "imps", "upi", "cheque", "bank", "cash"];
+
+export interface RefundRow {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  amount: Money;
+  mode: RefundMode;
+  reference: string;
+  reason: string;
+  source_kind: "payment" | "credit_note" | "debit_note";
+  source: string | null;
+  journal_entry_id: UUID | null;
+  journal_entry: string | null;
+  created_by: string;
 }
 
 export interface CustomerDetail extends Customer {
   open_invoices: OpenInvoice[];
   open_credits: OpenCredit[];
   unapplied_credit: Money;
+  refunds?: RefundRow[];
 }
 
 export interface Item {
@@ -348,6 +369,10 @@ export interface DocDetail {
   reason?: string;
   against_invoice?: { id: UUID; number: string } | null;
   note_deadline?: ISODate;
+  /** The live e-way bill of an invoice, if one was generated. */
+  eway_bill?: EWayRef | null;
+  /** The invoice value is above the e-way bill limit. */
+  eway_required?: boolean;
   // credit notes
   restock?: boolean;
   unapplied?: Money;
@@ -1037,6 +1062,8 @@ export interface GstSummary {
   output_tax: Partial<Record<GstHead, Money>>;
   input_credit: Partial<Record<GstHead, Money>>;
   position_at_end: GstPosition;
+  /** Reverse-charge tax, which can only be paid in cash. */
+  reverse_charge?: Money;
   to_pay_from_bank: Money;
   paid: { number: string; date: ISODate } | null;
 }
@@ -1433,8 +1460,12 @@ export interface StockEntryRef {
 export type EInvoiceStatus = "not_prepared" | "ready" | "invalid" | "generated" | "cancelled";
 export const EINVOICE_STATUSES: EInvoiceStatus[] = ["not_prepared", "invalid", "ready", "generated", "cancelled"];
 
+export type EInvoiceKind = "invoice" | "debit_note" | "credit_note";
+
 export interface EInvoiceRow {
+  /** The id of the invoice, debit note or credit note. */
   invoice_id: UUID;
+  kind?: EInvoiceKind;
   number: string;
   date: ISODate;
   customer: string;
@@ -1462,6 +1493,9 @@ export interface EInvoiceList {
 
 export interface EInvoiceDetail {
   invoice_id: UUID;
+  kind?: EInvoiceKind;
+  /** For a credit note, the invoice it corrects. */
+  against?: { id: UUID; number: string; date: ISODate } | null;
   number: string;
   date: ISODate;
   customer: string | null;
@@ -3013,6 +3047,7 @@ export interface SupplierDetail extends SupplierBase {
   /** Advances and debit notes not yet set against a bill. */
   open_credits: SupplierCredit[];
   unapplied_credit: Money;
+  refunds?: RefundRow[];
   open_bills: { id: UUID; number: string; invoice: string; due_date: ISODate; outstanding: Money }[];
   activity?: AuditEvent[];
 }
@@ -3560,4 +3595,148 @@ export interface BudgetSuggest {
   based_on: string;
   uplift_pct: Decimal;
   lines: { account: string; name: string; type: "income" | "expense"; cost_centre: string | null; months: Money[]; total: Money }[];
+}
+
+/* ------------------------------------------------------------------ GST: e-way bills and GSTR-3B */
+
+export type EWayStatus = "part_a" | "active" | "expired" | "cancelled";
+export const EWAY_STATUSES: EWayStatus[] = ["part_a", "active", "expired", "cancelled"];
+export type TransportMode = "road" | "rail" | "air" | "ship";
+export type VehicleReason = "first_time" | "breakdown" | "transhipment" | "others";
+export type ExtendReason = "natural_calamity" | "law_and_order" | "transhipment" | "accident" | "others";
+export type EWayCancelReason = "duplicate" | "order_cancelled" | "data_entry_mistake" | "others";
+
+export interface EWayRef {
+  id: UUID;
+  number: string;
+  invoice_id: UUID;
+  invoice: string | null;
+  status: EWayStatus;
+  valid_from: ISODateTime | null;
+  valid_until: ISODateTime | null;
+  vehicle_no: string | null;
+}
+
+export interface EWayRow {
+  id: UUID;
+  number: string;
+  status: EWayStatus;
+  invoice_id: UUID;
+  invoice: string;
+  customer: string;
+  value: Money;
+  distance_km: number;
+  transport_mode: TransportMode;
+  vehicle_no: string | null;
+  to_place: string;
+  generated_at: ISODateTime;
+  valid_until: ISODateTime | null;
+  hours_left: number | null;
+}
+
+export interface EWayPending {
+  invoice_id: UUID;
+  number: string;
+  date: ISODate;
+  customer: string;
+  place_of_supply: string;
+  grand_total: Money;
+}
+
+export interface EWayList {
+  enabled: boolean;
+  mode: string;
+  threshold: Money;
+  km_per_day: number;
+  counts: Record<EWayStatus, number>;
+  bills: EWayRow[];
+  pending: EWayPending[];
+}
+
+export interface EWayVehicle {
+  vehicle_no: string;
+  reason: VehicleReason;
+  place: string;
+  remark?: string;
+  at: ISODateTime;
+}
+
+export interface EWayExtension {
+  at: ISODateTime;
+  remaining_km: number;
+  place: string;
+  reason: ExtendReason;
+  remark?: string;
+  from: ISODateTime;
+  to: ISODateTime;
+}
+
+export interface EWayDetail {
+  id: UUID;
+  number: string;
+  status: EWayStatus;
+  mode: string;
+  invoice_id: UUID;
+  invoice: string | null;
+  invoice_date: ISODate | null;
+  customer: string | null;
+  customer_gstin: string | null;
+  value: Money;
+  distance_km: number;
+  transport_mode: TransportMode;
+  transporter_gstin: string | null;
+  transporter_name: string;
+  transport_doc_no: string | null;
+  transport_doc_date: ISODate | null;
+  vehicle_no: string | null;
+  from_place: string;
+  to_place: string;
+  to_pincode: string;
+  generated_at: ISODateTime;
+  valid_from: ISODateTime | null;
+  valid_until: ISODateTime | null;
+  vehicles: EWayVehicle[];
+  extensions: EWayExtension[];
+  payload: Record<string, unknown> | null;
+  cancelled_at: ISODateTime | null;
+  cancel_reason: string | null;
+  created_by: string;
+  can_extend: boolean;
+  extend_opens: ISODateTime | null;
+  cancel_until: ISODateTime | null;
+}
+
+export interface Gstr3bHeads {
+  txval: Money;
+  iamt: Money;
+  camt: Money;
+  samt: Money;
+  csamt: Money;
+}
+
+export interface Gstr3bTax {
+  igst?: Money;
+  cgst?: Money;
+  sgst?: Money;
+}
+
+export interface Gstr3b {
+  period: string;
+  due_on: ISODate;
+  filed: { on: ISODate; arn: string } | null;
+  documents: number;
+  outward: Gstr3bHeads;
+  nil_rated: Money;
+  reverse_charge_inward: Gstr3bHeads;
+  unregistered_inter_state: { pos: string; txval: Money; iamt: Money }[];
+  itc: { reverse_charge: Gstr3bHeads; other: Gstr3bHeads; reversed: Gstr3bHeads; net: Gstr3bHeads };
+  payment: {
+    status: "paid" | "due";
+    entry: { id: UUID; number: string; date: ISODate } | null;
+    tax: Gstr3bTax;
+    itc_used: Gstr3bTax;
+    reverse_charge_cash: Money;
+    cash: Money;
+    carry_forward?: Gstr3bTax;
+  };
 }

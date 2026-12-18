@@ -39,6 +39,7 @@ from ..modules.conn import queries as CQ
 from ..modules.gl import asset_queries as AQ
 from ..modules.gl import controlling as CO
 from ..modules.gl import queries as GQ
+from ..modules.gst import eway as EWAY
 from ..modules.gst import queries as GSTQ
 from ..modules.hr import queries as HQ
 from ..modules.hr import service as hrs
@@ -1493,6 +1494,39 @@ def gst_einvoices(
 def gst_einvoice(invoice_id: str, r: Req = Depends(current)) -> dict[str, Any]:
     _gst(r, "einvoices")
     return GSTQ.einvoice_detail(r.ctx, _uuid(invoice_id))
+
+
+@router.get("/gst/eway-bills", tags=["gst"])
+def gst_eway_bills(r: Req = Depends(current), days: int = Query(60, ge=1, le=400)) -> dict[str, Any]:
+    _gst(r, "einvoices")
+    return EWAY.eway_bills(r.ctx, days=days)
+
+
+@router.get("/gst/eway-bills/{eway_bill_id}", tags=["gst"])
+def gst_eway_bill(eway_bill_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    _gst(r, "einvoices")
+    return EWAY.eway_detail(r.ctx, _uuid(eway_bill_id))
+
+
+@router.get("/gst/gstr3b", tags=["gst"])
+def gst_gstr3b(r: Req = Depends(current), period: str = _PERIOD) -> dict[str, Any]:
+    _gst(r, "returns")
+    out = GSTQ.gstr3b(r.ctx, period)
+    out.pop("json")
+    return out
+
+
+@router.get("/gst/gstr3b/{period}.json", tags=["gst"])
+def gst_gstr3b_file(period: str, r: Req = Depends(current)) -> JSONResponse:
+    """The GSTR-3B summary as JSON in the portal's layout, to check against the portal's draft."""
+    _gst(r, "returns")
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period):
+        raise InvalidInput("period must be YYYY-MM")
+    out = GSTQ.gstr3b(r.ctx, period)
+    name = f"GSTR3B_{r.ctx.config.company.gstin or 'company'}_{period.replace('-', '')}.json"
+    return JSONResponse(
+        jsonable_encoder(out["json"]), headers={"Content-Disposition": f'attachment; filename="{name}"'}
+    )
 
 
 @router.get("/gst/gstr1", tags=["gst"])

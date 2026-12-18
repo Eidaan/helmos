@@ -132,6 +132,11 @@ class Doc:
     grand_total: Decimal
     lines: list[Line] = field(default_factory=list)
     typ: str = "INV"  # INV invoice, DBN debit note, CRN credit note
+    # The invoice a credit or debit note corrects: (number, date).
+    ref: tuple[str, date] | None = None
+
+
+DOC_LABEL = {"INV": "Invoice", "DBN": "Debit note", "CRN": "Credit note"}
 
 
 def _owner(name: str) -> str:
@@ -154,7 +159,7 @@ def build(seller: Seller, buyer: Buyer, doc: Doc) -> tuple[dict[str, Any], list[
         errors.append(f"{_owner(buyer.legal_name)} billing address needs a city")
     if not DOC_NO_RE.match(doc.number):
         errors.append(
-            f"Invoice number {doc.number} must be 1 to 16 letters, digits, / or -, not starting with 0, / or -"
+            f"{DOC_LABEL.get(doc.typ, 'Document')} number {doc.number} must be 1 to 16 letters, digits, / or -, not starting with 0, / or -"
         )
     if doc.place_of_supply not in STATE_CODES:
         errors.append(f"Place of supply {doc.place_of_supply} is not a state code")
@@ -169,7 +174,9 @@ def build(seller: Seller, buyer: Buyer, doc: Doc) -> tuple[dict[str, Any], list[
     if not intra and (doc.cgst > 0 or doc.sgst > 0):
         errors.append("CGST and SGST are charged on a sale to another state; it should be IGST")
     if not doc.lines:
-        errors.append("The invoice has no lines")
+        errors.append(f"The {DOC_LABEL.get(doc.typ, 'document').lower()} has no lines")
+    if doc.typ in ("CRN", "DBN") and doc.ref is None:
+        errors.append(f"The {DOC_LABEL[doc.typ].lower()} does not name the invoice it corrects")
 
     items: list[dict[str, Any]] = []
     for n, ln in enumerate(doc.lines, start=1):
@@ -232,6 +239,11 @@ def build(seller: Seller, buyer: Buyer, doc: Doc) -> tuple[dict[str, Any], list[
             "Stcd": (buyer.gstin or buyer.state_code)[:2],
         },
         "ItemList": items,
+        **(
+            {"RefDtls": {"PrecDocDtls": [{"InvNo": doc.ref[0], "InvDt": doc.ref[1].strftime("%d/%m/%Y")}]}}
+            if doc.ref
+            else {}
+        ),
         "ValDtls": {
             "AssVal": _num(doc.subtotal),
             "CgstVal": _num(doc.cgst),

@@ -284,6 +284,19 @@ def gst_position(ctx: Ctx, period_end: date) -> SetOff:
     )
 
 
+def rcm_due(ctx: Ctx, period_end: date) -> Decimal:
+    """Tax owed under reverse charge at the end of a period, net of payments posted since.
+
+    Section 49(4) lets input tax credit pay only output tax, so reverse-charge tax is paid in cash.
+    """
+    code = ctx.config.coa.mapping.get("rcm_payable")
+    if not code:
+        return ZERO
+    bal = gl.balances(ctx, end=period_end, codes=[code]).get(code, ZERO)
+    later = gl.balances(ctx, start=period_end + timedelta(days=1), codes=[code], source_type=SETTLEMENT).get(code, ZERO)
+    return max(-(bal + later), ZERO)
+
+
 def _settled(ctx: Ctx) -> list[tuple[str, JournalEntry]]:
     """Live (not reversed) GST payments as (period_end, entry)."""
     rev = aliased(JournalEntry)
@@ -296,7 +309,7 @@ def _settled(ctx: Ctx) -> list[tuple[str, JournalEntry]]:
 
 
 def _settle_amount(ctx: Ctx, inp: S.SettleGst) -> Decimal | None:
-    return gst_position(ctx, inp.period_end).cash_total
+    return gst_position(ctx, inp.period_end).cash_total + rcm_due(ctx, inp.period_end)
 
 
 def _settle_title(ctx: Ctx, inp: S.SettleGst) -> str:
@@ -330,11 +343,14 @@ def settle_gst(ctx: Ctx, inp: S.SettleGst) -> dict[str, Any]:
     if acc.type != "asset":
         raise InvalidInput(f"{bank} is not a bank or cash account")
     so = gst_position(ctx, inp.period_end)
-    if sum(so.liability.values(), ZERO) == 0:
+    rcm = rcm_due(ctx, inp.period_end)
+    if sum(so.liability.values(), ZERO) == 0 and rcm == 0:
         raise InvalidState(f"no GST is owed for the period ending {key}")
     lines = [gl.Line(m[f"{h}_out"], debit=so.liability[h]) for h in HEADS]
     lines += [gl.Line(m[f"{h}_in"], credit=amt) for h, amt in so.credit_used.items()]
-    lines.append(gl.Line(bank, credit=so.cash_total))
+    if rcm:
+        lines.append(gl.Line(m["rcm_payable"], debit=rcm))
+    lines.append(gl.Line(bank, credit=so.cash_total + rcm))
     memo = f"GST payment for the period ending {inp.period_end:%d %b %Y}"
     if inp.reference:
         memo += f" (ref {inp.reference})"
@@ -342,7 +358,8 @@ def settle_gst(ctx: Ctx, inp: S.SettleGst) -> dict[str, Any]:
     return {
         "id": str(je.id),
         "number": je.number,
-        "paid_from_bank": str(so.cash_total),
+        "paid_from_bank": str(so.cash_total + rcm),
+        "reverse_charge_paid": str(rcm),
         "credit_used": {h: str(v) for h, v in so.credit_used.items()},
         "set_off": so.to_dict(),
     }

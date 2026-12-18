@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidState
-from ..o2c.models import Customer, Item, SalesInvoice
+from ..o2c.models import CreditNote, Customer, Item, SalesInvoice
 from . import einvoice as ei
 from .models import EInvoice
 
@@ -121,12 +121,68 @@ def build_for(ctx: Ctx, inv: SalesInvoice) -> tuple[dict[str, Any], list[str]]:
         ]
         + _charge_lines(ctx, inv),
         typ="DBN" if inv.doc_kind == "debit_note" else "INV",
+        ref=_ref(ctx, inv.against_invoice_id) if inv.doc_kind == "debit_note" else None,
     )
     return ei.build(
         ei.Seller(co.gstin, co.legal_name, co.address, co.state_code),
         ei.Buyer(cust.gstin, cust.name, cust.billing_address, cust.state_code),
         doc,
     )
+
+
+def _ref(ctx: Ctx, invoice_id: Any) -> tuple[str, date] | None:
+    orig = ctx.session.get(SalesInvoice, invoice_id) if invoice_id else None
+    return (orig.number, orig.date) if orig else None
+
+
+def build_for_note(ctx: Ctx, cn: CreditNote) -> tuple[dict[str, Any], list[str]]:
+    """The IRP JSON for a credit note (document type CRN), naming the invoice it corrects."""
+    co = ctx.config.company
+    cust = ctx.session.get(Customer, cn.customer_id)
+    assert cust is not None
+    items = {
+        i.id: i for i in ctx.session.execute(select(Item).where(Item.id.in_([ln.item_id for ln in cn.lines]))).scalars()
+    }
+    doc = ei.Doc(
+        number=cn.number,
+        date=cn.date,
+        place_of_supply=cn.place_of_supply,
+        subtotal=cn.subtotal,
+        igst=cn.igst,
+        cgst=cn.cgst,
+        sgst=cn.sgst,
+        round_off=cn.round_off,
+        grand_total=cn.grand_total,
+        lines=[
+            ei.Line(
+                description=ln.description or items[ln.item_id].name,
+                hsn=ln.hsn,
+                qty=ln.qty,
+                uom=items[ln.item_id].uom,
+                rate=ln.rate,
+                taxable=ln.taxable,
+                gst_rate=ln.gst_rate,
+                igst=ln.igst,
+                cgst=ln.cgst,
+                sgst=ln.sgst,
+            )
+            for ln in cn.lines
+        ],
+        typ="CRN",
+        ref=_ref(ctx, cn.invoice_id),
+    )
+    return ei.build(
+        ei.Seller(co.gstin, co.legal_name, co.address, co.state_code),
+        ei.Buyer(cust.gstin, cust.name, cust.billing_address, cust.state_code),
+        doc,
+    )
+
+
+def einvoice_of_note(ctx: Ctx, credit_note_id: Any, *, lock: bool = False) -> EInvoice | None:
+    q = select(EInvoice).where(EInvoice.credit_note_id == credit_note_id)
+    if lock:
+        q = q.with_for_update()
+    return ctx.session.execute(q).scalar_one_or_none()
 
 
 def einvoice_of(ctx: Ctx, invoice_id: Any, *, lock: bool = False) -> EInvoice | None:
@@ -137,7 +193,11 @@ def einvoice_of(ctx: Ctx, invoice_id: Any, *, lock: bool = False) -> EInvoice | 
 
 
 def before_invoice_cancel(ctx: Ctx, inv: SalesInvoice, reason: str) -> None:
-    """Called by o2c.cancel_invoice. A reported invoice needs its IRN cancelled first."""
+    """Called by o2c.cancel_invoice. A reported invoice needs its IRN cancelled first, and goods
+    on an e-way bill need the bill cancelled first."""
+    from .eway import before_invoice_cancel as eway_guard
+
+    eway_guard(ctx, inv)
     e = einvoice_of(ctx, inv.id, lock=True)
     if e is None or e.status == "cancelled":
         return

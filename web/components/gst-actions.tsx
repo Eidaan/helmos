@@ -6,18 +6,20 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   cancelEInvoice,
+  generateCreditNoteIrn,
   generateIrn,
   getEInvoice,
   importGstr2b,
   listInward,
   markReturnFiled,
+  prepareCreditNoteEInvoice,
   prepareEInvoice,
   recordInwardInvoice,
   resolve2bLine,
 } from "@/lib/api";
 import { addDays, date, dateTime, GST_STATES, isoDay, money, monthEnd, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
-import type { Gstr2bLine, GstReturnKind, IrnCancelReason } from "@/lib/types";
+import type { EInvoiceKind, Gstr2bLine, GstReturnKind, IrnCancelReason } from "@/lib/types";
 import { reportOutcome } from "./books";
 import { Note } from "./books-actions";
 import { CANCEL_REASONS, Gstin, periodLabel, RETURN_LABEL, TwoBBadge } from "./gst";
@@ -60,10 +62,10 @@ const money2 = (v: string) => v.replace(/[^0-9.]/g, "");
 export function usePrepareEInvoice(onDone?: () => void) {
   const toast = useToast();
   const [busyId, setBusyId] = useState<string | null>(null);
-  const prepare = async (invoiceId: string, number: string) => {
+  const prepare = async (invoiceId: string, number: string, kind?: EInvoiceKind) => {
     setBusyId(invoiceId);
     try {
-      const out = await prepareEInvoice(invoiceId);
+      const out = kind === "credit_note" ? await prepareCreditNoteEInvoice(invoiceId) : await prepareEInvoice(invoiceId);
       if (out.status === "pending_approval") reportOutcome(toast, out, { title: "" });
       else if (out.result.status === "invalid") {
         toast.show({
@@ -97,12 +99,13 @@ export function ReportIrnSheet({
 }: {
   open: boolean;
   onClose: () => void;
-  invoice: { invoice_id: string; number: string; customer: string | null; grand_total: string; date: string; report_by?: string | null };
+  invoice: { invoice_id: string; number: string; customer: string | null; grand_total: string; date: string; report_by?: string | null; kind?: EInvoiceKind };
   mode: string;
   onDone?: () => void;
 }) {
   const toast = useToast();
   const s = useSubmit();
+  const isNote = invoice.kind === "credit_note";
 
   useEffect(() => {
     if (open) s.reset();
@@ -111,7 +114,7 @@ export function ReportIrnSheet({
 
   const submit = () =>
     s.run(async () => {
-      const out = await generateIrn(invoice.invoice_id);
+      const out = isNote ? await generateCreditNoteIrn(invoice.invoice_id) : await generateIrn(invoice.invoice_id);
       onDone?.();
       reportOutcome(toast, out, {
         title: `${invoice.number} reported to the IRP`,
@@ -142,18 +145,22 @@ export function ReportIrnSheet({
     >
       <div className="space-y-4">
         <p className="text-[13px] text-fg-muted">
-          Helmos checks the e-invoice again and sends it to the Invoice Registration Portal, which returns an IRN and a signed QR code for the invoice.
+          Helmos checks the e-invoice again and sends it to the Invoice Registration Portal, which returns an IRN and a signed QR code for the {isNote ? "credit note" : "invoice"}.
         </p>
         <KV
           rows={[
             ["Customer", invoice.customer ?? "—"],
-            ["Invoice date", date(invoice.date)],
+            [isNote ? "Note date" : "Invoice date", date(invoice.date)],
             ["Total", <span key="t" className="num">{money(invoice.grand_total)}</span>],
             ...(invoice.report_by ? ([["Report by", date(invoice.report_by)]] as [string, string][]) : []),
           ]}
         />
         {mode === "sandbox" ? <Note tone="neutral">E-invoicing runs in sandbox mode. The IRN is simulated and nothing reaches the real portal.</Note> : null}
-        <Note>An IRN can be cancelled only within 24 hours of reporting. After that, correct the invoice with a credit note.</Note>
+        {isNote ? (
+          <Note>A posted credit note is not cancelled, so its IRN stays. A wrong note is corrected with a debit note.</Note>
+        ) : (
+          <Note>An IRN can be cancelled only within 24 hours of reporting. After that, correct the invoice with a credit note.</Note>
+        )}
         <InlineError>{s.formError}</InlineError>
       </div>
     </Sheet>

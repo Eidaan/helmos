@@ -322,3 +322,22 @@ class SendReminder(_In):
     invoice_ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
     subject: str = Field(min_length=3, max_length=300)
     body: str = Field(min_length=10, max_length=5000)
+
+
+class RefundCustomer(_In):
+    """Pay a customer back out of an advance or unused receipt, or the credit left on a credit note."""
+
+    customer_id: uuid.UUID
+    payment_id: uuid.UUID | None = None
+    credit_note_id: uuid.UUID | None = None
+    amount: Decimal = Field(gt=0, max_digits=16, decimal_places=2)
+    date: dt.date | None = None
+    mode: Literal["bank", "neft", "rtgs", "imps", "upi", "cheque", "cash"] = "neft"
+    reference: str = Field(default="", max_length=80)
+    reason: str = Field(min_length=3, max_length=300)
+
+    @model_validator(mode="after")
+    def _one_source(self) -> RefundCustomer:
+        if (self.payment_id is None) == (self.credit_note_id is None):
+            raise ValueError("give exactly one of payment_id or credit_note_id")
+        return self

@@ -12,13 +12,15 @@ from helmos.kernel.settings import load_config
 from helmos.modules.gl import asset_queries as AQ
 from helmos.modules.gl import controlling as CO
 from helmos.modules.gl import queries as GQ
+from helmos.modules.gst import eway as EWAY
 from helmos.modules.gst import queries as GSTQ
 from helmos.modules.hr import queries as HQ
 from helmos.modules.inv import queries as IQ
 from helmos.modules.ledger import service as gl
 from helmos.modules.mfg import queries as MQ
 from helmos.modules.o2c import queries
-from helmos.modules.p2p.models import PurchaseBill, PurchaseOrder, Supplier
+from helmos.modules.o2c.models import CustomerRefund
+from helmos.modules.p2p.models import PurchaseBill, PurchaseOrder, Supplier, SupplierRefund
 from helmos.seed import seed_demo
 
 
@@ -127,6 +129,14 @@ def test_demo_seed_builds_a_believable_company() -> None:
         assert [(c["status"], c["differences"]) for c in counts] == [("posted", 2)]
         assert any(e["reason_code"] == "damaged" for e in IQ.list_entries(ctx, kind="adjustment"))
         assert IQ.valuation_check(ctx)["difference"] == 0
+        # India compliance: a credit note with its own IRN, a truck on an e-way bill, refunds both ways.
+        notes = [r for r in GSTQ.einvoices(ctx)["invoices"] if r["kind"] == "credit_note"]
+        assert notes and notes[0]["status"] == "generated"
+        ewb = EWAY.eway_bills(ctx)
+        assert len(ewb["bills"]) == 1 and ewb["bills"][0]["vehicle_no"] == "MH12QW4821"
+        assert s.scalar(select(func.count()).select_from(CustomerRefund)) == 1
+        assert s.scalar(select(func.count()).select_from(SupplierRefund)) == 1
+        assert GSTQ.gstr3b(ctx, "2026-10")["payment"]["status"] == "paid"
     finally:
         s.rollback()
         s.close()

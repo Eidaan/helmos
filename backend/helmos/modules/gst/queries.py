@@ -6,6 +6,7 @@ import uuid
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy import select
@@ -13,6 +14,7 @@ from sqlalchemy import select
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, NotFound
 from ..ledger import service as gl
+from ..ledger.models import JournalEntry
 from ..o2c.models import CreditNote, Customer, Item, Payment, SalesInvoice
 from . import einvoice as ei
 from . import service as svc
@@ -50,7 +52,39 @@ def einvoices(ctx: Ctx, *, status: str | None = None, days: int = 60) -> dict[st
         )
         .order_by(SalesInvoice.date.desc(), SalesInvoice.number.desc())
     ).all()
+    notes = ctx.session.execute(
+        select(CreditNote, Customer, EInvoice)
+        .join(Customer, Customer.id == CreditNote.customer_id)
+        .outerjoin(EInvoice, EInvoice.credit_note_id == CreditNote.id)
+        .where(CreditNote.date >= since, Customer.gstin.is_not(None), CreditNote.status.in_(("open", "applied")))
+    ).all()
     out, counts = [], defaultdict(int)
+    for cn, cust, e in notes:
+        st = e.status if e else "not_prepared"
+        counts[st] += 1
+        if status and st != status:
+            continue
+        by = svc.report_by(ctx, cn.date)
+        pending = st in ("not_prepared", "ready", "invalid")
+        out.append(
+            {
+                "invoice_id": str(cn.id),
+                "kind": "credit_note",
+                "number": cn.number,
+                "date": cn.date,
+                "customer": cust.name,
+                "customer_gstin": cust.gstin,
+                "grand_total": cn.grand_total,
+                "invoice_status": cn.status,
+                "status": st,
+                "errors": e.errors if e else [],
+                "irn": e.irn if e else None,
+                "ack_no": e.ack_no if e else None,
+                "ack_at": e.ack_at if e else None,
+                "report_by": by if pending else None,
+                "days_left": (by - ctx.today).days if by and pending else None,
+            }
+        )
     for inv, cust, e in rows:
         if inv.status == "cancelled" and e is None:
             continue
@@ -62,6 +96,7 @@ def einvoices(ctx: Ctx, *, status: str | None = None, days: int = 60) -> dict[st
         out.append(
             {
                 "invoice_id": str(inv.id),
+                "kind": inv.doc_kind,
                 "number": inv.number,
                 "date": inv.date,
                 "customer": cust.name,
@@ -77,6 +112,7 @@ def einvoices(ctx: Ctx, *, status: str | None = None, days: int = 60) -> dict[st
                 "days_left": (by - ctx.today).days if by and st in ("not_prepared", "ready", "invalid") else None,
             }
         )
+    out.sort(key=lambda r: (r["date"], r["number"]), reverse=True)
     return {
         "enabled": svc.einvoice_on(ctx),
         "mode": ctx.config.gst.einvoice.mode,
@@ -87,16 +123,30 @@ def einvoices(ctx: Ctx, *, status: str | None = None, days: int = 60) -> dict[st
 
 
 def einvoice_detail(ctx: Ctx, invoice_id: uuid.UUID) -> dict[str, Any]:
-    inv = ctx.session.get(SalesInvoice, invoice_id)
+    """The e-invoice of an invoice, debit note or credit note, found by the document's id."""
+    inv: SalesInvoice | CreditNote | None = ctx.session.get(SalesInvoice, invoice_id)
+    kind = inv.doc_kind if isinstance(inv, SalesInvoice) else "credit_note"
+    ref = None
     if inv is None:
-        raise NotFound("invoice not found")
-    e = svc.einvoice_of(ctx, invoice_id)
+        inv = ctx.session.get(CreditNote, invoice_id)
+        if inv is None:
+            raise NotFound("invoice not found")
+        e = svc.einvoice_of_note(ctx, invoice_id)
+        orig = ctx.session.get(SalesInvoice, inv.invoice_id)
+        ref = {"id": str(orig.id), "number": orig.number, "date": orig.date} if orig else None
+    else:
+        e = svc.einvoice_of(ctx, invoice_id)
+        if inv.against_invoice_id:
+            orig = ctx.session.get(SalesInvoice, inv.against_invoice_id)
+            ref = {"id": str(orig.id), "number": orig.number, "date": orig.date} if orig else None
     cust = ctx.session.get(Customer, inv.customer_id)
     can_cancel_until = None
-    if e and e.status == "generated" and e.ack_at:
+    if e and e.status == "generated" and e.ack_at and kind != "credit_note":
         can_cancel_until = e.ack_at + timedelta(hours=ctx.config.gst.einvoice.cancel_within_hours)
     return {
         "invoice_id": str(inv.id),
+        "kind": kind,
+        "against": ref,
         "number": inv.number,
         "date": inv.date,
         "customer": cust.name if cust else None,
@@ -594,6 +644,201 @@ def gstr2b(ctx: Ctx, period: str) -> dict[str, Any]:
         },
         "lines": lines,
         "missing_in_2b": missing,
+    }
+
+
+# ------------------------------------------------------------------ GSTR-3B
+
+
+def _heads() -> dict[str, Decimal]:
+    return {"txval": Z, "iamt": Z, "camt": Z, "samt": Z, "csamt": Z}
+
+
+def _add(row: dict[str, Decimal], ln: Any, sign: int = 1) -> None:
+    row["txval"] += sign * ln.taxable
+    row["iamt"] += sign * ln.igst
+    row["camt"] += sign * ln.cgst
+    row["samt"] += sign * ln.sgst
+
+
+def gstr3b(ctx: Ctx, period: str) -> dict[str, Any]:
+    """GSTR-3B for a month: outward and reverse-charge supplies (3.1), inter-state supplies to
+    unregistered buyers (3.2), input tax credit (4) and how the tax is paid (6.1).
+
+    Supplies come from posted invoices, debit notes and credit notes of the month, line by line,
+    so a 0% line lands in nil rated (3.1(c)). Credit comes from the purchase register: reverse
+    charge in 4A(3), the rest in 4A(5), and credit that section 17(5) blocks is shown in 4A and
+    reversed in 4B(1). Payment follows the books: once the month is paid, 6.1 shows the entry.
+    """
+    from ..gl.commands import SETTLEMENT, gst_position, rcm_due
+
+    _check_period(period)
+    start, end = svc.bounds(period)
+    home = ctx.config.company.state_code
+    custs = {c.id: c for c in ctx.session.execute(select(Customer)).scalars()}
+    invs = ctx.session.execute(
+        select(SalesInvoice).where(
+            SalesInvoice.date >= start, SalesInvoice.date <= end, SalesInvoice.status.in_(svc.POSTED)
+        )
+    ).scalars()
+    notes = ctx.session.execute(
+        select(CreditNote).where(
+            CreditNote.date >= start, CreditNote.date <= end, CreditNote.status.in_(("open", "applied"))
+        )
+    ).scalars()
+    osup, nil = _heads(), _heads()
+    unreg: dict[str, dict[str, Decimal]] = defaultdict(lambda: {"txval": Z, "iamt": Z})
+    docs = 0
+
+    def take(doc: Any, sign: int) -> None:
+        cust = custs.get(doc.customer_id)
+        for ln in [*doc.lines, *getattr(doc, "charges", [])]:
+            _add(nil if ln.gst_rate == 0 else osup, ln, sign)
+            if cust and not cust.gstin and doc.place_of_supply != home and ln.gst_rate:
+                u = unreg[doc.place_of_supply]
+                u["txval"] += sign * ln.taxable
+                u["iamt"] += sign * ln.igst
+
+    for inv in invs:
+        take(inv, 1)
+        docs += 1
+    for cn in notes:
+        take(cn, -1)
+        docs += 1
+    reg: list[Any] = list(
+        ctx.session.execute(
+            select(InwardInvoice).where(InwardInvoice.date >= start, InwardInvoice.date <= end)
+        ).scalars()
+    )
+    # Reverse-charge bills from suppliers without a GSTIN are not in the register: take them from
+    # the bills themselves (unregistered legal or transport services, for instance).
+    from ..p2p.models import PurchaseBill, Supplier
+
+    unreg_rcm = ctx.session.execute(
+        select(PurchaseBill)
+        .join(Supplier, Supplier.id == PurchaseBill.supplier_id)
+        .where(
+            PurchaseBill.reverse_charge.is_(True),
+            PurchaseBill.status.in_(("unpaid", "partly_paid", "paid")),
+            PurchaseBill.supplier_invoice_date >= start,
+            PurchaseBill.supplier_invoice_date <= end,
+            Supplier.gstin.is_(None),
+        )
+    ).scalars()
+    for b in unreg_rcm:
+        reg.append(
+            SimpleNamespace(
+                taxable=b.subtotal,
+                igst=b.igst,
+                cgst=b.cgst,
+                sgst=b.sgst,
+                cess=Z,
+                reverse_charge=True,
+                itc_eligible=b.itc_eligible,
+            )
+        )
+    rev, itc_rcm, itc_oth, blocked = _heads(), _heads(), _heads(), _heads()
+    for r in reg:
+        if r.reverse_charge:
+            rev["txval"] += r.taxable
+        bucket = itc_rcm if r.reverse_charge else itc_oth
+        for row in (bucket, *([blocked] if not r.itc_eligible else []), *([rev] if r.reverse_charge else [])):
+            row["iamt"] += r.igst
+            row["camt"] += r.cgst
+            row["samt"] += r.sgst
+            row["csamt"] += r.cess
+    for row in (itc_rcm, itc_oth):
+        row.pop("txval")
+    blocked.pop("txval")
+    net = {k: itc_rcm[k] + itc_oth[k] - blocked[k] for k in itc_rcm}
+
+    paid = ctx.session.execute(
+        select(JournalEntry).where(
+            JournalEntry.source_type == SETTLEMENT,
+            JournalEntry.source_id == f"gst:{end.isoformat()}",
+            JournalEntry.reverses_id.is_(None),
+        )
+    ).scalar_one_or_none()
+    m = ctx.config.coa.mapping
+    heads = {"igst": "iamt", "cgst": "camt", "sgst": "samt"}
+    if paid is not None:
+        lines = list(paid.lines)
+
+        def amt(code: str, side: str) -> Decimal:
+            return sum((getattr(ln, side) for ln in lines if ln.account_code == code), Z)
+
+        credit_codes = {m[f"{h}_in"] for h in heads if f"{h}_in" in m}
+        bank = sum((ln.credit for ln in lines if ln.account_code not in credit_codes), Z)
+        payment = {
+            "status": "paid",
+            "entry": {"id": str(paid.id), "number": paid.number, "date": paid.date},
+            "tax": {h: amt(m[f"{h}_out"], "debit") for h in heads},
+            "itc_used": {h: amt(m[f"{h}_in"], "credit") for h in heads},
+            "reverse_charge_cash": amt(m["rcm_payable"], "debit") if "rcm_payable" in m else Z,
+            "cash": bank,
+        }
+    else:
+        pos = gst_position(ctx, end)
+        rcm = rcm_due(ctx, end)
+        payment = {
+            "status": "due",
+            "entry": None,
+            "tax": pos.liability,
+            "itc_used": pos.credit_used,
+            "reverse_charge_cash": rcm,
+            "cash": pos.cash_total + rcm,
+            "carry_forward": pos.carry_forward,
+        }
+
+    def j(row: dict[str, Decimal]) -> dict[str, float]:
+        return {k: _f(v) for k, v in row.items()}
+
+    filed = ctx.session.execute(
+        select(GstReturn).where(GstReturn.kind == "gstr3b", GstReturn.period == period)
+    ).scalar_one_or_none()
+    co = ctx.config.company
+    portal = {
+        "gstin": co.gstin,
+        "ret_period": svc.fp(period),
+        "sup_details": {
+            "osup_det": j(osup),
+            "osup_zero": j({"txval": Z, "iamt": Z, "csamt": Z}),
+            "osup_nil_exmp": {"txval": _f(nil["txval"])},
+            "isup_rev": j(rev),
+            "osup_nongst": {"txval": 0.0},
+        },
+        "inter_sup": {
+            "unreg_details": [
+                {"pos": pos_, "txval": _f(v["txval"]), "iamt": _f(v["iamt"])} for pos_, v in sorted(unreg.items())
+            ],
+            "comp_details": [],
+            "uin_details": [],
+        },
+        "itc_elg": {
+            "itc_avl": [
+                {"ty": "IMPG", **j({"iamt": Z, "camt": Z, "samt": Z, "csamt": Z})},
+                {"ty": "IMPS", **j({"iamt": Z, "camt": Z, "samt": Z, "csamt": Z})},
+                {"ty": "ISRC", **j(itc_rcm)},
+                {"ty": "ISD", **j({"iamt": Z, "camt": Z, "samt": Z, "csamt": Z})},
+                {"ty": "OTH", **j(itc_oth)},
+            ],
+            "itc_rev": [{"ty": "RUL", **j(blocked)}, {"ty": "OTH", **j({"iamt": Z, "camt": Z, "samt": Z, "csamt": Z})}],
+            "itc_net": j(net),
+            "itc_inelg": [{"ty": "RUL", **j({"iamt": Z, "camt": Z, "samt": Z, "csamt": Z})}],
+        },
+    }
+    return {
+        "period": period,
+        "due_on": svc.due_date(ctx, "gstr3b", period),
+        "filed": {"on": filed.filed_on, "arn": filed.arn} if filed else None,
+        "documents": docs,
+        "outward": osup,
+        "nil_rated": nil["txval"],
+        "reverse_charge_inward": rev,
+        "unregistered_inter_state": [{"pos": k, **v} for k, v in sorted(unreg.items())],
+        "itc": {"reverse_charge": itc_rcm, "other": itc_oth, "reversed": blocked, "net": net},
+        "payment": payment,
+        "json": portal,
     }
 
 

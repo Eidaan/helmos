@@ -77,11 +77,24 @@ class EInvoiceConfig(_Strict):
     cancel_within_hours: int = Field(default=24, ge=1)
 
 
+class EWayBillConfig(_Strict):
+    """E-way bills for moving goods (rule 138). ``sandbox`` gives simulated 12-digit numbers."""
+
+    enabled: bool = True
+    mode: Literal["sandbox", "live"] = "sandbox"
+    # A consignment above this value (tax included) needs an e-way bill before it moves.
+    threshold: Decimal = Decimal("50000")
+    km_per_day: int = Field(default=200, ge=1)  # 20 for over-dimensional cargo
+    cancel_within_hours: int = Field(default=24, ge=1)
+    extend_window_hours: int = Field(default=8, ge=0)  # before and after expiry
+
+
 class GstConfig(_Strict):
     rates: list[Decimal] = Field(default_factory=lambda: [Decimal(x) for x in ("0", "5", "18", "40")])
     round_grand_total: bool = True
     default_rate: Decimal = Decimal("18")
     einvoice: EInvoiceConfig = EInvoiceConfig()
+    eway_bill: EWayBillConfig = EWayBillConfig()
     # Inter-state sales to unregistered buyers above this invoice value are reported one by one (B2CL).
     b2cl_threshold: Decimal = Decimal("100000")
     # GSTR-2B lines within this many rupees of the register (taxable and each tax head) count as matched.

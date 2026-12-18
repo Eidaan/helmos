@@ -82,6 +82,7 @@ roles:
       - o2c.cancel_credit_note
       - o2c.create_debit_note
       - o2c.apply_credit
+      - o2c.refund_customer
       - gl.post_journal
       - gl.reverse_journal
       - gl.create_recurring_journal
@@ -107,11 +108,18 @@ roles:
       - p2p.return_goods
       - p2p.record_payment
       - p2p.apply_supplier_credit
+      - p2p.record_supplier_refund
       - p2p.pay_bills
       - p2p.deposit_tds
       - gl.settle_gst
       - gst.prepare_einvoice
       - gst.generate_irn
+      - gst.prepare_credit_note_einvoice
+      - gst.generate_credit_note_irn
+      - gst.generate_eway_bill
+      - gst.update_eway_vehicle
+      - gst.extend_eway_bill
+      - gst.cancel_eway_bill
       - gst.cancel_einvoice
       - gst.record_inward_invoice
       - gst.import_gstr2b

@@ -13,7 +13,7 @@ from ...kernel.context import Ctx
 from ...kernel.errors import NotFound
 from ..ledger import service as gl
 from ..ledger.models import Account, JournalEntry, JournalLine, PeriodLock
-from .commands import SETTLEMENT, controlled, gst_position
+from .commands import SETTLEMENT, controlled, gst_position, rcm_due
 from .gst import HEADS
 
 ZERO = Decimal("0")
@@ -346,6 +346,7 @@ def gst_summary(ctx: Ctx, start: date, end: date) -> dict[str, Any]:
         )
     ).first()
     position = gst_position(ctx, end)
+    rcm = rcm_due(ctx, end)
     return {
         "start": start,
         "end": end,
@@ -353,7 +354,8 @@ def gst_summary(ctx: Ctx, start: date, end: date) -> dict[str, Any]:
         "output_tax": output_tax,
         "input_credit": input_credit,
         "position_at_end": position.to_dict(),
-        "to_pay_from_bank": position.cash_total,
+        "reverse_charge": rcm,
+        "to_pay_from_bank": position.cash_total + rcm,
         "paid": {"number": paid[0], "date": paid[1]} if paid else None,
     }
 

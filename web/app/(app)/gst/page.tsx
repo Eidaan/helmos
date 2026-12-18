@@ -140,11 +140,9 @@ function Body({ d, reload }: { d: GstOverview; reload: () => void }) {
                     <div className={r.status === "overdue" ? "text-[12px] text-danger" : "text-[12px] text-fg-subtle"}>{returnTiming(r)}</div>
                   </div>
                   <ReturnStatusBadge row={r} />
-                  {r.kind === "gstr1" ? (
-                    <Button size="sm" variant="ghost" onClick={() => router.push(`/gst/gstr1?period=${r.period}`)}>
-                      Review
-                    </Button>
-                  ) : null}
+                  <Button size="sm" variant="ghost" onClick={() => router.push(`/gst/${r.kind}?period=${r.period}`)}>
+                    Review
+                  </Button>
                   {canFile ? (
                     <Button size="sm" onClick={() => setFiling(r)}>
                       Mark filed

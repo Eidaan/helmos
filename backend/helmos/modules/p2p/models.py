@@ -394,3 +394,30 @@ class SupplierDebitNoteAllocation(TenantMixin, Base):
     )
     date: Mapped[dt.date] = mapped_column(Date, nullable=False)
     amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+
+
+class SupplierRefund(TenantMixin, Base):
+    """Money a supplier paid back: an unused advance, or the balance of a debit note with no bill
+    left to set it against (Dr bank, Cr payables)."""
+
+    __tablename__ = "supplier_refunds"
+    __table_args__ = (UniqueConstraint("tenant_id", "number", name="uq_supplier_refunds_number"),)
+    id: Mapped[uuid.UUID] = uuid_pk()
+    number: Mapped[str] = mapped_column(String(40), nullable=False)
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False, index=True)
+    supplier_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("suppliers.id"), index=True, nullable=False
+    )
+    payment_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("supplier_payments.id"), index=True
+    )
+    debit_note_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("supplier_debit_notes.id"), index=True
+    )
+    amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    mode: Mapped[str] = mapped_column(String(20), nullable=False)
+    reference: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    reason: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = created_at()

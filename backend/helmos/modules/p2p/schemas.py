@@ -332,3 +332,15 @@ class ApplySupplierCredit(_In):
     source_id: uuid.UUID
     date: dt.date | None = None
     allocations: list[PayAllocationIn] | None = None
+
+
+class RecordSupplierRefund(_In):
+    """Record money a supplier paid back out of an advance or an open debit note."""
+
+    source: Literal["payment", "debit_note"]
+    source_id: uuid.UUID
+    amount: Decimal = Field(gt=0, max_digits=16, decimal_places=2)
+    date: dt.date | None = None
+    mode: Literal["bank", "neft", "rtgs", "imps", "upi", "cheque", "cash"] = "neft"
+    reference: str = Field(default="", max_length=80)
+    reason: str = Field(min_length=3, max_length=300)

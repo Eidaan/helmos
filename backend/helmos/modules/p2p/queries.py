@@ -25,6 +25,7 @@ from .models import (
     SupplierDebitNoteAllocation,
     SupplierPayment,
     SupplierPaymentAllocation,
+    SupplierRefund,
     TdsDeposit,
 )
 
@@ -111,6 +112,7 @@ def supplier_detail(ctx: Ctx, sid: uuid.UUID) -> dict[str, Any]:
     ]
     out["open_credits"] = credits
     out["unapplied_credit"] = sum((c["amount"] for c in credits), Z)
+    out["refunds"] = refund_rows(ctx, sid)
     out["open_bills"] = [
         {
             "id": b["id"],
@@ -123,6 +125,58 @@ def supplier_detail(ctx: Ctx, sid: uuid.UUID) -> dict[str, Any]:
         if b["status"] in ps.OPEN_BILL
     ]
     return out
+
+
+def refund_rows(ctx: Ctx, sid: uuid.UUID) -> list[dict[str, Any]]:
+    """Money the supplier paid back, newest first, with the advance or note each came out of."""
+    from ..ledger.models import JournalEntry
+
+    refs = list(
+        ctx.session.execute(
+            select(SupplierRefund)
+            .where(SupplierRefund.supplier_id == sid)
+            .order_by(SupplierRefund.date.desc(), SupplierRefund.number.desc())
+            .limit(50)
+        ).scalars()
+    )
+    pays = dict(
+        ctx.session.execute(
+            select(SupplierPayment.id, SupplierPayment.number).where(
+                SupplierPayment.id.in_([r.payment_id for r in refs if r.payment_id])
+            )
+        ).all()
+    )
+    notes = dict(
+        ctx.session.execute(
+            select(SupplierDebitNote.id, SupplierDebitNote.number).where(
+                SupplierDebitNote.id.in_([r.debit_note_id for r in refs if r.debit_note_id])
+            )
+        ).all()
+    )
+    jes = dict(
+        ctx.session.execute(
+            select(JournalEntry.id, JournalEntry.number).where(
+                JournalEntry.id.in_([r.journal_entry_id for r in refs if r.journal_entry_id])
+            )
+        ).all()
+    )
+    return [
+        {
+            "id": str(r.id),
+            "number": r.number,
+            "date": r.date,
+            "amount": r.amount,
+            "mode": r.mode,
+            "reference": r.reference,
+            "reason": r.reason,
+            "source_kind": "payment" if r.payment_id else "debit_note",
+            "source": pays.get(r.payment_id) if r.payment_id else notes.get(r.debit_note_id),
+            "journal_entry_id": str(r.journal_entry_id) if r.journal_entry_id else None,
+            "journal_entry": jes.get(r.journal_entry_id),
+            "created_by": r.created_by,
+        }
+        for r in refs
+    ]
 
 
 # ------------------------------------------------------------------ orders

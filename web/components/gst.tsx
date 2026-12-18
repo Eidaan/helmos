@@ -6,18 +6,20 @@ import { usePathname, useRouter } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 import { isoDay, money, monthLabel, previousMonthEnd, toNumber } from "@/lib/format";
 import { useSession } from "@/lib/session";
-import type { EInvoiceStatus, Gstr2bDiff, Gstr2bStatus, GstReturnKind, GstReturnRow, IrnCancelReason } from "@/lib/types";
+import type { EInvoiceStatus, EWayStatus, Gstr2bDiff, Gstr2bStatus, GstReturnKind, GstReturnRow, IrnCancelReason } from "@/lib/types";
 import { Badge, Tabs, type Tone } from "./ui";
 
 /* ------------------------------------------------------------------ sections */
 
-type GstTab = "/gst" | "/gst/einvoices" | "/gst/gstr1" | "/gst/purchases" | "/gst/gstr2b" | "/gst/returns" | "/gst/tds";
+type GstTab = "/gst" | "/gst/einvoices" | "/gst/eway-bills" | "/gst/gstr1" | "/gst/gstr3b" | "/gst/purchases" | "/gst/gstr2b" | "/gst/returns" | "/gst/tds";
 
 /** Each tab and the read permission it needs. */
 export const GST_SECTIONS: { value: GstTab; label: string; perm: string }[] = [
   { value: "/gst", label: "Overview", perm: "read:gst.returns" },
   { value: "/gst/einvoices", label: "E-invoices", perm: "read:gst.einvoices" },
+  { value: "/gst/eway-bills", label: "E-way bills", perm: "read:gst.einvoices" },
   { value: "/gst/gstr1", label: "GSTR-1", perm: "read:gst.returns" },
+  { value: "/gst/gstr3b", label: "GSTR-3B", perm: "read:gst.returns" },
   { value: "/gst/purchases", label: "Purchases", perm: "read:gst.purchases" },
   { value: "/gst/gstr2b", label: "GSTR-2B", perm: "read:gst.purchases" },
   { value: "/gst/returns", label: "Returns", perm: "read:gst.returns" },
@@ -93,6 +95,23 @@ export const EINVOICE_LABEL: Record<EInvoiceStatus, { label: string; tone: Tone 
 export function EInvoiceBadge({ status }: { status: EInvoiceStatus | string }) {
   const s = EINVOICE_LABEL[status as EInvoiceStatus] ?? { label: status.replace(/_/g, " "), tone: "neutral" as Tone };
   return <Badge tone={s.tone}>{s.label}</Badge>;
+}
+
+export const EWAY_LABEL: Record<EWayStatus, { label: string; tone: Tone }> = {
+  part_a: { label: "Part A only", tone: "warn" },
+  active: { label: "Active", tone: "ok" },
+  expired: { label: "Expired", tone: "danger" },
+  cancelled: { label: "Cancelled", tone: "neutral" },
+};
+
+export function EWayBadge({ status }: { status: EWayStatus | string }) {
+  const s = EWAY_LABEL[status as EWayStatus] ?? { label: status.replace(/_/g, " "), tone: "neutral" as Tone };
+  return <Badge tone={s.tone}>{s.label}</Badge>;
+}
+
+/** 1234 5678 9012, the way the e-way bill number is printed. */
+export function ewayNumber(n: string): string {
+  return n.replace(/(\d{4})(?=\d)/g, "$1 ");
 }
 
 export const TWOB_LABEL: Record<Gstr2bStatus, { label: string; tone: Tone; hint: string }> = {

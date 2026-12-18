@@ -152,6 +152,11 @@ approvals:
     when: "true"
     require_roles: [finance_head]
     message: Cancelling a booked supplier bill needs a finance head.
+  - id: large_customer_refund
+    command: o2c.refund_customer
+    when: amount > 25000
+    require_roles: [finance_head]
+    message: Refunds to customers above Rs 25,000 need a finance head.
   - id: large_supplier_payment
     command: p2p.record_payment
     when: amount > 100000

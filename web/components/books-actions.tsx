@@ -3,7 +3,7 @@
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, createAccount, listGlAccounts, lockPeriod, reverseJournal, settleGst } from "@/lib/api";
-import { addDays, date, isoDay, money, previousMonthEnd } from "@/lib/format";
+import { addDays, date, isoDay, money, previousMonthEnd, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { ACCOUNT_TYPES, type AccountType, type GstSummary, type JournalDetail } from "@/lib/types";
 import { AccountSelect, FigureRow, HEAD_LABEL, TYPE_LABEL, reportOutcome } from "./books";
@@ -168,6 +168,7 @@ export function PayGstSheet({ open, onClose, summary, onDone }: { open: boolean;
             {used.map((u, i) => (
               <FigureRow key={i} label={`${HEAD_LABEL[u.credit]} credit against ${HEAD_LABEL[u.against]}`} value={money(u.amount)} muted />
             ))}
+            {toNumber(summary.reverse_charge ?? 0) > 0 ? <FigureRow label="Reverse charge, in cash" value={money(summary.reverse_charge)} muted /> : null}
             <div className="border-t border-line pt-1.5">
               <FigureRow label="Paid from the bank" value={money(summary.to_pay_from_bank)} strong />
             </div>

@@ -35,7 +35,9 @@ export default function EInvoicePage() {
   }
 
   const lapsed = !!e.report_by && e.report_by < isoDay();
-  const cancelOpen = e.status === "generated" && !!e.cancel_until && new Date(e.cancel_until).getTime() > Date.now();
+  const isNote = e.kind === "credit_note";
+  const cancelOpen = !isNote && e.status === "generated" && !!e.cancel_until && new Date(e.cancel_until).getTime() > Date.now();
+  const docLabel = isNote ? "Credit note" : e.kind === "debit_note" ? "Debit note" : "Invoice";
 
   return (
     <div>
@@ -47,16 +49,16 @@ export default function EInvoicePage() {
             {e.mode === "sandbox" ? <Badge tone="info">Sandbox</Badge> : null}
           </span>
         }
-        subtitle={e.customer ? `E-invoice for ${e.customer}` : "E-invoice"}
+        subtitle={`${isNote ? "Credit note e-invoice" : e.kind === "debit_note" ? "Debit note e-invoice" : "E-invoice"}${e.customer ? ` for ${e.customer}` : ""}`}
         back={BACK}
         actions={
           <>
-            {(e.status === "not_prepared" || e.status === "invalid") && can("gst.prepare_einvoice") ? (
-              <Button loading={busyId === e.invoice_id} onClick={() => prepare(e.invoice_id, e.number)}>
+            {(e.status === "not_prepared" || e.status === "invalid") && can(isNote ? "gst.prepare_credit_note_einvoice" : "gst.prepare_einvoice") ? (
+              <Button loading={busyId === e.invoice_id} onClick={() => prepare(e.invoice_id, e.number, e.kind)}>
                 {e.status === "invalid" ? "Check again" : "Prepare"}
               </Button>
             ) : null}
-            {e.status === "ready" && can("gst.generate_irn") ? (
+            {e.status === "ready" && can(isNote ? "gst.generate_credit_note_irn" : "gst.generate_irn") ? (
               <Button variant="primary" onClick={() => setReporting(true)} disabled={lapsed} title={lapsed ? "Past the reporting window" : undefined}>
                 <Send className="size-3.5" /> Report to IRP
               </Button>
@@ -71,7 +73,9 @@ export default function EInvoicePage() {
       />
 
       <div className="max-w-4xl space-y-6 px-5 py-6 md:px-8">
-        {e.status === "not_prepared" ? <Note tone="neutral">Not prepared yet. Preparing builds the IRP JSON from the invoice and checks it. Nothing is sent.</Note> : null}
+        {e.status === "not_prepared" ? (
+          <Note tone="neutral">Not prepared yet. Preparing builds the IRP JSON from the {docLabel.toLowerCase()} and checks it. Nothing is sent.</Note>
+        ) : null}
         {e.status === "ready" ? (
           <Note tone="neutral">The e-invoice passed the checks and is ready to report{e.report_by ? `, by ${date(e.report_by)}` : ""}.</Note>
         ) : null}
@@ -106,28 +110,39 @@ export default function EInvoicePage() {
         <ReportIrnSheet
           open={reporting}
           onClose={() => setReporting(false)}
-          invoice={{ invoice_id: e.invoice_id, number: e.number, customer: e.customer, grand_total: e.grand_total, date: e.date, report_by: e.report_by }}
+          invoice={{ invoice_id: e.invoice_id, number: e.number, customer: e.customer, grand_total: e.grand_total, date: e.date, report_by: e.report_by, kind: e.kind }}
           mode={e.mode}
           onDone={detail.reload}
         />
       ) : null}
-      <CancelIrnSheet open={cancelling} onClose={() => setCancelling(false)} invoiceId={e.invoice_id} number={e.number} onDone={detail.reload} />
+      {isNote ? null : <CancelIrnSheet open={cancelling} onClose={() => setCancelling(false)} invoiceId={e.invoice_id} number={e.number} onDone={detail.reload} />}
     </div>
   );
 }
 
 function facts(e: EInvoiceDetail): [ReactNode, ReactNode][] {
+  const isNote = e.kind === "credit_note";
+  const label = isNote ? "Credit note" : e.kind === "debit_note" ? "Debit note" : "Invoice";
   const rows: [ReactNode, ReactNode][] = [
     [
-      "Invoice",
-      <TextLink key="inv" href={`/sales/invoices/${e.invoice_id}`}>
+      label,
+      <TextLink key="inv" href={`/sales/${isNote ? "credit_notes" : "invoices"}/${e.invoice_id}`}>
         {e.number}
       </TextLink>,
     ],
-    ["Invoice date", date(e.date)],
+    [`${label} date`, date(e.date)],
     ["Customer", e.customer ?? "—"],
     ["Total", <span key="t" className="num">{money(e.grand_total)}</span>],
   ];
+  if (e.against) {
+    rows.push([
+      "Corrects invoice",
+      <span key="ag">
+        <TextLink href={`/sales/invoices/${e.against.id}`}>{e.against.number}</TextLink>
+        <span className="text-fg-subtle"> of {date(e.against.date)}</span>
+      </span>,
+    ]);
+  }
   if (e.report_by && e.status !== "generated" && e.status !== "cancelled") rows.push(["Report by", date(e.report_by)]);
   if (e.irn) {
     rows.push(["IRN", <span key="irn" className="font-mono text-[12px] break-all">{e.irn}</span>]);

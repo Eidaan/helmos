@@ -28,6 +28,7 @@ import {
 } from "@/components/buy";
 import { NewBillSheet, NewPurchaseOrderSheet, RecordSupplierPaymentSheet, SupplierBankSheet } from "@/components/buy-actions";
 import { ApplySupplierCreditSheet, noteReason, RETURN_REASON } from "@/components/buy-notes";
+import { RefundSheet, RefundsCard, type RefundSource } from "@/components/refund-actions";
 import { Badge, Button, Card, KV, LoadingRows, PageHeader, Section, Stat } from "@/components/ui";
 import { getSupplier } from "@/lib/api";
 import { date, money, moneyShort, stateName, toNumber } from "@/lib/format";
@@ -43,6 +44,7 @@ export default function SupplierPage() {
   const supplier = useApi(() => getSupplier(id), [id]);
   const [sheet, setSheet] = useState<"bank" | "order" | "bill" | "pay" | null>(null);
   const [credit, setCredit] = useState<SupplierCredit | null>(null);
+  const [refund, setRefund] = useState<RefundSource | null>(null);
   const s = supplier.data;
 
   if (supplier.loading && !s) return <LoadingRows rows={12} />;
@@ -126,10 +128,11 @@ export default function SupplierPage() {
             </div>
           </Card>
 
-          {s.open_credits.length ? <CreditsCard supplier={s} canApply={can(CAN_APPLY_CREDIT)} onApply={setCredit} /> : null}
+          {s.open_credits.length ? <CreditsCard supplier={s} canApply={can(CAN_APPLY_CREDIT)} onApply={setCredit} canRefund={can("p2p.record_supplier_refund")} onRefund={setRefund} /> : null}
           <BillsCard supplier={s} />
           <OrdersCard supplier={s} />
           {s.debit_notes.length || s.returns.length ? <NotesCard supplier={s} /> : null}
+          <RefundsCard rows={s.refunds} party="supplier" />
         </div>
 
         <aside className="min-w-0">
@@ -144,6 +147,7 @@ export default function SupplierPage() {
       <NewBillSheet open={sheet === "bill"} onClose={() => setSheet(null)} supplierId={s.id} />
       <RecordSupplierPaymentSheet open={sheet === "pay"} onClose={() => setSheet(null)} supplierId={s.id} onDone={supplier.reload} />
       <ApplySupplierCreditSheet open={!!credit} onClose={() => setCredit(null)} supplier={s} credit={credit} onDone={supplier.reload} />
+      <RefundSheet open={!!refund} onClose={() => setRefund(null)} party="supplier" partyId={s.id} partyName={s.name} source={refund} onDone={supplier.reload} />
     </div>
   );
 }
@@ -293,7 +297,19 @@ function OrdersCard({ supplier: s }: { supplier: SupplierDetail }) {
   );
 }
 
-function CreditsCard({ supplier: s, canApply, onApply }: { supplier: SupplierDetail; canApply: boolean; onApply: (c: SupplierCredit) => void }) {
+function CreditsCard({
+  supplier: s,
+  canApply,
+  onApply,
+  canRefund,
+  onRefund,
+}: {
+  supplier: SupplierDetail;
+  canApply: boolean;
+  onApply: (c: SupplierCredit) => void;
+  canRefund: boolean;
+  onRefund: (c: SupplierCredit) => void;
+}) {
   return (
     <Card title="Advances and open debit notes" actions={<span className="num text-[13px] text-fg-muted">{money(s.unapplied_credit)} free</span>}>
       <ul className="divide-y divide-line text-[13px]">
@@ -312,6 +328,11 @@ function CreditsCard({ supplier: s, canApply, onApply }: { supplier: SupplierDet
             {canApply && s.open_bills.length ? (
               <Button size="sm" onClick={() => onApply(c)}>
                 Set against bills
+              </Button>
+            ) : null}
+            {canRefund ? (
+              <Button size="sm" variant="ghost" onClick={() => onRefund(c)}>
+                Refund received
               </Button>
             ) : null}
           </li>

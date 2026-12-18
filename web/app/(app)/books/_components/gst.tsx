@@ -257,11 +257,27 @@ function SetOff({ summary }: { summary: GstSummary }) {
                 </td>
               </tr>
             ))}
+            {toNumber(summary.reverse_charge) > 0 ? (
+              <tr>
+                <td>
+                  Reverse charge
+                  <div className="text-[12px] text-fg-subtle">Cash only, never from credit</div>
+                </td>
+                <td className="num">
+                  <Amt value={summary.reverse_charge} />
+                </td>
+                <td className="num text-fg-subtle">—</td>
+                <td className="num">
+                  <Amt value={summary.reverse_charge} />
+                </td>
+                <td className="num text-fg-subtle">—</td>
+              </tr>
+            ) : null}
           </tbody>
           <tfoot>
             <tr>
               <td className="border-t border-line-strong px-3 py-2.5 font-medium">Total</td>
-              <td className="num border-t border-line-strong px-3 py-2.5 font-medium">{money(sum(p.liability))}</td>
+              <td className="num border-t border-line-strong px-3 py-2.5 font-medium">{money(sum(p.liability) + toNumber(summary.reverse_charge ?? 0))}</td>
               <td className="num border-t border-line-strong px-3 py-2.5">{money(used.reduce((s, u) => s + toNumber(u.amount), 0))}</td>
               <td className="num border-t border-line-strong px-3 py-2.5 font-medium">{money(summary.to_pay_from_bank)}</td>
               <td className="num border-t border-line-strong px-3 py-2.5 text-fg-muted">{money(sum(p.carry_forward))}</td>

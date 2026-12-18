@@ -7,13 +7,16 @@ import { useParams, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ActivityTimeline } from "@/components/activity";
 import { DocFlowCard, DocJournalsCard } from "@/components/doc-flow";
+import { GenerateEWaySheet } from "@/components/eway-actions";
+import { EWayBadge, ewayNumber } from "@/components/gst";
+import { RefundSheet, RefundsCard, type RefundSource } from "@/components/refund-actions";
 import { announce, ApplyCreditSheet, CreateDeliverySheet, CreateInvoiceSheet, CreditNoteSheet, DebitNoteSheet } from "@/components/sales-actions";
 import { NewSalesOrderSheet } from "@/components/new-sales-order";
 import { RecordPaymentSheet } from "@/components/record-payment";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, EmptyState, ErrorState, KV, LoadingRows, PageHeader, Section, Stat, StatusBadge, UsageBar } from "@/components/ui";
 import { ApiError, cancelCreditNote, getCustomer, getDoc, listDocs, submitCreditNote, submitInvoice, submitSalesOrder } from "@/lib/api";
-import { date, humanize, money, qty, rate, stateName, toNumber } from "@/lib/format";
+import { date, dateTime, humanize, money, qty, rate, stateName, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
 import type { DocDetail, DocKind } from "@/lib/types";
@@ -35,7 +38,7 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [paying, setPaying] = useState(false);
-  const [sheet, setSheet] = useState<null | "delivery" | "invoice" | "credit" | "debit">(null);
+  const [sheet, setSheet] = useState<null | "delivery" | "invoice" | "credit" | "debit" | "eway">(null);
   const d = doc.data;
 
   if (doc.loading && !d) return <LoadingRows rows={12} />;
@@ -73,6 +76,7 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
   const posted = kind === "invoices" && ["unpaid", "partly_paid", "paid"].includes(d.status);
   const toDeliver = kind === "sales_orders" && ["open", "partly_delivered"].includes(d.status) && d.lines.some((l) => toNumber(l.delivered_qty) < toNumber(l.qty));
   const toBill = kind === "sales_orders" && !["draft", "cancelled", "completed"].includes(d.status) && d.lines.some((l) => toNumber(l.invoiced_qty) < toNumber(l.qty));
+  const needsEway = posted && !isDebit && !!d.eway_required && !d.eway_bill;
   const deadlinePassed = !!d.note_deadline && new Date(`${d.note_deadline}T00:00:00`) < new Date(new Date().toDateString());
 
   const overdue = kind === "invoices" && toNumber(d.outstanding) > 0 && !!d.due_date && new Date(`${d.due_date}T00:00:00`) < new Date(new Date().toDateString());
@@ -125,6 +129,7 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
             ) : null}
             {posted && !isDebit && !deadlinePassed && can("o2c.create_credit_note") ? <Button onClick={() => setSheet("credit")}>Credit note</Button> : null}
             {posted && !isDebit && !deadlinePassed && can("o2c.create_debit_note") ? <Button onClick={() => setSheet("debit")}>Debit note</Button> : null}
+            {needsEway && can("gst.generate_eway_bill") ? <Button onClick={() => setSheet("eway")}>E-way bill</Button> : null}
             {kind === "invoices" && toNumber(d.outstanding) > 0 && can("o2c.record_payment") ? <Button onClick={() => setPaying(true)}>Record payment</Button> : null}
           </>
         }
@@ -180,6 +185,22 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
                         ["Outstanding", <span key="out" className="tabular-nums">{money(d.outstanding)}</span>],
                         ["Last reminder", d.last_reminder_on ? date(d.last_reminder_on) : "None sent"],
                         ...(posted && !isDebit && d.note_deadline ? ([["Credit and debit notes until", date(d.note_deadline)]] as [string, string][]) : []),
+                        ...(d.eway_bill
+                          ? ([
+                              [
+                                "E-way bill",
+                                <span key="ewb" className="inline-flex items-center gap-2">
+                                  <Link href={`/gst/eway-bills/${d.eway_bill.id}`} className="font-mono text-[12px] hover:underline">
+                                    {ewayNumber(d.eway_bill.number)}
+                                  </Link>
+                                  <EWayBadge status={d.eway_bill.status} />
+                                  {d.eway_bill.valid_until ? <span className="text-[12px] text-fg-subtle">until {dateTime(d.eway_bill.valid_until)}</span> : null}
+                                </span>,
+                              ],
+                            ] as [string, React.ReactNode][])
+                          : needsEway
+                            ? ([["E-way bill", <span key="ewb" className="text-warn">Needed before the goods move</span>]] as [string, React.ReactNode][])
+                            : []),
                       ] as [string, React.ReactNode][])
                     : []),
                   ["Place of supply", stateName(d.place_of_supply)],
@@ -224,6 +245,12 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
         <>
           <CreditNoteSheet open={sheet === "credit"} onClose={() => setSheet(null)} invoice={d} onDone={doc.reload} />
           <DebitNoteSheet open={sheet === "debit"} onClose={() => setSheet(null)} invoice={d} onDone={doc.reload} />
+          <GenerateEWaySheet
+            open={sheet === "eway"}
+            onClose={() => setSheet(null)}
+            invoice={{ invoice_id: d.id, number: d.number, customer: d.customer_name, grand_total: d.grand_total, date: d.date, place_of_supply: d.place_of_supply }}
+            onDone={doc.reload}
+          />
         </>
       ) : null}
     </div>
@@ -435,6 +462,7 @@ function CustomerView({ id }: { id: string }) {
   const [newOrder, setNewOrder] = useState(false);
   const [paying, setPaying] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [refunding, setRefunding] = useState<RefundSource | null>(null);
   const notes = useApi(() => listDocs("credit_notes", { customer_id: id }), [id]);
 
   if (c.loading && !c.data) return <LoadingRows rows={10} />;
@@ -551,21 +579,33 @@ function CustomerView({ id }: { id: string }) {
                     <span className="ml-auto tabular-nums">{money(oc.amount)}</span>
                   </>
                 );
+                const refundable = toNumber(oc.refundable ?? oc.amount);
                 return (
-                  <li key={oc.id}>
+                  <li key={oc.id} className="flex items-center">
                     {oc.kind === "credit_note" ? (
-                      <Link href={`/sales/credit_notes/${oc.id}`} className="flex items-center gap-3 px-4 py-2.5 text-[13px] hover:bg-bg-hover">
+                      <Link href={`/sales/credit_notes/${oc.id}`} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-2.5 text-[13px] hover:bg-bg-hover">
                         {inner}
                       </Link>
                     ) : (
-                      <div className="flex items-center gap-3 px-4 py-2.5 text-[13px]">{inner}</div>
+                      <div className="flex min-w-0 flex-1 items-center gap-3 px-4 py-2.5 text-[13px]">{inner}</div>
                     )}
+                    {can("o2c.refund_customer") ? (
+                      <div className="w-[96px] shrink-0 pr-4 text-right">
+                        {refundable > 0 ? (
+                          <Button size="sm" variant="ghost" onClick={() => setRefunding(oc)}>
+                            Refund
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </li>
                 );
               })}
             </ul>
           </Card>
         ) : null}
+
+        <RefundsCard rows={x.refunds} party="customer" />
 
         <div className="grid gap-6 lg:grid-cols-3">
           <MiniDocs title="Sales orders" kind="sales_orders" state={orders} />
@@ -576,6 +616,7 @@ function CustomerView({ id }: { id: string }) {
       <NewSalesOrderSheet open={newOrder} onClose={() => setNewOrder(false)} customerId={x.id} onCreated={() => orders.reload()} />
       <RecordPaymentSheet open={paying} onClose={() => setPaying(false)} customerId={x.id} onRecorded={c.reload} />
       <ApplyCreditSheet open={clearing} onClose={() => setClearing(false)} customer={x} onDone={c.reload} />
+      <RefundSheet open={!!refunding} onClose={() => setRefunding(null)} party="customer" partyId={x.id} partyName={x.name} source={refunding} onDone={c.reload} />
     </div>
   );
 }
