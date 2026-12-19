@@ -807,12 +807,11 @@ def _people(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> Non
     admin = _at(_ctx(s, tenant_id, uid["asha"]), today)
     vikram = Approval(str(uid["vikram"]), "Vikram Rao", ["finance_head"], "Matches the bank transfer list")
     names = {u: n for u, n, _ in USERS}
-    for u, code, dept, title, joined, gender, basic, hra, special in STAFF:
+    for u, _code, dept, title, joined, gender, basic, hra, special in STAFF:
         _do(
             admin,
             "hr.create_employee",
             {
-                "code": code,
                 "name": names[u],
                 "email": f"{u}@{DEMO_DOMAIN}",
                 "department": dept,
@@ -855,7 +854,6 @@ def _people(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> Non
         admin,
         "hr.create_employee",
         {
-            "code": "EMP-0005",
             "name": "Mansi Shah",
             "department": "Warehouse",
             "cost_centre": "WH",

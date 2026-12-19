@@ -178,6 +178,15 @@ def access_review(ctx: Ctx) -> dict[str, Any]:
 # ------------------------------------------------------------------ organisation
 
 
+SERIES_LABELS = {
+    "bom": "Bill of materials",
+    "tds_deposit": "TDS deposit",
+    "full_final": "Full and final settlement",
+    "employee_loan": "Salary advance",
+    "payment": "Customer receipt",
+}
+
+
 def structure(ctx: Ctx) -> dict[str, Any]:
     """The enterprise structure as configured: the company, its registrations, places, centres,
     departments, roles and number series."""
@@ -214,7 +223,7 @@ def structure(ctx: Ctx) -> dict[str, Any]:
         series.append(
             {
                 "key": key,
-                "label": key.replace("_", " ").capitalize(),
+                "label": SERIES_LABELS.get(key, key.replace("_", " ").capitalize()),
                 "pattern": pattern,
                 "yearly": "{fy}" in pattern,
                 "issued": last,

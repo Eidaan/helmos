@@ -127,3 +127,10 @@ def test_full_and_final_settlement(team):  # type: ignore[no-untyped-def]
     loans = HQ.advances(ctx(team, today=AUG))
     assert loans["rows"][0]["status"] == "closed" and loans["settlements"][0]["status"] == "paid"
     assert loans["to_settle"] == []
+
+
+def test_new_employee_number_skips_codes_typed_by_hand(make_company):  # type: ignore[no-untyped-def]
+    c = make_company("trading")
+    do(c, "admin", "hr.create_employee", {"code": "EMP-0001", "name": "Eidaan", "join_date": "2025-01-01"})
+    out = do(c, "admin", "hr.create_employee", {"name": "Mansi", "join_date": "2025-02-01"})
+    assert out["code"] == "EMP-0002"

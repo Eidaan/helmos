@@ -115,9 +115,18 @@ def _salary_row(ctx: Ctx, e: Employee, on: dt.date, s: S.SalaryIn, reason: str) 
 def create_employee(ctx: Ctx, inp: S.CreateEmployee) -> dict[str, Any]:
     """Add a person, with their starting salary if given."""
     hs.require_enabled(ctx)
-    code = inp.code or next_number(ctx, "employee")
-    if ctx.session.execute(select(Employee.id).where(Employee.code == code)).first():
-        raise InvalidState(f"employee {code} already exists")
+    taken = lambda c: ctx.session.execute(select(Employee.id).where(Employee.code == c)).first()  # noqa: E731
+    if inp.code:
+        code = inp.code
+        if taken(code):
+            raise InvalidState(f"employee {code} already exists")
+    else:
+        # Skip numbers someone already used by typing a code by hand.
+        code = next_number(ctx, "employee")
+        for _ in range(500):
+            if not taken(code):
+                break
+            code = next_number(ctx, "employee")
     state = inp.state_code or ctx.config.company.state_code
     e = Employee(
         tenant_id=ctx.tenant_id,
