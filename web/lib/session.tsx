@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, getMe, getToken, setToken, UNAUTHORIZED_EVENT } from "./api";
+import { setPeopleNames } from "./people";
 import type { AuthMe, CompanyRef } from "./types";
 
 const COMPANIES_KEY = "helmos.companies";
@@ -68,7 +69,11 @@ export function SessionProvider({ children, fallback, failed }: { children: Reac
     let alive = true;
     setError(null);
     getMe()
-      .then((m) => alive && setMe(m))
+      .then((m) => {
+        if (!alive) return;
+        setPeopleNames(m.people);
+        setMe(m);
+      })
       .catch((e: unknown) => {
         if (!alive) return;
         if (e instanceof ApiError && e.status === 401) return; // handled by the event below

@@ -7,7 +7,7 @@ import { BuyError, BuyOff, buyOff, BuyTabs, CAN_CREATE_SUPPLIER, MoneyOrDash, Ms
 import { NewSupplierSheet } from "@/components/buy-actions";
 import { Badge, Button, Card, EmptyState, LoadingRows, PageHeader, Tabs } from "@/components/ui";
 import { listSuppliers } from "@/lib/api";
-import { toNumber } from "@/lib/format";
+import { money, toNumber } from "@/lib/format";
 import { useApi, useHotkeys } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
 
@@ -176,6 +176,11 @@ function Suppliers() {
                       </td>
                       <td className="num pr-5 md:pr-8">
                         <MoneyOrDash value={s.outstanding} />
+                        {toNumber(s.unapplied_credit) > 0 ? (
+                          <div className="text-[12px] text-fg-subtle" title="Advances and debit notes not yet set against a bill">
+                            {money(s.unapplied_credit)} credit
+                          </div>
+                        ) : null}
                       </td>
                     </tr>
                   ))}

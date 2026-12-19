@@ -125,3 +125,15 @@ def test_structure_and_controls(company):  # type: ignore[no-untyped-def]
     assert ids["audit_trail"]["status"] == "ok" and ids["receivables"]["status"] == "ok"
     assert ids["sod"]["status"] == "attention"
     assert c["ok"] + c["attention"] + c["fail"] == len(c["rows"])
+
+
+def test_names_for_screens_and_audit_wording(company):  # type: ignore[no-untyped-def]
+    names = OQ.people_names(company.ctx("viewer"))
+    assert names[f"user:{company.users['admin']}"] == "Admin"
+    from helmos.kernel.models import AuditEvent
+
+    c = company.ctx("admin")
+    out = bus.execute(c, "hr.create_employee", {"name": "Mansi", "join_date": "2025-02-01"})
+    assert out.status == "done"
+    ev = c.session.query(AuditEvent).filter(AuditEvent.command == "hr.create_employee").one()
+    assert ev.payload["result"]["name"] == "Mansi" and "salary" not in ev.payload["result"]

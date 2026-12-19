@@ -165,6 +165,11 @@ def unmet_rules(ctx: Ctx, s: CommandSpec, inp: BaseModel, approvals: list[Approv
     return out
 
 
+# What of a command's result the audit trail keeps: enough to say what happened in words
+# ("Added an employee: Mansi Shah", "Imported a bank statement: 40 lines"), never amounts.
+AUDIT_RESULT_KEYS = ("id", "number", "status", "name", "code", "lines", "matched", "customers", "items")
+
+
 def execute(
     ctx: Ctx,
     name: str,
@@ -225,7 +230,7 @@ def execute(
             doc_id=str(doc_id) if doc_id is not None else None,
             payload={
                 "input": inp.model_dump(mode="json"),
-                "result": {k: v for k, v in result.items() if k in ("id", "number", "status")},
+                "result": {k: v for k, v in result.items() if k in AUDIT_RESULT_KEYS and isinstance(v, (str, int))},
                 "approvals": [a.to_dict() for a in approvals],
                 "run_id": run_id,
             },

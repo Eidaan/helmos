@@ -67,6 +67,8 @@ export interface AuthMe {
   company: { id: UUID; slug: string; name: string; pack: string };
   roles: string[];
   permissions: string[];
+  /** user:<id> -> full name of each colleague in this company. */
+  people?: Record<string, string>;
 }
 
 /* ------------------------------------------------------------------ today / reports */
@@ -3122,6 +3124,8 @@ interface SupplierBase {
 
 export interface SupplierSummary extends SupplierBase {
   outstanding: Money;
+  /** Advances paid and debit notes not yet set against a bill. */
+  unapplied_credit?: Money;
 }
 
 export interface SupplierDetail extends SupplierBase {

@@ -87,16 +87,51 @@ const COMMAND_LABEL: Record<string, string> = {
   "p2p.pay_bills": "Paid supplier bills",
   "p2p.deposit_tds": "Deposited TDS",
   "mcp.proposed": "Made an assistant proposal",
+  "access.add_member": "Gave someone access",
+  "access.set_roles": "Changed someone's roles",
+  "access.remove_member": "Removed someone's access",
+  "access.accept_risk": "Accepted a duty clash with a control",
+  "access.revoke_acceptance": "Withdrew an accepted duty clash",
+  "hr.give_advance": "Gave a salary advance",
+  "hr.cancel_advance": "Cancelled a salary advance",
+  "hr.settle_full_final": "Settled a full and final",
+  "hr.pay_full_final": "Paid a full and final",
 };
+
+const PAST: Record<string, string> = {
+  add: "Added", apply: "Applied", approve: "Approved", accept: "Accepted", cancel: "Cancelled", close: "Closed",
+  complete: "Completed", confirm: "Confirmed", create: "Created", decide: "Decided", deposit: "Deposited",
+  dispose: "Disposed of", enter: "Entered", generate: "Generated", give: "Gave", ignore: "Ignored", import: "Imported",
+  issue: "Issued", lock: "Locked", match: "Matched", pay: "Paid", post: "Posted", prepare: "Prepared", raise: "Raised",
+  receive: "Received", record: "Recorded", refund: "Refunded", release: "Released", remove: "Removed", reopen: "Reopened",
+  reverse: "Reversed", revoke: "Revoked", run: "Ran", set: "Set", settle: "Settled", start: "Started", submit: "Submitted",
+  unlock: "Unlocked", update: "Updated", upload: "Uploaded", void: "Voided",
+};
+
+/** o2c.create_work_order -> "Created a work order"; unknown verbs stay as they are. */
+function pastTense(command: string): string {
+  const [verb, ...rest] = command.split(".").pop()!.split("_");
+  const done = PAST[verb];
+  if (!done) return humanize(command.split(".").pop()!);
+  if (!rest.length) return done;
+  const thing = rest.join(" ");
+  const plural = /s$/.test(thing) && !/ss$/.test(thing);
+  return `${done} ${plural ? "" : /^[aeiou]/.test(thing) ? "an " : "a "}${thing}`;
+}
+
+/** Lower-case the first letter for mid-sentence use, keeping acronyms like GST and TDS. */
+export function midSentence(text: string): string {
+  return /^[A-Z]{2}/.test(text) ? text : text.charAt(0).toLowerCase() + text.slice(1);
+}
 
 /** A short sentence about what an audit event did. */
 export function describe(e: AuditEvent): string {
   const p = e.payload ?? {};
   const result = (p.result ?? {}) as Record<string, unknown>;
-  const verb = COMMAND_LABEL[e.command] ?? humanize(e.command);
+  const verb = COMMAND_LABEL[e.command] ?? pastTense(e.command);
   if (e.command === "agents.run") {
     const d = (p.decisions ?? {}) as Record<string, number>;
-    const parts = Object.entries(d).map(([k, n]) => `${n} ${k}`);
+    const parts = Object.entries(d).map(([k, n]) => `${n} ${k.replace(/_/g, " ")}`);
     return `Ran${parts.length ? `: ${parts.join(", ")}` : ""}`;
   }
   // People commands name the person rather than a status.
@@ -132,7 +167,7 @@ export function ActivityTimeline({ events, compact }: { events: AuditEvent[]; co
             </span>
             <div className="min-w-0 flex-1 pt-0.5">
               <div className="text-[13px]">
-                <span className="font-medium">{e.actor_label}</span> <span className="text-fg-muted">{describe(e).toLowerCase()}</span>
+                <span className="font-medium">{e.actor_label}</span> <span className="text-fg-muted">{midSentence(describe(e))}</span>
               </div>
               <div className={clsx("mt-0.5 flex flex-wrap gap-x-2 text-[12px] text-fg-subtle", compact && "text-[12px]")}>
                 <span>{dateTime(e.at)}</span>

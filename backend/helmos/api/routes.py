@@ -91,6 +91,8 @@ def me(r: Req = Depends(current)) -> dict[str, Any]:
         "company": {"id": str(r.tenant.id), "slug": r.tenant.slug, "name": r.tenant.name, "pack": r.tenant.pack},
         "roles": list(a.roles),
         "permissions": list(a.permissions),
+        # Colleagues' names, so "prepared by user:…" reads as a name on every screen.
+        "people": OQ.people_names(r.ctx),
     }
 
 
@@ -1400,7 +1402,8 @@ def _event(e: AuditEvent, pay: bool = True) -> dict[str, Any]:
         "at": e.at,
         "actor_type": e.actor_type,
         "actor_id": e.actor_id,
-        "actor_label": e.actor_label,
+        # The chain keeps "order_intake agent"; people read "Order intake agent".
+        "actor_label": (e.actor_label.replace("_", " ").capitalize() if e.actor_type == "agent" else e.actor_label),
         "on_behalf_of": e.on_behalf_of,
         "command": e.command,
         "doc_type": e.doc_type,

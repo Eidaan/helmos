@@ -178,6 +178,11 @@ def access_review(ctx: Ctx) -> dict[str, Any]:
 # ------------------------------------------------------------------ organisation
 
 
+def people_names(ctx: Ctx) -> dict[str, str]:
+    """``user:<id>`` -> full name for everyone who is a member of this company."""
+    return {f"user:{u.id}": u.full_name for u, _ in svc.members(ctx)}
+
+
 SERIES_LABELS = {
     "bom": "Bill of materials",
     "tds_deposit": "TDS deposit",

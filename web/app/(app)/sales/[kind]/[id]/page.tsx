@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ActivityTimeline } from "@/components/activity";
+import { actorName } from "@/components/books";
 import { DocFlowCard, DocJournalsCard } from "@/components/doc-flow";
 import { GenerateEWaySheet } from "@/components/eway-actions";
 import { EWayBadge, ewayNumber } from "@/components/gst";
@@ -211,7 +212,7 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
                         <Bot className="size-3.5 text-accent" /> {humanize(agent)} agent
                       </Link>
                     ) : (
-                      "A person"
+                      actorName(d.created_by)
                     ),
                   ],
                   ...(d.notes ? ([["Notes", d.notes]] as [string, string][]) : []),

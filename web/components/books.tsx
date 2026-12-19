@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { getCostCentres } from "@/lib/api";
 import { money, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import { personName } from "@/lib/people";
 import { ACCOUNT_TYPES, type AccountType, type CommandOutcome, type CostCentreRow, type GlAccount, type GstHead } from "@/lib/types";
 import { INBOX_CHANGED } from "./shell";
 import type { useToast } from "./toast";
@@ -308,10 +309,11 @@ export function AccountLink({ code, name, className }: { code: string; name?: st
   );
 }
 
-/** user:… -> A person, agent:books_watch -> Books watch agent, system -> Helmos. */
+/** user:… -> their name, agent:books_watch -> Books watch agent, system -> Helmos. */
 export function actorName(key: string | null | undefined): string {
   if (!key) return "—";
   if (key.startsWith("agent:")) return `${key.slice(6).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())} agent`;
-  if (key.startsWith("user:")) return "A person";
+  if (key.startsWith("user:")) return personName(key) ?? "A former colleague";
+  if (key.startsWith("mcp:")) return `${personName(`user:${key.slice(4)}`) ?? "A person"}'s assistant`;
   return "Helmos";
 }

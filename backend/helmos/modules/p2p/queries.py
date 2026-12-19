@@ -79,7 +79,22 @@ def list_suppliers(ctx: Ctx, *, q: str | None = None) -> list[dict[str, Any]]:
             .group_by(PurchaseBill.supplier_id)
         ).all()
     )
-    return [supplier_row(ctx, s) | {"outstanding": owed.get(s.id, Z)} for s in rows]
+    credit: dict[Any, Decimal] = {}
+    for sid, amt in ctx.session.execute(
+        select(SupplierPayment.supplier_id, func.sum(SupplierPayment.unallocated))
+        .where(SupplierPayment.unallocated > 0)
+        .group_by(SupplierPayment.supplier_id)
+    ).all():
+        credit[sid] = credit.get(sid, Z) + amt
+    for sid, amt in ctx.session.execute(
+        select(SupplierDebitNote.supplier_id, func.sum(SupplierDebitNote.unapplied))
+        .where(SupplierDebitNote.status == "open")
+        .group_by(SupplierDebitNote.supplier_id)
+    ).all():
+        credit[sid] = credit.get(sid, Z) + amt
+    return [
+        supplier_row(ctx, s) | {"outstanding": owed.get(s.id, Z), "unapplied_credit": credit.get(s.id, Z)} for s in rows
+    ]
 
 
 def supplier_detail(ctx: Ctx, sid: uuid.UUID) -> dict[str, Any]:

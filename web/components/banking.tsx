@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useMemo } from "react";
 import { humanize, toNumber } from "@/lib/format";
 import { useSession } from "@/lib/session";
+import { actorName } from "./books";
 import type { BankAccount, BankLineStatus, BankMatchHow, ImportRecord } from "@/lib/types";
 import { Badge, Tabs, type Tone } from "./ui";
 
@@ -92,11 +93,7 @@ export function importSummary(r: ImportRecord): string {
 
 /** user:… and mcp:… are people, agent:… agents, anything else Helmos. */
 export function importedBy(key: string | null | undefined): string {
-  if (!key) return "—";
-  if (key.startsWith("mcp:")) return "A person's assistant";
-  if (key.startsWith("user:")) return "A person";
-  if (key.startsWith("agent:")) return `${humanize(key.slice(6))} agent`;
-  return "Helmos";
+  return actorName(key);
 }
 
 /** "Matched 12 of 40" as a quiet ratio. */

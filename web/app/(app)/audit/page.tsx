@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { ShieldCheck, ShieldX } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { actorIcon, describe, docHref } from "@/components/activity";
+import { actorIcon, describe, docHref, midSentence } from "@/components/activity";
 import { KeyControlsCard } from "@/components/key-controls";
 import { Button, Card, EmptyState, ErrorState, LoadingRows, PageHeader, Tabs } from "@/components/ui";
 import { ApiError, listAudit, verifyAudit } from "@/lib/api";
@@ -170,7 +170,7 @@ function EventRow({ e }: { e: AuditEvent }) {
       </span>
       <div className="min-w-0 flex-1">
         <div className="truncate text-[13px]">
-          <span className="font-medium">{e.actor_label}</span> <span className="text-fg-muted">{describe(e).toLowerCase()}</span>
+          <span className="font-medium">{e.actor_label}</span> <span className="text-fg-muted">{midSentence(describe(e))}</span>
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-fg-subtle">
           <code className="font-mono">{e.command}</code>
