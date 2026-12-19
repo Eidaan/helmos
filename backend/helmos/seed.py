@@ -799,6 +799,7 @@ STAFF = [
     ("arjun", "EMP-0003", "Sales", "Sales executive", "2025-01-06", "male", "9000", "3600", "5400"),
     ("dev", "EMP-0004", "Warehouse", "Storekeeper", "2025-04-01", "male", "7500", "3000", "4500"),
 ]
+CENTRE = {"Sales": "SALES", "Finance": "ADMIN", "Warehouse": "WH"}
 
 
 def _people(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None:
@@ -815,6 +816,7 @@ def _people(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> Non
                 "name": names[u],
                 "email": f"{u}@{DEMO_DOMAIN}",
                 "department": dept,
+                "cost_centre": CENTRE[dept],
                 "designation": title,
                 "join_date": joined,
                 "gender": gender,
@@ -848,8 +850,42 @@ def _people(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> Non
             "reason": "Sister's wedding",
         },
     )
+    # The warehouse lead of seven years left at the end of last month for a job nearer home.
+    _do(
+        admin,
+        "hr.create_employee",
+        {
+            "code": "EMP-0005",
+            "name": "Mansi Shah",
+            "department": "Warehouse",
+            "cost_centre": "WH",
+            "designation": "Warehouse lead",
+            "join_date": "2019-07-01",
+            "gender": "female",
+            "pan": "ABJPS4821M",
+            "salary": {"basic": "14000", "hra": "5600", "special": "8400"},
+        },
+    )
+    # Salary advances, taken back from pay each month: Dev's for a rent deposit, Mansi's for a
+    # family wedding, which her settlement clears when she leaves.
+    for code, amount, emi, on, why in (
+        ("EMP-0004", "9000", "3000", month.replace(day=4), "Rent deposit for a new room"),
+        ("EMP-0005", "8000", "2000", month.replace(day=2), "Cousin's wedding"),
+    ):
+        _do(
+            _at(admin, on),
+            "hr.give_advance",
+            {"code": code, "amount": amount, "emi": emi, "given_on": on.isoformat(), "reason": why},
+        )
+    _do(
+        admin,
+        "hr.exit_employee",
+        {"code": "EMP-0005", "exit_date": last.isoformat(), "reason": "Resigned, job nearer home"},
+    )
     run = _do(admin, "hr.create_payroll_run", {"period": month.isoformat()})
     _do(admin, "hr.submit_payroll_run", {"run_id": run["id"]})
+    # Her last salary came with that payroll; the settlement adds leave and gratuity, less the advance left.
+    _approved(admin, "hr.settle_full_final", {"code": "EMP-0005", "date": today.isoformat()}, vikram)
     pay_on = today.replace(day=7)
     if pay_on < today:
         _approved(

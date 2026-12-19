@@ -133,6 +133,9 @@ roles:
       - hr.*leave*
       - hr.create_payroll_run
       - hr.cancel_payroll_run
+      - hr.give_advance
+      - hr.cancel_advance
+      - hr.settle_full_final
       - agents.run
       - read:hr.*
       - read:pay.*

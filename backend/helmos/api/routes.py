@@ -193,6 +193,10 @@ PAY_COMMANDS = frozenset(
         "hr.pay_payroll_run",
         "hr.cancel_payroll_run",
         "hr.pay_statutory",
+        "hr.give_advance",
+        "hr.cancel_advance",
+        "hr.settle_full_final",
+        "hr.pay_full_final",
     }
 )
 PRIVATE_AGENTS = frozenset({"payroll_prep"})
@@ -726,6 +730,27 @@ def hr_run(run_id: str, r: Req = Depends(current)) -> dict[str, Any]:
     d = HQ.run_detail(r.ctx, _uuid(run_id))
     d["activity"] = _doc_activity(r, run_id)
     return d
+
+
+@router.get("/hr/advances", tags=["hr"])
+def hr_advances(
+    status: Literal["open", "closed", "cancelled"] | None = None,
+    r: Req = Depends(current),
+) -> dict[str, Any]:
+    _hr(r, "read:pay.salaries")
+    return HQ.advances(r.ctx, status=status)
+
+
+@router.get("/hr/employees/{code}/full-final", tags=["hr"])
+def hr_full_final_preview(
+    code: str,
+    carried_leave_days: Decimal = Query(default=Decimal("0"), ge=0, le=300),
+    notice_short_days: int = Query(default=0, ge=0, le=180),
+    r: Req = Depends(current),
+) -> dict[str, Any]:
+    _hr(r, "read:pay.salaries")
+    e = hrs.employee(r.ctx, code)
+    return hrs.full_final(r.ctx, e, carried_leave_days=carried_leave_days, notice_short_days=notice_short_days)
 
 
 @router.get("/hr/statutory", tags=["hr"])

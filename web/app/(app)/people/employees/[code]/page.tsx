@@ -7,13 +7,14 @@ import { ActivityTimeline } from "@/components/activity";
 import { actorName } from "@/components/books";
 import { Note } from "@/components/books-actions";
 import { days, EmployeeLink, EmployeeStatusBadge, HrOff, hrOff, leaveDates, LeaveStatusBadge, PeopleError, RunStatusBadge, usePay } from "@/components/people";
+import { AdvancesCard, CancelAdvanceSheet, CostCentreSheet, FullFinalCard, GiveAdvanceSheet, PayFullFinalSheet, SettleFullFinalSheet } from "@/components/hr-actions";
 import { ExitEmployeeSheet, LeaveActions, RequestLeaveSheet, SetSalarySheet } from "@/components/people-actions";
 import { Badge, Button, Card, KV, LoadingRows, PageHeader, Section } from "@/components/ui";
 import { getEmployee } from "@/lib/api";
 import { date, money, monthLabel, qty, stateName, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
-import type { EmployeeDetail } from "@/lib/types";
+import type { AdvanceRow, EmployeeDetail } from "@/lib/types";
 
 const BACK = { href: "/people/employees", label: "Employees" };
 
@@ -23,7 +24,8 @@ export default function EmployeePage() {
   const { can } = useSession();
   const pay = usePay();
   const emp = useApi(() => getEmployee(ref), [ref]);
-  const [sheet, setSheet] = useState<"salary" | "exit" | "leave" | null>(null);
+  const [sheet, setSheet] = useState<"salary" | "exit" | "leave" | "cc" | "advance" | "settle" | "pay_ff" | null>(null);
+  const [cancelling, setCancelling] = useState<AdvanceRow | null>(null);
   const e = emp.data;
 
   if (emp.loading && !e) return <LoadingRows rows={12} />;
@@ -49,6 +51,10 @@ export default function EmployeePage() {
   const canExit = active && !e.exit_date && can("hr.exit_employee");
   const canLeave = active && can("hr.request_leave");
   const seesSalary = pay.salaries && e.salary_history !== undefined;
+  const canAdvance = active && seesSalary && !!e.salary_history?.length && can("hr.give_advance") && !e.advances?.some((a) => a.status === "open");
+  const canSettle = e.status === "exited" && seesSalary && can("hr.settle_full_final");
+  const canPayFf = seesSalary && can("hr.pay_full_final");
+  const canCc = active && can("hr.update_employee");
 
   return (
     <div>
@@ -89,14 +95,17 @@ export default function EmployeePage() {
 
           <Card>
             <div className="p-4">
-              <KV rows={facts(e)} />
+              <KV rows={facts(e, canCc ? () => setSheet("cc") : undefined)} />
             </div>
           </Card>
+
+          {seesSalary ? <FullFinalCard employee={e} onSettle={canSettle ? () => setSheet("settle") : undefined} onPay={canPayFf ? () => setSheet("pay_ff") : undefined} /> : null}
 
           <BalancesCard emp={e} />
           <LeaveCard emp={e} onDone={emp.reload} />
           {seesSalary ? <SalaryCard emp={e} /> : null}
           {seesSalary && e.payslips ? <PayslipsCard emp={e} /> : null}
+          {seesSalary && e.advances ? <AdvancesCard employee={e} onGive={canAdvance ? () => setSheet("advance") : undefined} onCancel={setCancelling} /> : null}
         </div>
 
         <aside className="min-w-0">
@@ -109,16 +118,32 @@ export default function EmployeePage() {
       {canSalary ? <SetSalarySheet open={sheet === "salary"} onClose={() => setSheet(null)} employee={e} onDone={emp.reload} /> : null}
       <ExitEmployeeSheet open={sheet === "exit"} onClose={() => setSheet(null)} employee={e} onDone={emp.reload} />
       <RequestLeaveSheet open={sheet === "leave"} onClose={() => setSheet(null)} code={e.code} onDone={emp.reload} />
+      {canCc ? <CostCentreSheet open={sheet === "cc"} onClose={() => setSheet(null)} employee={e} onDone={emp.reload} /> : null}
+      {canAdvance ? <GiveAdvanceSheet open={sheet === "advance"} onClose={() => setSheet(null)} employee={e} onDone={emp.reload} /> : null}
+      <CancelAdvanceSheet open={!!cancelling} onClose={() => setCancelling(null)} advance={cancelling} onDone={emp.reload} />
+      {canSettle ? <SettleFullFinalSheet open={sheet === "settle"} onClose={() => setSheet(null)} employee={e} onDone={emp.reload} /> : null}
+      {e.full_final ? <PayFullFinalSheet open={sheet === "pay_ff"} onClose={() => setSheet(null)} settlement={e.full_final} name={e.name} onDone={emp.reload} /> : null}
     </div>
   );
 }
 
 const GENDER: Record<string, string> = { female: "Female", male: "Male", other: "Other" };
 
-function facts(e: EmployeeDetail): [ReactNode, ReactNode][] {
+function facts(e: EmployeeDetail, onCc?: () => void): [ReactNode, ReactNode][] {
   const rows: [ReactNode, ReactNode][] = [
     ["Code", <span key="c" className="font-mono text-[12px]">{e.code}</span>],
     ["Email", e.email ?? "—"],
+    [
+      "Cost centre",
+      <span key="cc" className="inline-flex items-baseline gap-2">
+        {e.cost_centre ? <span className="font-mono text-[12px]">{e.cost_centre}</span> : <span className="text-fg-muted">None</span>}
+        {onCc ? (
+          <button type="button" className="text-[12px] text-fg-subtle underline decoration-line-strong underline-offset-2 hover:text-fg" onClick={onCc}>
+            Change
+          </button>
+        ) : null}
+      </span>,
+    ],
     ["Reports to", e.manager ? <EmployeeLink key="m" code={e.manager.code} name={e.manager.name} /> : "—"],
     ["Joined", date(e.join_date)],
   ];

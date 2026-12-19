@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
-from decimal import Decimal
+from decimal import ROUND_CEILING, Decimal
 from typing import Any
 
 from sqlalchemy import select
@@ -29,7 +29,16 @@ from ...kernel.numbering import next_number
 from ..ledger import service as gl
 from . import schemas as S
 from . import service as hs
-from .models import Employee, LeaveEntry, PayrollLine, PayrollRun, SalaryStructure, StatutoryPayment
+from .models import (
+    Employee,
+    EmployeeLoan,
+    FullFinalSettlement,
+    LeaveEntry,
+    PayrollLine,
+    PayrollRun,
+    SalaryStructure,
+    StatutoryPayment,
+)
 
 Z = Decimal("0")
 
@@ -63,6 +72,22 @@ def _posted_through(ctx: Ctx) -> dt.date | None:
 
 def _manager(ctx: Ctx, code: str | None) -> uuid.UUID | None:
     return hs.employee(ctx, code).id if code else None
+
+
+def _cost_centre(ctx: Ctx, code: str | None) -> str | None:
+    """A cost centre for someone's pay: it has to exist and be in use."""
+    if not code:
+        return None
+    from ..gl.controlling import ensure_cost_centres
+    from ..ledger.models import CostCentre
+
+    ensure_cost_centres(ctx)
+    cc = ctx.session.execute(select(CostCentre).where(CostCentre.code == code)).scalar_one_or_none()
+    if cc is None:
+        raise InvalidInput(f"unknown cost centre {code}")
+    if not cc.is_active:
+        raise InvalidInput(f"cost centre {code} is switched off")
+    return cc.code
 
 
 def _emp_out(e: Employee) -> dict[str, Any]:
@@ -100,6 +125,7 @@ def create_employee(ctx: Ctx, inp: S.CreateEmployee) -> dict[str, Any]:
         name=inp.name,
         email=inp.email,
         department=inp.department,
+        cost_centre=_cost_centre(ctx, inp.cost_centre),
         designation=inp.designation,
         manager_id=_manager(ctx, inp.manager_code),
         join_date=inp.join_date,
@@ -152,6 +178,11 @@ def update_employee(ctx: Ctx, inp: S.UpdateEmployee) -> dict[str, Any]:
         if v is not None and v != getattr(e, f):
             setattr(e, f, v)
             changed.append(f)
+    if inp.cost_centre is not None:
+        cc = _cost_centre(ctx, inp.cost_centre or None)
+        if cc != e.cost_centre:
+            e.cost_centre = cc
+            changed.append("cost_centre")
     if inp.manager_code is not None:
         mid = _manager(ctx, inp.manager_code)
         if mid == e.id:
@@ -454,10 +485,20 @@ def submit_payroll_run(ctx: Ctx, inp: S.PayrollRef) -> dict[str, Any]:
         return sum((getattr(ln, p) for ln in run.lines for p in parts), Z)
 
     pf = total(*hs.DUE_PARTS["pf"])
+    # Each person's pay is charged to their cost centre, so the P&L by centre carries payroll.
+    by_cc: dict[str | None, list[Decimal]] = {}
+    for ln in run.lines:
+        g = by_cc.setdefault(ln.cost_centre, [Z, Z])
+        g[0] += ln.gross
+        g[1] += ln.employer
     lines = [
-        gl.Line(_acct(ctx, "salaries"), debit=run.gross),
-        gl.Line(_acct(ctx, "employer_contributions"), debit=run.employer_cost),
+        *(gl.Line(_acct(ctx, "salaries"), debit=g[0], cost_centre=cc) for cc, g in sorted(by_cc.items(), key=_cc_key)),
+        *(
+            gl.Line(_acct(ctx, "employer_contributions"), debit=g[1], cost_centre=cc)
+            for cc, g in sorted(by_cc.items(), key=_cc_key)
+        ),
         gl.Line(_acct(ctx, "salary_payable"), credit=run.net),
+        gl.Line(_acct(ctx, "employee_advances"), credit=total("loan_recovery")),
         gl.Line(_acct(ctx, "pf_payable"), credit=pf),
         gl.Line(_acct(ctx, "esi_payable"), credit=total(*hs.DUE_PARTS["esi"])),
         gl.Line(_acct(ctx, "pt_payable"), credit=total("pt")),
@@ -473,8 +514,25 @@ def submit_payroll_run(ctx: Ctx, inp: S.PayrollRef) -> dict[str, Any]:
     )
     run.journal_entry_id = je.id
     run.status = "submitted"
+    _apply_recoveries(ctx, run, +1)
     ctx.session.flush()
     return _run_out(run, journal_entry=je.number, pay_by=hs.pay_date(ctx, run.period))
+
+
+def _cc_key(item: tuple[str | None, list[Decimal]]) -> str:
+    return item[0] or ""
+
+
+def _apply_recoveries(ctx: Ctx, run: PayrollRun, sign: int) -> None:
+    """Advance instalments in a run reduce what is left on each advance; cancelling puts them back."""
+    for ln in run.lines:
+        if not ln.loan_id or not ln.loan_recovery:
+            continue
+        loan = ctx.session.execute(
+            select(EmployeeLoan).where(EmployeeLoan.id == ln.loan_id).with_for_update()
+        ).scalar_one()
+        loan.recovered += sign * ln.loan_recovery
+        loan.status = "closed" if loan.recovered >= loan.amount else "open"
 
 
 def _pay_title(ctx: Ctx, inp: S.PayPayrollRun) -> str:
@@ -538,6 +596,7 @@ def cancel_payroll_run(ctx: Ctx, inp: S.CancelPayrollRun) -> dict[str, Any]:
             raise InvalidState(f"{hs.DUE_LABEL[paid[0]]} for this month is already paid")
         assert run.journal_entry_id is not None
         gl.reverse(ctx, run.journal_entry_id, on=ctx.today, memo=f"Cancel {run.number}: {inp.reason}")
+        _apply_recoveries(ctx, run, -1)
     run.status = "cancelled"
     run.notes = (run.notes + "\n" if run.notes else "") + f"Cancelled: {inp.reason}"
     ctx.session.flush()
@@ -591,3 +650,276 @@ def pay_statutory(ctx: Ctx, inp: S.PayStatutory) -> dict[str, Any]:
     ctx.session.flush()
     left = due["left"] - inp.amount
     return {"kind": inp.kind, "month": due["month"], "paid": inp.amount, "left": left, "journal_entry": je.number}
+
+
+# ------------------------------------------------------------------ advances
+
+
+def _advance_title(ctx: Ctx, inp: S.GiveAdvance) -> str:
+    e = hs.employee_ref(ctx, inp.employee_id, inp.code)
+    return f"{inp.kind.capitalize()} of {inp.amount:,.0f} to {e.name}, {inp.emi:,.0f} a month"
+
+
+@command(
+    "hr.give_advance",
+    stage="commit",
+    doc_type="employee_loan",
+    amount=lambda ctx, inp: inp.amount,
+    title=_advance_title,
+)
+def give_advance(ctx: Ctx, inp: S.GiveAdvance) -> dict[str, Any]:
+    """Pay an employee a salary advance or loan from the bank, recovered from payroll by
+    a fixed monthly instalment."""
+    hs.require_enabled(ctx)
+    e = hs.employee_ref(ctx, inp.employee_id, inp.code, lock=True)
+    if e.status != "active":
+        raise InvalidState(f"{e.code} has left; advances go only to people on the payroll")
+    on = inp.given_on or ctx.today
+    if on > ctx.today:
+        raise InvalidInput("an advance cannot be booked in the future")
+    if on < e.join_date:
+        raise InvalidInput(f"{e.code} joined on {e.join_date.isoformat()}")
+    have = hs.open_loan(ctx, e.id)
+    if have is not None:
+        raise InvalidState(f"{e.code} already has {have.number} with {have.balance:,.0f} to recover; close it first")
+    if inp.emi > inp.amount:
+        raise InvalidInput("the monthly instalment is more than the advance")
+    start = hs.month_start(inp.start_period or on)
+    if start < hs.month_start(on):
+        raise InvalidInput("recovery cannot start before the month the advance is given")
+    posted = _posted_through(ctx)
+    if posted is not None and start <= posted:
+        raise InvalidState(f"payroll is posted through {hs.month_label(posted)}; start recovery from a later month")
+    sal = hs.salary_on(ctx, e.id, hs.month_end(start))
+    if sal is not None and inp.emi > sal.gross / 2:
+        raise InvalidInput(
+            f"an instalment above half of {e.code}'s monthly gross ({sal.gross / 2:,.0f}) leaves too little pay"
+        )
+    loan = EmployeeLoan(
+        tenant_id=ctx.tenant_id,
+        number=next_number(ctx, "employee_loan", on),
+        employee_id=e.id,
+        kind=inp.kind,
+        amount=inp.amount,
+        emi=inp.emi,
+        given_on=on,
+        start_period=start,
+        reason=inp.reason,
+        created_by=ctx.actor.key,
+    )
+    ctx.session.add(loan)
+    ctx.session.flush()
+    je = gl.post(
+        ctx,
+        on=on,
+        memo=f"{inp.kind.capitalize()} {loan.number} to {e.name}: {inp.reason}",
+        lines=[
+            gl.Line(_acct(ctx, "employee_advances"), debit=inp.amount, note=e.code),
+            gl.Line(_acct(ctx, "bank"), credit=inp.amount),
+        ],
+        source_type="employee_loan",
+        source_id=str(loan.id),
+    )
+    loan.journal_entry_id = je.id
+    ctx.session.flush()
+    months = (inp.amount / inp.emi).to_integral_value(rounding=ROUND_CEILING)
+    return {
+        **_loan_out(loan),
+        "employee": _emp_out(e),
+        "journal_entry": je.number,
+        "months": int(months),
+    }
+
+
+def _loan_out(loan: EmployeeLoan) -> dict[str, Any]:
+    return {
+        "id": str(loan.id),
+        "number": loan.number,
+        "kind": loan.kind,
+        "amount": loan.amount,
+        "emi": loan.emi,
+        "start_period": loan.start_period,
+        "recovered": loan.recovered,
+        "balance": loan.balance,
+        "status": loan.status,
+    }
+
+
+@command("hr.cancel_advance", stage="commit", effect="destructive", doc_type="employee_loan")
+def cancel_advance(ctx: Ctx, inp: S.CancelAdvance) -> dict[str, Any]:
+    """Cancel an advance booked in error, before any of it is recovered; its entry is reversed."""
+    hs.require_enabled(ctx)
+    loan = ctx.session.execute(
+        select(EmployeeLoan).where(EmployeeLoan.id == inp.loan_id).with_for_update()
+    ).scalar_one_or_none()
+    if loan is None:
+        raise NotFound("advance not found")
+    if loan.status != "open":
+        raise InvalidState(f"{loan.number} is {loan.status}")
+    in_draft = ctx.session.execute(
+        select(PayrollRun.number)
+        .join(PayrollLine, PayrollLine.run_id == PayrollRun.id)
+        .where(PayrollLine.loan_id == loan.id, PayrollRun.status != "cancelled")
+    ).first()
+    if loan.recovered or in_draft:
+        raise InvalidState(f"{loan.number} is already being recovered in {in_draft[0] if in_draft else 'payroll'}")
+    assert loan.journal_entry_id is not None
+    gl.reverse(ctx, loan.journal_entry_id, on=ctx.today, memo=f"Cancel {loan.number}: {inp.reason}")
+    loan.status = "cancelled"
+    loan.reason = (loan.reason + "\n" if loan.reason else "") + f"Cancelled: {inp.reason}"
+    ctx.session.flush()
+    return _loan_out(loan)
+
+
+# ------------------------------------------------------------------ full and final settlement
+
+
+def _ff_vars(ctx: Ctx, inp: S.SettleFullFinal) -> dict[str, Any]:
+    e = hs.employee_ref(ctx, inp.employee_id, inp.code)
+    calc = hs.full_final(ctx, e, carried_leave_days=inp.carried_leave_days, notice_short_days=inp.notice_short_days)
+    return {"net": calc["net"], "gratuity": calc["gratuity"]}
+
+
+def _ff_title(ctx: Ctx, inp: S.SettleFullFinal) -> str:
+    e = hs.employee_ref(ctx, inp.employee_id, inp.code)
+    return f"Full and final settlement for {e.name}: {_ff_vars(ctx, inp)['net']:,.0f}"
+
+
+@command(
+    "hr.settle_full_final",
+    stage="commit",
+    doc_type="full_final",
+    rule_vars=_ff_vars,
+    amount=lambda ctx, inp: _ff_vars(ctx, inp)["net"],
+    title=_ff_title,
+)
+def settle_full_final(ctx: Ctx, inp: S.SettleFullFinal) -> dict[str, Any]:
+    """Post a leaver's full and final settlement once their last month's payroll is posted:
+    leave encashment and gratuity are expensed, notice pay short and any advance left are
+    recovered, and the rest is owed to them until it is paid."""
+    hs.require_enabled(ctx)
+    e = hs.employee_ref(ctx, inp.employee_id, inp.code, lock=True)
+    if e.status != "exited" or e.exit_date is None:
+        raise InvalidState(f"{e.code} has not left; record the exit first")
+    done = ctx.session.execute(
+        select(FullFinalSettlement.number).where(FullFinalSettlement.employee_id == e.id)
+    ).first()
+    if done:
+        raise InvalidState(f"{e.code} is already settled in {done[0]}")
+    last = hs.run_for(ctx, hs.month_start(e.exit_date))
+    if last is None or last.status not in hs.POSTED:
+        raise InvalidState(
+            f"post the payroll for {hs.month_label(e.exit_date)} first; it pays {e.code}'s last month's salary"
+        )
+    on = inp.date or ctx.today
+    if on > ctx.today:
+        raise InvalidInput("a settlement cannot be booked in the future")
+    if on < e.exit_date:
+        raise InvalidInput(f"{e.code} left on {e.exit_date.isoformat()}; settle on or after that")
+    calc = hs.full_final(ctx, e, carried_leave_days=inp.carried_leave_days, notice_short_days=inp.notice_short_days)
+    if calc["net"] < 0:
+        raise InvalidState(f"{e.code} owes {-calc['net']:,.0f} after the notice recovery; collect it before settling")
+    ff = FullFinalSettlement(
+        tenant_id=ctx.tenant_id,
+        number=next_number(ctx, "full_final", on),
+        employee_id=e.id,
+        date=on,
+        last_basic=calc["last_basic"],
+        leave_days=calc["leave_days"],
+        leave_encashment=calc["leave_encashment"],
+        service_years=calc["service_years"],
+        gratuity=calc["gratuity"],
+        notice_short_days=inp.notice_short_days,
+        notice_recovery=calc["notice_recovery"],
+        loan_id=uuid.UUID(calc["loan"]["id"]) if calc["loan"] and calc["loan_recovery"] else None,
+        loan_recovery=calc["loan_recovery"],
+        net=calc["net"],
+        notes="; ".join(calc["notes"]) + (f"; {inp.notes}" if inp.notes else ""),
+        created_by=ctx.actor.key,
+    )
+    ctx.session.add(ff)
+    ctx.session.flush()
+    cc = e.cost_centre
+    je = gl.post(
+        ctx,
+        on=on,
+        memo=f"Full and final settlement {ff.number} for {e.name}",
+        lines=[
+            gl.Line(_acct(ctx, "gratuity"), debit=ff.leave_encashment, note="leave encashment", cost_centre=cc),
+            gl.Line(_acct(ctx, "gratuity"), debit=ff.gratuity, note="gratuity", cost_centre=cc),
+            gl.Line(_acct(ctx, "salaries"), credit=ff.notice_recovery, note="notice pay short", cost_centre=cc),
+            gl.Line(_acct(ctx, "employee_advances"), credit=ff.loan_recovery, note=e.code),
+            gl.Line(_acct(ctx, "salary_payable"), credit=ff.net, note=f"{e.code} full and final"),
+        ],
+        source_type="full_final",
+        source_id=str(ff.id),
+    )
+    ff.journal_entry_id = je.id
+    if ff.loan_id and ff.loan_recovery:
+        loan = ctx.session.execute(
+            select(EmployeeLoan).where(EmployeeLoan.id == ff.loan_id).with_for_update()
+        ).scalar_one()
+        loan.recovered += ff.loan_recovery
+        loan.status = "closed" if loan.recovered >= loan.amount else "open"
+    if ff.net == 0:
+        ff.status = "paid"
+        ff.paid_on = on
+    ctx.session.flush()
+    return {**_ff_out(ff), "employee": _emp_out(e), "journal_entry": je.number}
+
+
+def _ff_out(ff: FullFinalSettlement) -> dict[str, Any]:
+    return {
+        "id": str(ff.id),
+        "number": ff.number,
+        "date": ff.date,
+        "status": ff.status,
+        "leave_encashment": ff.leave_encashment,
+        "gratuity": ff.gratuity,
+        "notice_recovery": ff.notice_recovery,
+        "loan_recovery": ff.loan_recovery,
+        "net": ff.net,
+        "paid_on": ff.paid_on,
+    }
+
+
+def _ff(ctx: Ctx, ff_id: uuid.UUID) -> FullFinalSettlement:
+    ff = ctx.session.execute(
+        select(FullFinalSettlement).where(FullFinalSettlement.id == ff_id).with_for_update()
+    ).scalar_one_or_none()
+    if ff is None:
+        raise NotFound("settlement not found")
+    return ff
+
+
+@command(
+    "hr.pay_full_final",
+    stage="commit",
+    doc_type="full_final",
+    amount=lambda ctx, inp: _ff(ctx, inp.settlement_id).net,
+    title=lambda ctx, inp: f"Pay full and final settlement {_ff(ctx, inp.settlement_id).number}",
+)
+def pay_full_final(ctx: Ctx, inp: S.PayFullFinal) -> dict[str, Any]:
+    """Record that a settlement went out from the bank."""
+    hs.require_enabled(ctx)
+    ff = _ff(ctx, inp.settlement_id)
+    if ff.status != "settled":
+        raise InvalidState(f"{ff.number} is {ff.status}")
+    on = inp.paid_on or ctx.today
+    if on > ctx.today:
+        raise InvalidInput("payments cannot be booked in the future")
+    if on < ff.date:
+        raise InvalidInput(f"{ff.number} was settled on {ff.date.isoformat()}")
+    je = gl.post(
+        ctx,
+        on=on,
+        memo=f"Full and final settlement paid, {ff.number}" + (f", {inp.reference}" if inp.reference else ""),
+        lines=[gl.Line(_acct(ctx, "salary_payable"), debit=ff.net), gl.Line(_acct(ctx, "bank"), credit=ff.net)],
+        source_type="full_final",
+        source_id=str(ff.id),
+    )
+    ff.paid_journal_id = je.id
+    ff.paid_on = on
+    ff.status = "paid"
+    ctx.session.flush()
+    return {**_ff_out(ff), "journal_entry": je.number}

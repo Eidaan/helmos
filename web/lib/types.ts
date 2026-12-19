@@ -2366,6 +2366,8 @@ export interface EmployeeSummary {
   name: string;
   email: string | null;
   department: string;
+  /** Where their pay is charged. */
+  cost_centre?: string | null;
   designation: string;
   manager: PersonRef | null;
   join_date: ISODate;
@@ -2434,6 +2436,9 @@ export interface PayslipFigures {
   pf_admin: Money;
   esi_employer: Money;
   employer: Money;
+  /** Salary advance instalment taken from this month's pay. */
+  loan_recovery?: Money;
+  cost_centre?: string | null;
   notes: string;
 }
 
@@ -2458,6 +2463,89 @@ export interface EmployeeDetail extends EmployeeSummary {
   activity?: AuditEvent[];
   salary_history?: SalaryRow[];
   payslips?: Payslip[];
+  advances?: AdvanceRow[];
+  full_final?: FullFinalRow | null;
+  /** Only for someone who has left and is not settled yet. */
+  full_final_preview?: FullFinalPreview | { error: string };
+  last_payroll_posted?: boolean;
+}
+
+export type AdvanceStatus = "open" | "closed" | "cancelled";
+export type AdvanceKind = "advance" | "loan";
+
+export interface AdvanceRow {
+  id: UUID;
+  number: string;
+  kind: AdvanceKind;
+  amount: Money;
+  emi: Money;
+  given_on: ISODate;
+  start_period: ISODate;
+  start_month: string;
+  recovered: Money;
+  balance: Money;
+  months_left: number;
+  status: AdvanceStatus;
+  reason: string;
+  journal_entry_id: UUID | null;
+  recoveries: { run: string; run_id: UUID | null; month: string; amount: Money }[];
+  employee?: PersonRef & { department: string };
+}
+
+export interface FullFinalPreview {
+  employee: PersonRef & { exit_date: ISODate; join_date: ISODate };
+  last_basic: Money;
+  monthly_gross: Money;
+  leave_days: Decimal;
+  leave_encashment: Money;
+  service_years: number;
+  service_days: number;
+  gratuity: Money;
+  notice_short_days: number;
+  notice_recovery: Money;
+  loan: { id: UUID; number: string; balance: Money } | null;
+  loan_recovery: Money;
+  net: Money;
+  notes: string[];
+}
+
+export interface FullFinalRow {
+  id: UUID;
+  number: string;
+  date: ISODate;
+  status: "settled" | "paid";
+  last_basic: Money;
+  leave_days: Decimal;
+  leave_encashment: Money;
+  service_years: number;
+  gratuity: Money;
+  notice_short_days: number;
+  notice_recovery: Money;
+  loan_recovery: Money;
+  net: Money;
+  paid_on: ISODate | null;
+  notes: string;
+  journal_entry_id: UUID | null;
+  paid_journal_id: UUID | null;
+  employee?: PersonRef;
+}
+
+export interface AdvancesReport {
+  outstanding: Money;
+  open: number;
+  due_this_month: Money;
+  rows: AdvanceRow[];
+  settlements: FullFinalRow[];
+  to_settle: (PersonRef & { exit_date: ISODate })[];
+}
+
+export interface CentreCost {
+  code: string | null;
+  name: string;
+  people: number;
+  gross: Money;
+  employer: Money;
+  cost: Money;
 }
 
 export interface PayrollRunSummary {
@@ -2496,7 +2584,8 @@ export interface PayrollRunDetail extends PayrollRunSummary {
   journal_entry_id: UUID | null;
   paid_journal_id: UUID | null;
   lines: PayrollLine[];
-  totals: PayrollTotals;
+  totals: PayrollTotals & { loan_recovery?: Money };
+  by_cost_centre?: CentreCost[];
   activity?: AuditEvent[];
 }
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from datetime import date
 from decimal import Decimal as D
 
@@ -101,7 +102,7 @@ def test_demo_seed_builds_a_believable_company() -> None:
         assert MQ.list_work_orders(ctx, status="draft")[0]["sales_order"]
         # People: November paid through payroll, PF and ESI due on the 15th, a leave request waiting.
         runs = HQ.list_runs(ctx)
-        assert [(r["month"], r["status"], r["people"]) for r in runs] == [("November 2026", "paid", 4)]
+        assert [(r["month"], r["status"], r["people"]) for r in runs] == [("November 2026", "paid", 5)]
         assert HQ.payroll_check(ctx)["ok"]
         assert any(i.title == "Pay Provident fund for November 2026" for i in flagged)
         assert any(i.title == "Decide Arjun Mehta's casual leave" for i in flagged)
@@ -138,6 +139,14 @@ def test_demo_seed_builds_a_believable_company() -> None:
         assert ewb["pending"] == []  # every consignment above the limit moved on a bill
         assert s.scalar(select(func.count()).select_from(CustomerRefund)) == 1
         assert s.scalar(select(func.count()).select_from(SupplierRefund)) == 1
+        # HR depth: pay charged by centre, advances recovered, a leaver settled.
+        adv = HQ.advances(ctx)
+        assert adv["open"] == 1 and adv["settlements"][0]["status"] == "settled" and adv["to_settle"] == []
+        assert D(adv["settlements"][0]["gratuity"]) > 0
+        run_id = HQ.list_runs(ctx)[0]["id"]
+        centres = {c["code"] for c in HQ.run_detail(ctx, uuid.UUID(run_id))["by_cost_centre"]}
+        assert centres == {"ADMIN", "SALES", "WH"}
+        assert HQ.payroll_check(ctx)["ok"]
         r3b = GSTQ.gstr3b(ctx, "2026-10")
         assert r3b["payment"]["status"] == "paid"
         rows = r3b["payment"]["rows"]

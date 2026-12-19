@@ -34,6 +34,7 @@ class Employee(TenantMixin, Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     email: Mapped[str | None] = mapped_column(String(200))
     department: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    cost_centre: Mapped[str | None] = mapped_column(String(20))  # where their pay is charged
     designation: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     manager_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"))
     join_date: Mapped[dt.date] = mapped_column(Date, nullable=False)
@@ -149,11 +150,14 @@ class PayrollLine(TenantMixin, Base):
     pf_employer_epf: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
     pf_admin: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)  # admin charges and EDLI
     esi_employer: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    loan_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employee_loans.id"))
+    loan_recovery: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    cost_centre: Mapped[str | None] = mapped_column(String(20))
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
     @property
     def deductions(self) -> Decimal:
-        return self.pf_employee + self.esi_employee + self.pt + self.tds
+        return self.pf_employee + self.esi_employee + self.pt + self.tds + self.loan_recovery
 
     @property
     def employer(self) -> Decimal:
@@ -173,5 +177,69 @@ class StatutoryPayment(TenantMixin, Base):
     journal_entry_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("journal_entries.id"), nullable=False
     )
+    created_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = created_at()
+
+
+class EmployeeLoan(TenantMixin, Base):
+    """A salary advance or loan to an employee, recovered in equal monthly instalments from
+    payroll (or from the full and final settlement when they leave).
+
+    open -> closed (fully recovered) | cancelled (given in error, nothing recovered)."""
+
+    __tablename__ = "employee_loans"
+    __table_args__ = (UniqueConstraint("tenant_id", "number"),)
+    id: Mapped[uuid.UUID] = uuid_pk()
+    number: Mapped[str] = mapped_column(String(30), nullable=False)
+    employee_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("employees.id"), nullable=False, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)  # advance | loan
+    amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    emi: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    given_on: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    start_period: Mapped[dt.date] = mapped_column(Date, nullable=False)  # first payroll month to recover in
+    recovered: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="open", index=True)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("journal_entries.id"))
+    created_by: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = created_at()
+
+    @property
+    def balance(self) -> Decimal:
+        return self.amount - self.recovered
+
+
+class FullFinalSettlement(TenantMixin, Base):
+    """What a leaver is paid or owes once their last payroll is posted: earned leave encashed,
+    gratuity under the Payment of Gratuity Act, less notice pay short and any advance still due.
+
+    settled (posted, owed to them) -> paid."""
+
+    __tablename__ = "full_final_settlements"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "number"),
+        UniqueConstraint("tenant_id", "employee_id", name="uq_full_final_settlements_employee"),
+    )
+    id: Mapped[uuid.UUID] = uuid_pk()
+    number: Mapped[str] = mapped_column(String(30), nullable=False)
+    employee_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("employees.id"), nullable=False)
+    date: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="settled")
+    last_basic: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    leave_days: Mapped[Decimal] = mapped_column(DAYS, nullable=False, default=Z)
+    leave_encashment: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    service_years: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    gratuity: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    notice_short_days: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    notice_recovery: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    loan_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("employee_loans.id"))
+    loan_recovery: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    net: Mapped[Decimal] = mapped_column(MONEY, nullable=False, default=Z)
+    journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("journal_entries.id"))
+    paid_journal_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("journal_entries.id"))
+    paid_on: Mapped[dt.date | None] = mapped_column(Date)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_by: Mapped[str] = mapped_column(String(80), nullable=False)
     created_at: Mapped[datetime] = created_at()

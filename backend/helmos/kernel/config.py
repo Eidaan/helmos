@@ -229,6 +229,8 @@ HR_ACCOUNTS = (
     "esi_payable",
     "pt_payable",
     "tds_salary_payable",
+    "employee_advances",
+    "gratuity",
 )
 
 

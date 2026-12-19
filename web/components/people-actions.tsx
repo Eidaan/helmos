@@ -11,6 +11,7 @@ import {
   createPayrollRun,
   decideLeave,
   exitEmployee,
+  getCostCentres,
   getEmployee,
   listEmployees,
   listLeave,
@@ -29,6 +30,7 @@ import { Note } from "./books-actions";
 import { Footer, isNum, NumInput, positive, useSubmit } from "./make-actions";
 import { ChangePct, days, employeeHref, hrOff, HrOff, leaveDates, runHref, usePay } from "./people";
 import { useToast } from "./toast";
+import { CostCentreSelect } from "./hr-actions";
 import { Button, Field, InlineError, Sheet, Spinner } from "./ui";
 
 /* ------------------------------------------------------------------ small helpers */
@@ -92,11 +94,13 @@ export function NewEmployeeSheet({ open, onClose }: { open: boolean; onClose: ()
   const pay = usePay();
   const s = useSubmit();
   const people = useApi(open ? () => listEmployees({ status: "active" }) : null, [open]);
+  const centres = useApi(open ? () => getCostCentres() : null, [open]);
 
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [email, setEmail] = useState("");
   const [department, setDepartment] = useState("");
+  const [costCentre, setCostCentre] = useState("");
   const [designation, setDesignation] = useState("");
   const [manager, setManager] = useState("");
   const [joined, setJoined] = useState("");
@@ -116,6 +120,7 @@ export function NewEmployeeSheet({ open, onClose }: { open: boolean; onClose: ()
     setCode("");
     setEmail("");
     setDepartment("");
+    setCostCentre("");
     setDesignation("");
     setManager("");
     setJoined(isoDay());
@@ -153,6 +158,7 @@ export function NewEmployeeSheet({ open, onClose }: { open: boolean; onClose: ()
         ...(code ? { code } : {}),
         ...(email.trim() ? { email: email.trim() } : {}),
         department: department.trim(),
+        ...(costCentre ? { cost_centre: costCentre } : {}),
         designation: designation.trim(),
         ...(manager ? { manager_code: manager } : {}),
         join_date: joined,
@@ -214,6 +220,11 @@ export function NewEmployeeSheet({ open, onClose }: { open: boolean; onClose: ()
             <Field label="Designation" error={s.errors.designation}>
               <input className="input" maxLength={80} value={designation} onChange={(e) => setDesignation(e.target.value)} />
             </Field>
+            {centres.data?.enabled ? (
+              <Field label="Cost centre" hint="Where their pay is charged" error={s.errors.cost_centre}>
+                <CostCentreSelect centres={centres.data.rows} value={costCentre} onChange={setCostCentre} />
+              </Field>
+            ) : null}
             <Field label="Reports to" error={s.errors.manager_code}>
               <select className="input" value={manager} onChange={(e) => setManager(e.target.value)}>
                 <option value="">Nobody</option>

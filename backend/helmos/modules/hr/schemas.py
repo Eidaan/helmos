@@ -46,6 +46,7 @@ class CreateEmployee(_In):
     name: str = Field(min_length=2, max_length=120)
     email: str | None = Field(default=None, max_length=200, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     department: str = Field(default="", max_length=80)
+    cost_centre: str | None = Field(default=None, max_length=20)
     designation: str = Field(default="", max_length=80)
     manager_code: str | None = Field(default=None, pattern=EMP_CODE)
     join_date: dt.date
@@ -66,6 +67,7 @@ class UpdateEmployee(_EmpRef):
     name: str | None = Field(default=None, min_length=2, max_length=120)
     email: str | None = Field(default=None, max_length=200, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     department: str | None = Field(default=None, max_length=80)
+    cost_centre: str | None = Field(default=None, max_length=20)  # "" clears it
     designation: str | None = Field(default=None, max_length=80)
     manager_code: str | None = Field(default=None, pattern=EMP_CODE)
     state_code: str | None = Field(default=None, pattern=STATE)
@@ -135,5 +137,39 @@ class PayStatutory(_In):
     kind: Literal["pf", "esi", "pt", "tds"]
     period: dt.date
     amount: Decimal = Field(gt=0, max_digits=16, decimal_places=2)
+    paid_on: dt.date | None = None
+    reference: str = Field(default="", max_length=60)
+
+
+class GiveAdvance(_EmpRef):
+    """Pay a salary advance or loan, recovered by ``emi`` a month from payroll starting in
+    ``start_period`` (any date in the month; the month it is given by default)."""
+
+    kind: Literal["advance", "loan"] = "advance"
+    amount: Decimal = Field(gt=0, max_digits=16, decimal_places=2)
+    emi: Decimal = Field(gt=0, max_digits=16, decimal_places=2)
+    given_on: dt.date | None = None
+    start_period: dt.date | None = None
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class CancelAdvance(_In):
+    loan_id: uuid.UUID
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class SettleFullFinal(_EmpRef):
+    """Settle a leaver: ``carried_leave_days`` is earned leave brought forward from earlier
+    years as per your records; ``notice_short_days`` are notice days not served, recovered at
+    the monthly gross / 30."""
+
+    date: dt.date | None = None
+    carried_leave_days: Decimal = Field(default=Decimal("0"), ge=0, le=300, max_digits=5, decimal_places=1)
+    notice_short_days: int = Field(default=0, ge=0, le=180)
+    notes: str = Field(default="", max_length=500)
+
+
+class PayFullFinal(_In):
+    settlement_id: uuid.UUID
     paid_on: dt.date | None = None
     reference: str = Field(default="", max_length=60)

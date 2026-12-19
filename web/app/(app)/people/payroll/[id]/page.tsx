@@ -135,6 +135,7 @@ function RunView({ run: r, reload }: { run: PayrollRunDetail; reload: () => void
 
           <RegisterCard run={r} />
           <EmployerCard run={r} />
+          <CentreCard run={r} />
         </div>
 
         <aside className="min-w-0 space-y-6">
@@ -188,6 +189,7 @@ function RegisterCard({ run: r }: { run: PayrollRunDetail }) {
   const t = r.totals;
   const dash = <span className="text-fg-subtle">—</span>;
   const amt = (v: unknown) => (toNumber(v) ? money(v) : dash);
+  const advances = toNumber(t.loan_recovery ?? 0) > 0;
   return (
     <Card title={`Register (${r.lines.length})`}>
       <div className="overflow-x-auto">
@@ -201,6 +203,7 @@ function RegisterCard({ run: r }: { run: PayrollRunDetail }) {
               <th className="num">ESI</th>
               <th className="num">PT</th>
               <th className="num">TDS</th>
+              {advances ? <th className="num">Advance</th> : null}
               <th className="num">Net</th>
             </tr>
           </thead>
@@ -234,6 +237,7 @@ function RegisterCard({ run: r }: { run: PayrollRunDetail }) {
                   <td className="num text-fg-muted">{amt(l.esi_employee)}</td>
                   <td className="num text-fg-muted">{amt(l.pt)}</td>
                   <td className="num text-fg-muted">{amt(l.tds)}</td>
+                  {advances ? <td className="num text-fg-muted">{amt(l.loan_recovery)}</td> : null}
                   <td className="num font-medium">{money(l.net)}</td>
                 </tr>
               );
@@ -246,6 +250,7 @@ function RegisterCard({ run: r }: { run: PayrollRunDetail }) {
               <td className="num border-t border-line-strong">{money(t.esi_employee)}</td>
               <td className="num border-t border-line-strong">{money(t.pt)}</td>
               <td className="num border-t border-line-strong">{money(t.tds)}</td>
+              {advances ? <td className="num border-t border-line-strong">{money(t.loan_recovery)}</td> : null}
               <td className="num border-t border-line-strong font-medium">{money(t.net)}</td>
             </tr>
           </tbody>
@@ -289,6 +294,39 @@ function EmployerCard({ run: r }: { run: PayrollRunDetail }) {
           <span>Total</span>
           <span className="num">{money(r.employer_cost)}</span>
         </div>
+      </div>
+    </Card>
+  );
+}
+
+function CentreCard({ run: r }: { run: PayrollRunDetail }) {
+  const rows = r.by_cost_centre ?? [];
+  if (!rows.length || (rows.length === 1 && !rows[0].code)) return null;
+  const total = rows.reduce((a, c) => a + toNumber(c.cost), 0);
+  return (
+    <Card title="Cost by centre">
+      <div className="space-y-2 px-4 py-3 text-[13px]">
+        {rows.map((c) => {
+          const share = total ? (toNumber(c.cost) / total) * 100 : 0;
+          return (
+            <div key={c.code ?? "none"} className="space-y-1">
+              <div className="flex items-baseline justify-between gap-4">
+                <span className={c.code ? "" : "text-fg-muted"}>
+                  {c.code ? <span className="mr-1.5 font-mono text-[12px]">{c.code}</span> : null}
+                  {c.name}
+                  <span className="ml-1.5 text-[12px] text-fg-subtle">
+                    {c.people} {c.people === 1 ? "person" : "people"}
+                  </span>
+                </span>
+                <span className="num">{money(c.cost)}</span>
+              </div>
+              <div className="h-1 overflow-hidden rounded-full bg-bg-subtle">
+                <div className="h-full rounded-full bg-accent" style={{ width: `${share}%` }} />
+              </div>
+            </div>
+          );
+        })}
+        <p className="pt-1 text-[12px] text-fg-subtle">Gross pay plus the employer&apos;s PF and ESI, as posted to each centre.</p>
       </div>
     </Card>
   );

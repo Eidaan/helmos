@@ -13,6 +13,12 @@ The calculations follow the public Indian rules as configured in the pack (``hr.
 * TDS is projected over the financial year: earnings so far plus this month for every month
   left, less the standard deduction, taxed on the slabs with the rebate (and marginal relief)
   and cess. What is still owed is spread over the months left. Surcharge is not computed.
+* An open salary advance is recovered by its monthly instalment, never more than is left on it
+  or than the month's take-home after statutory deductions.
+* Full and final settlement: earned leave left is encashed at basic / 26 a day; gratuity under
+  the Payment of Gratuity Act is 15 days' basic (basic / 26) for each completed year of service,
+  a part year over six months counting as a year, once service reaches five years (four years
+  and 240 days in practice), capped at 20 lakh.
 """
 
 from __future__ import annotations
@@ -30,7 +36,15 @@ from ...kernel.config import HrConfig, PtSlab
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState, NotFound
 from ...kernel.numbering import fiscal_year
-from .models import Employee, LeaveEntry, PayrollLine, PayrollRun, SalaryStructure, StatutoryPayment
+from .models import (
+    Employee,
+    EmployeeLoan,
+    LeaveEntry,
+    PayrollLine,
+    PayrollRun,
+    SalaryStructure,
+    StatutoryPayment,
+)
 
 Z = Decimal("0")
 ONE = Decimal("1")
@@ -315,11 +329,14 @@ class PayCalc:
     pf_admin: Decimal = Z
     esi_employer: Decimal = Z
     annual_tax: Decimal = Z
+    loan_id: uuid.UUID | None = None
+    loan_recovery: Decimal = Z
+    cost_centre: str | None = None
     notes: list[str] = field(default_factory=list)
 
     @property
     def deductions(self) -> Decimal:
-        return self.pf_employee + self.esi_employee + self.pt + self.tds
+        return self.pf_employee + self.esi_employee + self.pt + self.tds + self.loan_recovery
 
     @property
     def net(self) -> Decimal:
@@ -348,6 +365,9 @@ class PayCalc:
             "pf_employer_epf",
             "pf_admin",
             "esi_employer",
+            "loan_id",
+            "loan_recovery",
+            "cost_centre",
         ]
         out: dict[str, Any] = {k: getattr(self, k) for k in keys}
         out["net"] = self.net
@@ -396,6 +416,12 @@ def compute(ctx: Ctx, emp: Employee, period: dt.date, sal: SalaryStructure | Non
     c.tds, c.annual_tax = projected_tds(ctx, c.gross, ytd(ctx, emp.id, period), period)
     if c.tds > 0 and not emp.pan:
         c.notes.append("no PAN on file")
+    c.cost_centre = emp.cost_centre
+    loan = open_loan(ctx, emp.id)
+    if loan is not None and loan.start_period <= start and c.net > 0:
+        c.loan_id = loan.id
+        c.loan_recovery = min(loan.emi, loan.balance, c.net)
+        c.notes.append(f"{loan.number} instalment {c.loan_recovery:,.0f}")
     if c.net < 0:
         raise InvalidState(f"{emp.code}'s deductions are more than their pay for {month_label(period)}")
     return c
@@ -466,3 +492,85 @@ def dues(ctx: Ctx) -> list[dict[str, Any]]:
         r["days_to_due"] = (r["due_date"] - ctx.today).days
         out.append(r)
     return out
+
+
+# ------------------------------------------------------------------ advances and leaving
+
+
+def open_loan(ctx: Ctx, employee_id: uuid.UUID) -> EmployeeLoan | None:
+    return ctx.session.execute(
+        select(EmployeeLoan).where(EmployeeLoan.employee_id == employee_id, EmployeeLoan.status == "open")
+    ).scalar_one_or_none()
+
+
+GRATUITY_CAP = Decimal("2000000")
+GRATUITY_MIN_DAYS = 4 * 365 + 240  # five years, read as four years and 240 days by the courts
+
+
+def service_years(join: dt.date, leave: dt.date) -> tuple[int, int]:
+    """Completed years of service, a part year over six months counted as one, and the days served."""
+    served = (leave - join).days + 1
+    years = leave.year - join.year - ((leave.month, leave.day) < (join.month, join.day))
+    anniversary = _add_years(join, years)
+    months = (leave.year - anniversary.year) * 12 + leave.month - anniversary.month - (leave.day < anniversary.day)
+    return years + (1 if months >= 6 else 0), served
+
+
+def _add_years(d: dt.date, n: int) -> dt.date:
+    try:
+        return d.replace(year=d.year + n)
+    except ValueError:  # 29 February
+        return d.replace(year=d.year + n, day=28)
+
+
+def full_final(
+    ctx: Ctx, emp: Employee, *, carried_leave_days: Decimal = Z, notice_short_days: int = 0
+) -> dict[str, Any]:
+    """The settlement for someone who has left, before it is posted."""
+    if emp.exit_date is None:
+        raise InvalidState(f"{emp.code} has not left; record the exit first")
+    sal = salary_on(ctx, emp.id, emp.exit_date)
+    if sal is None:
+        raise InvalidState(f"{emp.code} has no salary on file")
+    day_basic = sal.basic / Decimal(26)
+    notes: list[str] = []
+    leave_days = Z
+    if "earned" in ctx.config.hr.leave:
+        bal = leave_balance(ctx, emp, "earned", emp.exit_date)
+        leave_days = max(bal["left"], Z) + carried_leave_days
+        if carried_leave_days:
+            notes.append(f"{fmt_days(carried_leave_days)} days carried from earlier years, as per records")
+    encash = rupees(leave_days * day_basic)
+    years, served = service_years(emp.join_date, emp.exit_date)
+    gratuity = Z
+    if served >= GRATUITY_MIN_DAYS:
+        gratuity = min(rupees(day_basic * 15 * years), GRATUITY_CAP)
+        notes.append(f"gratuity for {years} years at 15 days' basic a year")
+    else:
+        notes.append(f"no gratuity: {served // 365} years {served % 365} days of service, under five years")
+    notice = rupees(sal.gross / Decimal(30) * notice_short_days)
+    loan = open_loan(ctx, emp.id)
+    due = encash + gratuity - notice
+    recovery = min(loan.balance, max(due, Z)) if loan else Z
+    if loan and recovery < loan.balance:
+        notes.append(f"{loan.number}: {loan.balance - recovery:,.0f} still to recover outside the settlement")
+    if encash:
+        notes.append("leave encashment is exempt from tax up to 25 lakh for non-government employees")
+    if gratuity:
+        notes.append("gratuity is exempt from tax up to 20 lakh")
+    return {
+        "employee": {"code": emp.code, "name": emp.name, "exit_date": emp.exit_date, "join_date": emp.join_date},
+        "last_basic": sal.basic,
+        "monthly_gross": sal.gross,
+        "leave_days": leave_days,
+        "leave_encashment": encash,
+        "service_years": years,
+        "service_days": served,
+        "gratuity": gratuity,
+        "notice_short_days": notice_short_days,
+        "notice_recovery": notice,
+        "loan": {"id": str(loan.id), "number": loan.number, "balance": loan.balance} if loan else None,
+        "loan_recovery": recovery,
+        "net": due - recovery,
+        "notes": notes,
+    }

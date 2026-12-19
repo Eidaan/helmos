@@ -83,6 +83,10 @@ import type {
   StatutoryKind,
   StatutoryPaymentRef,
   StatutoryReport,
+  AdvanceKind,
+  AdvanceStatus,
+  AdvancesReport,
+  FullFinalPreview,
   CloseStatus,
   CommandOutcome,
   CommandSpec,
@@ -463,6 +467,9 @@ export const listPayrollRuns = (opts: { include_cancelled?: boolean } = {}) =>
   get<PayrollRunSummary[]>("/hr/payroll-runs", { include_cancelled: opts.include_cancelled ? true : undefined });
 export const getPayrollRun = (id: string) => get<PayrollRunDetail>(`/hr/payroll-runs/${encodeURIComponent(id)}`);
 export const getStatutory = () => get<StatutoryReport>("/hr/statutory");
+export const getAdvances = (opts: { status?: AdvanceStatus } = {}) => get<AdvancesReport>("/hr/advances", opts);
+export const previewFullFinal = (code: string, opts: { carried_leave_days?: string; notice_short_days?: number } = {}) =>
+  get<FullFinalPreview>(`/hr/employees/${encodeURIComponent(code)}/full-final`, opts);
 
 /* ------------------------------------------------------------------ projects */
 
@@ -1029,6 +1036,7 @@ export interface EmployeeIn {
   name: string;
   email?: string;
   department: string;
+  cost_centre?: string;
   designation: string;
   manager_code?: string;
   join_date: string;
@@ -1056,6 +1064,37 @@ export const createPayrollRun = (payload: { period: string; notes?: string }) =>
 export const submitPayrollRun = (runId: string) => runCommand<PayrollRunRef>("hr.submit_payroll_run", { run_id: runId });
 export const payPayrollRun = (payload: { run_id: string; paid_on?: string }) => runCommand<PayrollRunRef>("hr.pay_payroll_run", payload);
 export const cancelPayrollRun = (payload: { run_id: string; reason: string }) => runCommand<PayrollRunRef>("hr.cancel_payroll_run", payload);
+export interface AdvanceRef {
+  id: string;
+  number: string;
+  amount: Money;
+  emi: Money;
+  balance: Money;
+  status: AdvanceStatus;
+  months?: number;
+  journal_entry?: string;
+}
+export interface FullFinalRef {
+  id: string;
+  number: string;
+  status: "settled" | "paid";
+  net: Money;
+  journal_entry?: string;
+}
+export const giveAdvance = (payload: {
+  code: string;
+  kind: AdvanceKind;
+  amount: string;
+  emi: string;
+  given_on?: string;
+  start_period?: string;
+  reason: string;
+}) => runCommand<AdvanceRef>("hr.give_advance", payload);
+export const cancelAdvance = (payload: { loan_id: string; reason: string }) => runCommand<AdvanceRef>("hr.cancel_advance", payload);
+export const settleFullFinal = (payload: { code: string; date?: string; carried_leave_days: string; notice_short_days: number; notes: string }) =>
+  runCommand<FullFinalRef>("hr.settle_full_final", payload);
+export const payFullFinal = (payload: { settlement_id: string; paid_on?: string; reference: string }) =>
+  runCommand<FullFinalRef>("hr.pay_full_final", payload);
 export const payStatutory = (payload: { kind: StatutoryKind; period: string; amount: string; paid_on?: string; reference: string }) =>
   runCommand<StatutoryPaymentRef>("hr.pay_statutory", payload);
 

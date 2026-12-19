@@ -6,16 +6,16 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from collections import Counter
-from decimal import Decimal
+from decimal import ROUND_CEILING, Decimal
 from typing import Any
 
 from sqlalchemy import func, select
 
 from ...kernel.context import Ctx
-from ...kernel.errors import NotFound
+from ...kernel.errors import InvalidInput, InvalidState, NotFound
 from ..ledger import service as gl
 from . import service as hs
-from .models import Employee, LeaveEntry, PayrollLine, PayrollRun
+from .models import Employee, EmployeeLoan, FullFinalSettlement, LeaveEntry, PayrollLine, PayrollRun
 
 Z = Decimal("0")
 
@@ -38,6 +38,7 @@ def _emp_row(ctx: Ctx, e: Employee, pay: bool, managers: dict[uuid.UUID, Employe
         "name": e.name,
         "email": e.email,
         "department": e.department,
+        "cost_centre": e.cost_centre,
         "designation": e.designation,
         "manager": {"code": m.code, "name": m.name} if m else None,
         "join_date": e.join_date,
@@ -110,7 +111,120 @@ def employee_detail(ctx: Ctx, ref: uuid.UUID | str, *, pay: bool = False) -> dic
                 .limit(12)
             ).all()
         ]
+        out["advances"] = [
+            loan_row(ctx, ln)
+            for ln in ctx.session.execute(
+                select(EmployeeLoan).where(EmployeeLoan.employee_id == e.id).order_by(EmployeeLoan.given_on.desc())
+            ).scalars()
+        ]
+        ff = ctx.session.execute(
+            select(FullFinalSettlement).where(FullFinalSettlement.employee_id == e.id)
+        ).scalar_one_or_none()
+        out["full_final"] = ff_row(ff) if ff else None
+        if ff is None and e.status == "exited":
+            try:
+                out["full_final_preview"] = hs.full_final(ctx, e)
+            except (InvalidState, InvalidInput) as exc:  # shown as why it cannot be worked out yet
+                out["full_final_preview"] = {"error": str(exc)}
+            last = hs.run_for(ctx, hs.month_start(e.exit_date)) if e.exit_date else None
+            out["last_payroll_posted"] = bool(last and last.status in hs.POSTED)
     return out
+
+
+def loan_row(ctx: Ctx, ln: EmployeeLoan, emp: Employee | None = None) -> dict[str, Any]:
+    recoveries = [
+        {"run": r.number, "run_id": str(r.id), "month": hs.month_label(r.period), "amount": pl.loan_recovery}
+        for pl, r in ctx.session.execute(
+            select(PayrollLine, PayrollRun)
+            .join(PayrollRun, PayrollRun.id == PayrollLine.run_id)
+            .where(PayrollLine.loan_id == ln.id, PayrollRun.status.in_(hs.POSTED))
+            .order_by(PayrollRun.period)
+        ).all()
+    ]
+    ff = ctx.session.execute(
+        select(FullFinalSettlement).where(FullFinalSettlement.loan_id == ln.id)
+    ).scalar_one_or_none()
+    if ff is not None and ff.loan_recovery:
+        recoveries.append({"run": ff.number, "run_id": None, "month": "Full and final", "amount": ff.loan_recovery})
+    left = ln.balance
+    out = {
+        "id": str(ln.id),
+        "number": ln.number,
+        "kind": ln.kind,
+        "amount": ln.amount,
+        "emi": ln.emi,
+        "given_on": ln.given_on,
+        "start_period": ln.start_period,
+        "start_month": hs.month_label(ln.start_period),
+        "recovered": ln.recovered,
+        "balance": left,
+        "months_left": int((left / ln.emi).to_integral_value(rounding=ROUND_CEILING))
+        if ln.status == "open" and ln.emi
+        else 0,
+        "status": ln.status,
+        "reason": ln.reason,
+        "journal_entry_id": str(ln.journal_entry_id) if ln.journal_entry_id else None,
+        "recoveries": recoveries,
+    }
+    if emp is not None:
+        out["employee"] = {"code": emp.code, "name": emp.name, "department": emp.department}
+    return out
+
+
+def ff_row(ff: FullFinalSettlement) -> dict[str, Any]:
+    return {
+        "id": str(ff.id),
+        "number": ff.number,
+        "date": ff.date,
+        "status": ff.status,
+        "last_basic": ff.last_basic,
+        "leave_days": ff.leave_days,
+        "leave_encashment": ff.leave_encashment,
+        "service_years": ff.service_years,
+        "gratuity": ff.gratuity,
+        "notice_short_days": ff.notice_short_days,
+        "notice_recovery": ff.notice_recovery,
+        "loan_recovery": ff.loan_recovery,
+        "net": ff.net,
+        "paid_on": ff.paid_on,
+        "notes": ff.notes,
+        "journal_entry_id": str(ff.journal_entry_id) if ff.journal_entry_id else None,
+        "paid_journal_id": str(ff.paid_journal_id) if ff.paid_journal_id else None,
+    }
+
+
+def advances(ctx: Ctx, *, status: str | None = None) -> dict[str, Any]:
+    """Salary advances and loans with what is left to recover."""
+    q = select(EmployeeLoan, Employee).join(Employee, Employee.id == EmployeeLoan.employee_id)
+    if status:
+        q = q.where(EmployeeLoan.status == status)
+    rows = [loan_row(ctx, ln, e) for ln, e in ctx.session.execute(q.order_by(EmployeeLoan.given_on.desc())).all()]
+    open_rows = [r for r in rows if r["status"] == "open"]
+    settlements = [
+        {**ff_row(ff), "employee": {"code": e.code, "name": e.name}}
+        for ff, e in ctx.session.execute(
+            select(FullFinalSettlement, Employee)
+            .join(Employee, Employee.id == FullFinalSettlement.employee_id)
+            .order_by(FullFinalSettlement.date.desc())
+        ).all()
+    ]
+    pending = [
+        {"code": e.code, "name": e.name, "exit_date": e.exit_date}
+        for e in ctx.session.execute(
+            select(Employee)
+            .where(Employee.status == "exited")
+            .where(~select(FullFinalSettlement.id).where(FullFinalSettlement.employee_id == Employee.id).exists())
+            .order_by(Employee.exit_date.desc())
+        ).scalars()
+    ]
+    return {
+        "outstanding": sum((r["balance"] for r in open_rows), Z),
+        "open": len(open_rows),
+        "due_this_month": sum((min(Decimal(r["emi"]), Decimal(r["balance"])) for r in open_rows), Z),
+        "rows": rows,
+        "settlements": settlements,
+        "to_settle": pending,
+    }
 
 
 def list_leave(
@@ -166,6 +280,8 @@ def _line(ln: PayrollLine) -> dict[str, Any]:
         "pf_admin": ln.pf_admin,
         "esi_employer": ln.esi_employer,
         "employer": ln.employer,
+        "loan_recovery": ln.loan_recovery,
+        "cost_centre": ln.cost_centre,
         "notes": ln.notes,
     }
 
@@ -243,11 +359,35 @@ def run_detail(ctx: Ctx, run_id: uuid.UUID) -> dict[str, Any]:
                     "pf_employer_epf",
                     "pf_admin",
                     "esi_employer",
+                    "loan_recovery",
                 ]
             },
+            "by_cost_centre": _by_centre(ctx, r),
         }
     )
     return out
+
+
+def _by_centre(ctx: Ctx, r: PayrollRun) -> list[dict[str, Any]]:
+    """Where the run's cost lands: gross pay plus the employer's PF and ESI, by cost centre."""
+    from ..ledger.models import CostCentre
+
+    names = dict(ctx.session.execute(select(CostCentre.code, CostCentre.name)).all())
+    groups: dict[str | None, dict[str, Any]] = {}
+    for ln in r.lines:
+        g = groups.setdefault(ln.cost_centre, {"people": 0, "gross": Z, "employer": Z})
+        g["people"] += 1
+        g["gross"] += ln.gross
+        g["employer"] += ln.employer
+    return [
+        {
+            "code": cc,
+            "name": names.get(cc, "No cost centre") if cc else "No cost centre",
+            **g,
+            "cost": g["gross"] + g["employer"],
+        }
+        for cc, g in sorted(groups.items(), key=lambda kv: kv[0] or "~")
+    ]
 
 
 def statutory(ctx: Ctx) -> dict[str, Any]:
@@ -267,10 +407,18 @@ def payroll_check(ctx: Ctx) -> dict[str, Any]:
         return {"enabled": False, "ok": True, "rows": []}
     m = ctx.config.coa.mapping
     keys = ["salary_payable", *hs.DUE_ACCOUNT.values()]
-    bal = gl.balances(ctx, codes=[m[k] for k in keys])
+    bal = gl.balances(ctx, codes=[m[k] for k in [*keys, "employee_advances"]])
     owed: dict[str, Decimal] = {k: Z for k in keys}
     owed["salary_payable"] = sum(
         (r.net for r in ctx.session.execute(select(PayrollRun).where(PayrollRun.status == "submitted")).scalars()),
+        Z,
+    ) + sum(
+        (
+            f.net
+            for f in ctx.session.execute(
+                select(FullFinalSettlement).where(FullFinalSettlement.status == "settled")
+            ).scalars()
+        ),
         Z,
     )
     for d in hs.dues(ctx):
@@ -279,6 +427,21 @@ def payroll_check(ctx: Ctx) -> dict[str, Any]:
     for k in keys:
         ledger = -bal.get(m[k], Z)  # credit balances
         rows.append({"key": k, "account": m[k], "ledger": ledger, "owed": owed[k], "difference": ledger - owed[k]})
+    # Advances are an asset: the ledger's debit balance against what is left on open advances.
+    lent = sum(
+        (ln.balance for ln in ctx.session.execute(select(EmployeeLoan).where(EmployeeLoan.status == "open")).scalars()),
+        Z,
+    )
+    adv = bal.get(m["employee_advances"], Z)
+    rows.append(
+        {
+            "key": "employee_advances",
+            "account": m["employee_advances"],
+            "ledger": adv,
+            "owed": lent,
+            "difference": adv - lent,
+        }
+    )
     return {"enabled": True, "ok": all(r["difference"] == 0 for r in rows), "rows": rows}
 
 

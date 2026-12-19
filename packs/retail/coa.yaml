@@ -19,6 +19,7 @@ coa:
     - {code: "1510", name: Input SGST, type: asset, parent: "1000"}
     - {code: "1520", name: Input IGST, type: asset, parent: "1000"}
     - {code: "1600", name: TDS receivable, type: asset, parent: "1000"}
+    - {code: "1650", name: Advances to employees, type: asset, parent: "1000"}
     - {code: "1800", name: Property plant and equipment, type: asset}
     - {code: "1900", name: Suspense, type: asset}
     - {code: "2300", name: Expenses payable, type: liability, parent: "2000"}
@@ -44,6 +45,7 @@ coa:
     - {code: "2430", name: Professional tax payable, type: liability, parent: "2000"}
     - {code: "2440", name: TDS on salaries payable, type: liability, parent: "2000"}
     - {code: "6210", name: Employer PF and ESI, type: expense, parent: "6000"}
+    - {code: "6220", name: Gratuity and leave encashment, type: expense, parent: "6000"}
     - {code: "6700", name: Project expenses, type: expense, parent: "6000"}
     - {code: "2230", name: GST payable under reverse charge, type: liability, parent: "2000"}
     - {code: "2450", name: TDS payable on purchases, type: liability, parent: "2000"}
@@ -91,6 +93,8 @@ coa:
     opening_balance: "3900"
     salaries: "6200"
     employer_contributions: "6210"
+    employee_advances: "1650"
+    gratuity: "6220"
     salary_payable: "2400"
     pf_payable: "2410"
     esi_payable: "2420"
