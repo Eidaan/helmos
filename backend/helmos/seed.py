@@ -869,8 +869,8 @@ def _people(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> Non
     # Salary advances, taken back from pay each month: Dev's for a rent deposit, Mansi's for a
     # family wedding, which her settlement clears when she leaves.
     for code, amount, emi, on, why in (
-        ("EMP-0004", "9000", "3000", month.replace(day=4), "Rent deposit for a new room"),
         ("EMP-0005", "8000", "2000", month.replace(day=2), "Cousin's wedding"),
+        ("EMP-0004", "9000", "3000", month.replace(day=4), "Rent deposit for a new room"),
     ):
         _do(
             _at(admin, on),
