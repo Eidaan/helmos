@@ -184,7 +184,13 @@ function Headline({ d, overdue }: { d: Dashboard | undefined; overdue?: { amount
           label="Cash and bank"
           value={moneyShort(d.cash_now)}
           tone={cover !== null && cover < 2 ? "danger" : undefined}
-          hint={cover === null ? "No spending yet to compare" : `Covers ${cover} month${cover === 1 ? "" : "s"} of spending at ${lakhs(d.monthly_spend)} a month`}
+          hint={
+            toNumber(d.cash_now) < 0
+              ? "Overdrawn: more has gone out than came in"
+              : cover === null
+                ? "No spending yet to compare"
+                : `Covers ${cover} month${cover === 1 ? "" : "s"} of spending at ${lakhs(d.monthly_spend)} a month`
+          }
         />
       </Link>
       <Link href="/sales?tab=invoices" className="block rounded-xl transition-shadow duration-150 hover:ring-1 hover:ring-line-strong">

@@ -215,6 +215,32 @@ textarea.input {
   text-align: right;
 }
 
+/* Grid items may shrink below their content, so a wide table scrolls inside its card
+   instead of pushing the whole page sideways. */
+.grid > * {
+  min-width: 0;
+}
+
+/* On a phone, tables keep their natural width and scroll inside their card, rather than
+   squeezing item names to a word per line. Prose cells opt back into wrapping. */
+@media (max-width: 767px) {
+  .table {
+    width: max-content;
+    min-width: 100%;
+  }
+  .table th {
+    white-space: nowrap;
+  }
+  .table td {
+    white-space: nowrap;
+  }
+  .table td.wrap,
+  .table td .wrap {
+    white-space: normal;
+    min-width: 220px;
+  }
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;

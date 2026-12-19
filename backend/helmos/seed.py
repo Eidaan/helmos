@@ -401,7 +401,7 @@ def _books(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None
     journal(
         today - timedelta(days=125),
         "Capital introduced by the promoters",
-        [("1200", "1500000", "0"), ("3000", "0", "1500000")],
+        [("1200", "3000000", "0"), ("3000", "0", "3000000")],
         "NEFT",
     )
     ends = _month_ends(today, 4)
