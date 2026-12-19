@@ -121,7 +121,7 @@ function RunView({ run: r, reload }: { run: PayrollRunDetail; reload: () => void
                 )
               }
             />
-            <Stat label="Deductions" value={moneyShort(r.deductions)} hint="PF, ESI, professional tax and TDS" />
+            <Stat label="Deductions" value={moneyShort(r.deductions)} hint={toNumber(r.totals.loan_recovery ?? 0) ? "PF, ESI, PT, TDS and advance instalments" : "PF, ESI, professional tax and TDS"} />
             <Stat label="Net to staff" value={moneyShort(r.net)} hint={r.paid_on ? `Paid ${date(r.paid_on)}` : `Due by ${date(r.pay_by)}`} />
             <Stat label="Cost to company" value={moneyShort(r.total_cost)} hint={`${moneyShort(r.employer_cost)} employer contributions`} />
           </div>

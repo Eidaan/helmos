@@ -395,9 +395,9 @@ def compute(ctx: Ctx, emp: Employee, period: dt.date, sal: SalaryStructure | Non
     c.basic, c.hra, c.special, c.other = (rupees(x * ratio) for x in (sal.basic, sal.hra, sal.special, sal.other))
     c.gross = c.basic + c.hra + c.special + c.other
     if outside:
-        c.notes.append(f"{outside} days outside employment")
+        c.notes.append(f"{fmt_days(outside)} {'day' if outside == 1 else 'days'} outside employment")
     if lop:
-        c.notes.append(f"{lop} days unpaid leave")
+        c.notes.append(f"{fmt_days(lop)} {'day' if lop == 1 else 'days'} unpaid leave")
 
     if cfg.pf.enabled and emp.pf_member and c.basic > 0:
         p = cfg.pf
