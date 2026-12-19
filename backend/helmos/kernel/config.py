@@ -40,6 +40,7 @@ PACK_FILES = (
     "purchasing.yaml",
     "assets.yaml",
     "controlling.yaml",
+    "controls.yaml",
 )
 
 
@@ -391,6 +392,27 @@ class ControllingConfig(_Strict):
     warn_at_pct: Decimal = Field(default=Decimal("90"), ge=0, le=1000)  # budget use that earns a warning
 
 
+class SodRule(_Strict):
+    """Two sets of commands one person should not hold together (segregation of duties)."""
+
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]{1,40}$")
+    name: str
+    risk: Literal["high", "medium"] = "high"
+    why: str = ""
+    left_label: str
+    left: list[str] = Field(min_length=1)
+    right_label: str
+    right: list[str] = Field(min_length=1)
+
+
+class ControlsConfig(_Strict):
+    """Access controls: duties that clash, and how often access is reviewed."""
+
+    sod: list[SodRule] = Field(default_factory=list)
+    review_every_days: int = Field(default=90, ge=7, le=366)
+    max_admins: int = Field(default=2, ge=1, le=20)
+
+
 class CompanyConfig(_Strict):
     pack: PackInfo
     company: CompanyInfo = CompanyInfo()
@@ -409,6 +431,7 @@ class CompanyConfig(_Strict):
     purchasing: PurchasingConfig = PurchasingConfig()
     assets: AssetsConfig = AssetsConfig()
     controlling: ControllingConfig = ControllingConfig()
+    controls: ControlsConfig = ControlsConfig()
 
     @model_validator(mode="after")
     def _inventory_accounts(self) -> CompanyConfig:

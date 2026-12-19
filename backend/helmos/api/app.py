@@ -17,7 +17,7 @@ from .. import (
 from ..agents import AGENTS  # noqa: F401  (register agents and their commands)
 from ..config import get_settings
 from ..kernel.errors import HelmosError
-from ..modules import conn, gl, gst, hr, inv, mfg, o2c, p2p, proj, setup  # noqa: F401  (register commands)
+from ..modules import conn, gl, gst, hr, inv, mfg, o2c, org, p2p, proj, setup  # noqa: F401  (register commands)
 from .auth import router as auth_router
 from .cron import router as cron_router
 from .deps import HelmosJSON

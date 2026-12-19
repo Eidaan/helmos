@@ -5,6 +5,7 @@ import { ShieldCheck, ShieldX } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { actorIcon, describe, docHref } from "@/components/activity";
+import { KeyControlsCard } from "@/components/key-controls";
 import { Button, Card, EmptyState, ErrorState, LoadingRows, PageHeader, Tabs } from "@/components/ui";
 import { ApiError, listAudit, verifyAudit } from "@/lib/api";
 import { date, humanize } from "@/lib/format";
@@ -90,6 +91,7 @@ export default function AuditPage() {
       </PageHeader>
 
       <div className="space-y-6 px-5 py-6 md:px-8">
+        <KeyControlsCard />
         {verify ? (
           <div
             className={clsx(

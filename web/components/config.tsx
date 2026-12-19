@@ -20,6 +20,8 @@ const SETUP_SECTIONS = [
   { value: "/setup", label: "Describe the company", perm: "read:settings.config" },
   { value: "/setup/rules", label: "Approval rules", perm: "read:settings.config" },
   { value: "/setup/fields", label: "Custom fields", perm: "read:settings.config" },
+  { value: "/setup/organisation", label: "Organisation", perm: "read:settings.config" },
+  { value: "/setup/access", label: "Users and access", perm: "read:settings.access" },
 ];
 
 export function SetupTabs({ className }: { className?: string }) {

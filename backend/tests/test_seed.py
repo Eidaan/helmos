@@ -22,6 +22,7 @@ from helmos.modules.ledger import service as gl
 from helmos.modules.mfg import queries as MQ
 from helmos.modules.o2c import queries
 from helmos.modules.o2c.models import CustomerRefund
+from helmos.modules.org import queries as OQ
 from helmos.modules.p2p.models import PurchaseBill, PurchaseOrder, Supplier, SupplierRefund
 from helmos.seed import seed_demo
 
@@ -147,6 +148,12 @@ def test_demo_seed_builds_a_believable_company() -> None:
         centres = {c["code"] for c in HQ.run_detail(ctx, uuid.UUID(run_id))["by_cost_centre"]}
         assert centres == {"ADMIN", "SALES", "WH"}
         assert HQ.payroll_check(ctx)["ok"]
+        # Access: the finance head's supplier and payment clash is accepted against a call-back.
+        review = OQ.access_review(ctx)
+        vikram = next(p for p in review["people"] if p["name"] == "Vikram Rao")
+        accepted = [c for c in vikram["conflicts"] if c["accepted"]]
+        assert [c["rule_id"] for c in accepted] == ["supplier_master_payments"]
+        assert {r["id"] for r in OQ.controls(ctx)["rows"]} >= {"audit_trail", "sod", "receivables"}
         r3b = GSTQ.gstr3b(ctx, "2026-10")
         assert r3b["payment"]["status"] == "paid"
         rows = r3b["payment"]["rows"]

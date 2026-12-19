@@ -83,8 +83,11 @@ import type {
   StatutoryKind,
   StatutoryPaymentRef,
   StatutoryReport,
+  AccessReview,
   AdvanceKind,
   AdvanceStatus,
+  KeyControls,
+  OrgStructure,
   AdvancesReport,
   FullFinalPreview,
   CloseStatus,
@@ -467,6 +470,16 @@ export const listPayrollRuns = (opts: { include_cancelled?: boolean } = {}) =>
   get<PayrollRunSummary[]>("/hr/payroll-runs", { include_cancelled: opts.include_cancelled ? true : undefined });
 export const getPayrollRun = (id: string) => get<PayrollRunDetail>(`/hr/payroll-runs/${encodeURIComponent(id)}`);
 export const getStatutory = () => get<StatutoryReport>("/hr/statutory");
+export const getAccessReview = () => get<AccessReview>("/org/access");
+export const getOrgStructure = () => get<OrgStructure>("/org/structure");
+export const getKeyControls = () => get<KeyControls>("/org/controls");
+export const addMember = (payload: { email: string; roles: string[]; reason: string }) => runCommand<{ id: string; name: string; roles: string[] }>("access.add_member", payload);
+export const setRoles = (payload: { user_id: string; roles: string[]; reason: string }) =>
+  runCommand<{ id: string; name: string; roles: string[]; new_conflicts: string[] }>("access.set_roles", payload);
+export const removeMember = (payload: { user_id: string; reason: string }) => runCommand<{ id: string; name: string }>("access.remove_member", payload);
+export const acceptRisk = (payload: { subject: string; rule_id: string; mitigation: string; review_by: string }) =>
+  runCommand<{ id: string; name: string; rule: string; review_by: string }>("access.accept_risk", payload);
+export const revokeAcceptance = (payload: { acceptance_id: string; reason: string }) => runCommand<{ id: string }>("access.revoke_acceptance", payload);
 export const getAdvances = (opts: { status?: AdvanceStatus } = {}) => get<AdvancesReport>("/hr/advances", opts);
 export const previewFullFinal = (code: string, opts: { carried_leave_days?: string; notice_short_days?: number } = {}) =>
   get<FullFinalPreview>(`/hr/employees/${encodeURIComponent(code)}/full-final`, opts);

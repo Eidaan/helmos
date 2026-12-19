@@ -50,6 +50,7 @@ from ..modules.mfg import queries as MQ
 from ..modules.mfg import service as mf
 from ..modules.o2c import queries as Q
 from ..modules.o2c.models import SalesInvoice, SalesOrder
+from ..modules.org import queries as OQ
 from ..modules.p2p import queries as BQ
 from ..modules.p2p import service as p2p
 from ..modules.proj import queries as PQ
@@ -751,6 +752,26 @@ def hr_full_final_preview(
     _hr(r, "read:pay.salaries")
     e = hrs.employee(r.ctx, code)
     return hrs.full_final(r.ctx, e, carried_leave_days=carried_leave_days, notice_short_days=notice_short_days)
+
+
+@router.get("/org/access", tags=["org"])
+def org_access(r: Req = Depends(current)) -> dict[str, Any]:
+    """Who has access, what they can do and the duties that clash (an access review)."""
+    r.require("read:settings.access")
+    return OQ.access_review(r.ctx)
+
+
+@router.get("/org/structure", tags=["org"])
+def org_structure(r: Req = Depends(current)) -> dict[str, Any]:
+    r.require("read:settings.config")
+    return OQ.structure(r.ctx)
+
+
+@router.get("/org/controls", tags=["org"])
+def org_controls(r: Req = Depends(current)) -> dict[str, Any]:
+    """The key controls and where each stands now."""
+    r.require("read:audit.events")
+    return OQ.controls(r.ctx)
 
 
 @router.get("/hr/statutory", tags=["hr"])

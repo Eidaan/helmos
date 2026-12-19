@@ -908,6 +908,25 @@ def _people(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> Non
                 )
 
 
+def _access(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None:
+    """A small company can't split every duty: the finance head both keeps suppliers and pays
+    them, so the admin accepts that clash against a call-back control, to be looked at again."""
+    admin = _at(_ctx(s, tenant_id, uid["asha"]), today)
+    _do(
+        admin,
+        "access.accept_risk",
+        {
+            "subject": f"user:{uid['vikram']}",
+            "rule_id": "supplier_master_payments",
+            "mitigation": (
+                "Farah calls the supplier back on a known number before any bank detail change is used, "
+                "and the bank's daily payments list goes to Asha."
+            ),
+            "review_by": (today + timedelta(days=60)).isoformat(),
+        },
+    )
+
+
 def _gst(s: Session, tenant_id: Any, uid: dict[str, Any], today: date) -> None:
     """The purchase register, last month's GSTR-2B with a few real-life differences, and returns filed."""
     acct = _ctx(s, tenant_id, uid["farah"])
@@ -1914,6 +1933,7 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7, password:
     _people(s, p.tenant_id, uid, today)
     _bank(s, p.tenant_id, uid, today)
     _stock_checks(s, p.tenant_id, uid, today)
+    _access(s, p.tenant_id, uid, today)
 
     # Let the agents do a morning's work so the inbox has something real in it.
     ops = _ctx(s, p.tenant_id, uid["neha"])

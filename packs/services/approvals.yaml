@@ -164,3 +164,23 @@ approvals:
     when: "true"
     require_roles: [finance_head]
     message: Selling or writing off a fixed asset needs a finance head.
+  - id: access_grants_admin
+    command: access.set_roles
+    when: grants_admin
+    require_roles: [finance_head]
+    message: Making someone an admin needs a finance head's sign-off.
+  - id: access_new_admin
+    command: access.add_member
+    when: grants_admin
+    require_roles: [finance_head]
+    message: Adding an admin needs a finance head's sign-off.
+  - id: access_clash
+    command: access.set_roles
+    when: new_conflicts > 0
+    require_roles: [finance_head]
+    message: A role change that gives someone duties that clash needs a finance head.
+  - id: access_clash_new
+    command: access.add_member
+    when: new_conflicts > 0
+    require_roles: [finance_head]
+    message: Adding someone whose roles clash needs a finance head.

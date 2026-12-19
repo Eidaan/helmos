@@ -1,0 +1,79 @@
+# Duties one person should not hold together (segregation of duties). Each rule names two sets of
+# commands; anyone whose roles reach at least one command on each side is flagged in the access
+# review until the clash is removed or a finance head accepts the risk with a mitigating control.
+controls:
+  review_every_days: 90
+  max_admins: 2
+  sod:
+    - id: supplier_master_payments
+      name: Supplier master and payments
+      risk: high
+      why: Someone who can add a supplier or change its bank account and also pay suppliers can send money to an account they control.
+      left_label: Add suppliers or change bank details
+      left: [p2p.create_supplier, p2p.update_supplier, p2p.set_supplier_bank]
+      right_label: Pay suppliers
+      right: [p2p.record_payment, p2p.pay_bills]
+    - id: order_receive
+      name: Purchase orders and goods receipts
+      risk: medium
+      why: Raising an order and confirming its receipt yourself lets goods be paid for that never arrived.
+      left_label: Raise purchase orders
+      left: [p2p.create_purchase_order, p2p.submit_purchase_order]
+      right_label: Receive goods
+      right: [p2p.receive_goods]
+    - id: order_bill
+      name: Purchase orders and supplier bills
+      risk: medium
+      why: The same person ordering and booking the bill defeats the three-way match.
+      left_label: Raise purchase orders
+      left: [p2p.submit_purchase_order]
+      right_label: Book supplier bills
+      right: [p2p.submit_bill]
+    - id: credit_cash
+      name: Credit limits and collections
+      risk: medium
+      why: Setting a customer's credit and applying their cash lets bad debts be hidden behind new sales.
+      left_label: Set credit limits or holds
+      left: [o2c.set_credit_limit, o2c.set_credit_hold]
+      right_label: Record customer payments
+      right: [o2c.record_payment, o2c.apply_credit]
+    - id: credit_notes_cash
+      name: Credit notes and collections
+      risk: high
+      why: Issuing credit notes and recording receipts together lets a payment be pocketed and the invoice written off.
+      left_label: Issue credit notes
+      left: [o2c.submit_credit_note]
+      right_label: Record customer payments
+      right: [o2c.record_payment]
+    - id: cash_bank_reco
+      name: Cash postings and bank reconciliation
+      risk: medium
+      why: Whoever records cash should not also tick it off against the bank statement.
+      left_label: Record payments or journals
+      left: [o2c.record_payment, p2p.record_payment, gl.post_journal]
+      right_label: Reconcile the bank
+      right: [conn.match_bank_line, conn.auto_match_bank]
+    - id: payroll_master_pay
+      name: Payroll master and salary payments
+      risk: high
+      why: Adding people or changing salaries and releasing pay together allows ghost employees.
+      left_label: Add people or set salaries
+      left: [hr.create_employee, hr.set_salary]
+      right_label: Pay salaries
+      right: [hr.pay_payroll_run]
+    - id: stock_count
+      name: Stock movements and stock counts
+      risk: medium
+      why: Counting stock you moved yourself lets shortages be counted away.
+      left_label: Move stock
+      left: [inv.submit_stock_entry]
+      right_label: Post stock counts
+      right: [inv.post_stock_count]
+    - id: rules_approve
+      name: Approval rules and approving
+      risk: high
+      why: Someone who can change the approval matrix and also approve can loosen the rule they then sign off.
+      left_label: Change approval rules
+      left: [setup.set_approval_rule]
+      right_label: Approve
+      right: [kernel.approve]

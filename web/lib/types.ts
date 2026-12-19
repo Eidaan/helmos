@@ -3835,3 +3835,106 @@ export interface Gstr3b {
     credit_in_books?: Gstr3bTax;
   };
 }
+
+/* ------------------------------------------------------------------ organisation and controls */
+
+export interface SodClash {
+  rule_id: string;
+  name: string;
+  risk: "high" | "medium";
+  why: string;
+  left_label: string;
+  left: string[];
+  right_label: string;
+  right: string[];
+  accepted: { id: UUID; mitigation: string; review_by: ISODate; accepted_by: string; overdue: boolean } | null;
+}
+
+export interface AccessPerson {
+  subject: string;
+  id: UUID;
+  name: string;
+  email: string;
+  active: boolean;
+  roles: string[];
+  scope: string[];
+  admin: boolean;
+  approves: boolean;
+  last_seen: ISODateTime | null;
+  conflicts: SodClash[];
+  open_conflicts: number;
+}
+
+export interface AccessAgent {
+  subject: string;
+  name: string;
+  description: string;
+  scope: string[];
+  permissions: string[];
+  conflicts: SodClash[];
+  open_conflicts: number;
+}
+
+export interface SodRuleRow {
+  id: string;
+  name: string;
+  risk: "high" | "medium";
+  why: string;
+  left_label: string;
+  left: string[];
+  right_label: string;
+  right: string[];
+  holders: number;
+}
+
+export interface AccessReview {
+  as_of: ISODate;
+  people: AccessPerson[];
+  agents: AccessAgent[];
+  roles: { key: string; description: string; scope: string[]; members: number; conflicts: string[] }[];
+  rules: SodRuleRow[];
+  summary: {
+    people: number;
+    admins: number;
+    max_admins: number;
+    open_conflicts: number;
+    accepted: number;
+    overdue_reviews: number;
+    review_every_days: number;
+    last_change: ISODateTime | null;
+  };
+}
+
+export interface OrgStructure {
+  company: {
+    legal_name: string;
+    gstin: string | null;
+    pan: string | null;
+    state_code: string;
+    address: string;
+    currency: string;
+    email: string | null;
+    fiscal_year: string;
+    fiscal_year_start_month: number;
+    pack: string;
+    industry: string;
+  };
+  books: { locked_through: ISODate | null; accounts: number };
+  modules: { name: string; on: boolean }[];
+  warehouses: { code: string; name: string; address: string; active: boolean }[];
+  cost_centres: { code: string; name: string; kind: "cost" | "profit"; parent: string | null; active: boolean }[];
+  departments: { name: string; people: number; cost_centre: string }[];
+  roles: { key: string; description: string }[];
+  approval_rules: number;
+  number_series: { key: string; label: string; pattern: string; yearly: boolean; issued: number; last: string | null; next: string }[];
+}
+
+export type ControlStatus = "ok" | "attention" | "fail";
+
+export interface KeyControls {
+  as_of: ISODate;
+  rows: { id: string; area: string; name: string; status: ControlStatus; detail: string; href: string }[];
+  ok: number;
+  attention: number;
+  fail: number;
+}
