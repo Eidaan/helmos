@@ -31,6 +31,7 @@ import { Footer, isNum, NumInput, positive, useSubmit } from "./make-actions";
 import { ChangePct, days, employeeHref, hrOff, HrOff, leaveDates, runHref, usePay } from "./people";
 import { useToast } from "./toast";
 import { CostCentreSelect } from "./hr-actions";
+import { MoreDetails } from "./master-actions";
 import { Button, Field, InlineError, Sheet, Spinner } from "./ui";
 
 /* ------------------------------------------------------------------ small helpers */
@@ -200,14 +201,11 @@ export function NewEmployeeSheet({ open, onClose }: { open: boolean; onClose: ()
             <Field label="Name" required error={s.errors.name}>
               <input className="input" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!s.errors.name} />
             </Field>
-            <Field label="Code" hint="Numbered for you if left empty" error={s.errors.code}>
-              <input className="input font-mono" maxLength={20} value={code} onChange={(e) => setCode(e.target.value.replace(/\s+/g, ""))} aria-invalid={!!s.errors.code} />
-            </Field>
-            <Field label="Work email" error={s.errors.email}>
-              <input className="input" type="email" maxLength={200} value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={!!s.errors.email} />
-            </Field>
             <Field label="Joined on" required error={s.errors.join_date}>
               <input className="input" type="date" value={joined} onChange={(e) => setJoined(e.target.value)} aria-invalid={!!s.errors.join_date} />
+            </Field>
+            <Field label="Designation" error={s.errors.designation}>
+              <input className="input" maxLength={80} value={designation} onChange={(e) => setDesignation(e.target.value)} />
             </Field>
             <Field label="Department" error={s.errors.department}>
               <input className="input" maxLength={80} list="hr-departments" value={department} onChange={(e) => setDepartment(e.target.value)} />
@@ -217,23 +215,8 @@ export function NewEmployeeSheet({ open, onClose }: { open: boolean; onClose: ()
                 ))}
               </datalist>
             </Field>
-            <Field label="Designation" error={s.errors.designation}>
-              <input className="input" maxLength={80} value={designation} onChange={(e) => setDesignation(e.target.value)} />
-            </Field>
-            {centres.data?.enabled ? (
-              <Field label="Cost centre" hint="Where their pay is charged" error={s.errors.cost_centre}>
-                <CostCentreSelect centres={centres.data.rows} value={costCentre} onChange={setCostCentre} />
-              </Field>
-            ) : null}
-            <Field label="Reports to" error={s.errors.manager_code}>
-              <select className="input" value={manager} onChange={(e) => setManager(e.target.value)}>
-                <option value="">Nobody</option>
-                {(people.data ?? []).map((p) => (
-                  <option key={p.code} value={p.code}>
-                    {p.code} {p.name}
-                  </option>
-                ))}
-              </select>
+            <Field label="Work email" error={s.errors.email}>
+              <input className="input" type="email" maxLength={200} value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={!!s.errors.email} />
             </Field>
             <Field label="Works in" hint="Sets professional tax" error={s.errors.state_code}>
               <select className="input" value={state} onChange={(e) => setState(e.target.value)}>
@@ -247,37 +230,61 @@ export function NewEmployeeSheet({ open, onClose }: { open: boolean; onClose: ()
             </Field>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-4">
-            <Field label="Gender" error={s.errors.gender}>
-              <select className="input" value={gender} onChange={(e) => setGender(e.target.value)}>
-                <option value="">Not given</option>
-                <option value="female">Female</option>
-                <option value="male">Male</option>
-                <option value="other">Other</option>
-              </select>
-            </Field>
-            <Field label="PAN" error={s.errors.pan}>
-              <input className="input font-mono" maxLength={10} value={pan} onChange={(e) => setPan(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} aria-invalid={!!s.errors.pan} />
-            </Field>
-            <Field label="UAN" error={s.errors.uan}>
-              <input className="input font-mono" inputMode="numeric" maxLength={12} value={uan} onChange={(e) => setUan(e.target.value.replace(/\D/g, ""))} aria-invalid={!!s.errors.uan} />
-            </Field>
-            <Field label="ESIC number" error={s.errors.esic_no}>
-              <input className="input font-mono" inputMode="numeric" maxLength={17} value={esic} onChange={(e) => setEsic(e.target.value.replace(/\D/g, ""))} aria-invalid={!!s.errors.esic_no} />
-            </Field>
-          </div>
+          <MoreDetails label="Reporting and code" open={!!(s.errors.code || s.errors.manager_code || s.errors.cost_centre)}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Reports to" error={s.errors.manager_code}>
+                <select className="input" value={manager} onChange={(e) => setManager(e.target.value)}>
+                  <option value="">Nobody</option>
+                  {(people.data ?? []).map((p) => (
+                    <option key={p.code} value={p.code}>
+                      {p.code} {p.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Code" hint="Numbered for you if left empty" error={s.errors.code}>
+                <input className="input font-mono" maxLength={20} value={code} onChange={(e) => setCode(e.target.value.replace(/\s+/g, ""))} aria-invalid={!!s.errors.code} />
+              </Field>
+              {centres.data?.enabled ? (
+                <Field label="Cost centre" hint="Where their pay is charged" error={s.errors.cost_centre}>
+                  <CostCentreSelect centres={centres.data.rows} value={costCentre} onChange={setCostCentre} />
+                </Field>
+              ) : null}
+            </div>
+          </MoreDetails>
 
-          <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px]">
-            <label className="inline-flex items-center gap-1.5">
-              <input type="checkbox" className="accent-[var(--accent)]" checked={pf} onChange={(e) => setPf(e.target.checked)} />
-              PF member
-            </label>
-            <label className="inline-flex items-center gap-1.5">
-              <input type="checkbox" className="accent-[var(--accent)]" checked={esi} onChange={(e) => setEsi(e.target.checked)} />
-              ESI member
-              <span className="text-[12px] text-fg-subtle">when their pay is within the ESI limit</span>
-            </label>
-          </div>
+          <MoreDetails label="PF, ESI and ID numbers" open={!!(s.errors.pan || s.errors.uan || s.errors.esic_no)}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Gender" error={s.errors.gender}>
+                <select className="input" value={gender} onChange={(e) => setGender(e.target.value)}>
+                  <option value="">Not given</option>
+                  <option value="female">Female</option>
+                  <option value="male">Male</option>
+                  <option value="other">Other</option>
+                </select>
+              </Field>
+              <Field label="PAN" error={s.errors.pan}>
+                <input className="input font-mono" maxLength={10} value={pan} onChange={(e) => setPan(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} aria-invalid={!!s.errors.pan} />
+              </Field>
+              <Field label="UAN" error={s.errors.uan}>
+                <input className="input font-mono" inputMode="numeric" maxLength={12} value={uan} onChange={(e) => setUan(e.target.value.replace(/\D/g, ""))} aria-invalid={!!s.errors.uan} />
+              </Field>
+              <Field label="ESIC number" error={s.errors.esic_no}>
+                <input className="input font-mono" inputMode="numeric" maxLength={17} value={esic} onChange={(e) => setEsic(e.target.value.replace(/\D/g, ""))} aria-invalid={!!s.errors.esic_no} />
+              </Field>
+            </div>
+            <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px]">
+              <label className="inline-flex items-center gap-1.5">
+                <input type="checkbox" className="accent-[var(--accent)]" checked={pf} onChange={(e) => setPf(e.target.checked)} />
+                PF member
+              </label>
+              <label className="inline-flex items-center gap-1.5">
+                <input type="checkbox" className="accent-[var(--accent)]" checked={esi} onChange={(e) => setEsi(e.target.checked)} />
+                ESI member
+                <span className="text-[12px] text-fg-subtle">when their pay is within the ESI limit</span>
+              </label>
+            </div>
+          </MoreDetails>
 
           {pay.salaries ? (
             <div className="space-y-3 border-t border-line pt-4">
@@ -311,11 +318,7 @@ export function SetSalarySheet({ open, onClose, employee: e, onDone }: { open: b
   useEffect(() => {
     if (!open) return;
     setMonth((current ? monthStart(isoDay()) : monthStart(e.join_date)).slice(0, 7));
-    setSalaryIn(
-      current
-        ? { basic: String(toNumber(current.basic)), hra: String(toNumber(current.hra)), special: String(toNumber(current.special)), other: String(toNumber(current.other)) }
-        : emptySalary(),
-    );
+    setSalaryIn(current ? { basic: String(toNumber(current.basic)), hra: String(toNumber(current.hra)), special: String(toNumber(current.special)), other: String(toNumber(current.other)) } : emptySalary());
     setReason(current ? "" : "Starting salary");
     s.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -343,8 +346,7 @@ export function SetSalarySheet({ open, onClose, employee: e, onDone }: { open: b
         <p className="text-[13px] text-fg-muted">
           {current ? (
             <>
-              Today it is <span className="num text-fg">{money(current.gross)}</span> a month, from {monthLabel(current.effective_from)}. A new salary starts on the first of a month; payrolls
-              already posted keep the old one.
+              Today it is <span className="num text-fg">{money(current.gross)}</span> a month, from {monthLabel(current.effective_from)}. A new salary starts on the first of a month; payrolls already posted keep the old one.
             </>
           ) : (
             "Monthly amounts. Basic drives PF; the total is the monthly gross."
@@ -455,15 +457,7 @@ export function RequestLeaveSheet({ open, onClose, code: preset, onDone }: { ope
     if (from !== to) setHalf(false);
   }, [from, to]);
 
-  const why = !code
-    ? "Choose who is taking leave"
-    : !kind
-      ? "Choose the kind of leave"
-      : !from || !to
-        ? "Enter the dates"
-        : to < from
-          ? "The leave ends before it starts"
-          : null;
+  const why = !code ? "Choose who is taking leave" : !kind ? "Choose the kind of leave" : !from || !to ? "Enter the dates" : to < from ? "The leave ends before it starts" : null;
 
   const submit = () =>
     s.run(async () => {
@@ -508,7 +502,12 @@ export function RequestLeaveSheet({ open, onClose, code: preset, onDone }: { ope
               </select>
             </Field>
           )}
-          <Field label="Kind" required error={s.errors.kind} hint={chosen?.paid && chosen.left !== undefined ? `${days(chosen.left)} left after pending requests` : chosen && !chosen.paid ? "Unpaid: it reduces pay for the month" : undefined}>
+          <Field
+            label="Kind"
+            required
+            error={s.errors.kind}
+            hint={chosen?.paid && chosen.left !== undefined ? `${days(chosen.left)} left after pending requests` : chosen && !chosen.paid ? "Unpaid: it reduces pay for the month" : undefined}
+          >
             <select className="input" value={kind} onChange={(e) => setKind(e.target.value)} disabled={!code || person.loading}>
               <option value="">{person.loading ? "Loading" : "Choose a kind"}</option>
               {kinds.map((k) => (
@@ -570,8 +569,7 @@ export function RejectLeaveSheet({ open, onClose, leave, onDone }: { open: boole
     <Sheet open={open} onClose={onClose} title={`Reject leave: ${leave.employee.name}`} footer={<Footer onClose={onClose} busy={s.busy} onSubmit={submit} label="Reject" variant="danger" />}>
       <div className="space-y-4">
         <p className="text-[13px] text-fg-muted">
-          {days(leave.days)} of {leave.label.toLowerCase()}, {leaveDates(leave.from_date, leave.to_date, leave.half_day)}.
-          {leave.reason ? ` ${leave.reason}` : ""}
+          {days(leave.days)} of {leave.label.toLowerCase()}, {leaveDates(leave.from_date, leave.to_date, leave.half_day)}.{leave.reason ? ` ${leave.reason}` : ""}
         </p>
         <Field label="Note" hint="Shown with the decision" error={s.errors.note}>
           <input className="input" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
@@ -666,12 +664,10 @@ export function PreparePayrollSheet({ open, onClose, month: preset }: { open: bo
       const skipped = r?.skipped ?? [];
       const ran = reportOutcome(toast, out, {
         title: r?.number ? `${r.number} prepared for ${monthLabel(month)}` : `Payroll prepared for ${monthLabel(month)}`,
-        body: [
-          r?.people !== undefined && r.net !== undefined ? `${r.people} ${r.people === 1 ? "person" : "people"}, ${money(r.net)} net.` : "",
-          skipped.length ? `Left out for no salary: ${skipped.map((p) => p.name).join(", ")}.` : "",
-        ]
-          .filter(Boolean)
-          .join(" ") || undefined,
+        body:
+          [r?.people !== undefined && r.net !== undefined ? `${r.people} ${r.people === 1 ? "person" : "people"}, ${money(r.net)} net.` : "", skipped.length ? `Left out for no salary: ${skipped.map((p) => p.name).join(", ")}.` : ""]
+            .filter(Boolean)
+            .join(" ") || undefined,
       });
       onClose();
       if (ran && r?.id) router.push(runHref(r.id));
@@ -681,8 +677,7 @@ export function PreparePayrollSheet({ open, onClose, month: preset }: { open: bo
     <Sheet open={open} onClose={onClose} title="Prepare payroll" footer={<Footer why={why} onClose={onClose} busy={s.busy} onSubmit={submit} label="Prepare draft" />}>
       <div className="space-y-4">
         <p className="text-[13px] text-fg-muted">
-          Helmos works out each person&apos;s pay for the month from their salary, joining and leaving dates and unpaid leave, with PF, ESI, professional tax and TDS. Running it again on a draft
-          recalculates it.
+          Helmos works out each person&apos;s pay for the month from their salary, joining and leaving dates and unpaid leave, with PF, ESI, professional tax and TDS. Running it again on a draft recalculates it.
         </p>
         <Field label="Month" required error={s.errors.period}>
           <input className="input sm:w-[180px]" type="month" max={thisMonth} value={month} onChange={(e) => setMonth(e.target.value)} aria-invalid={!!s.errors.period} />
@@ -746,8 +741,8 @@ export function SubmitPayrollSheet({ open, onClose, run, onDone }: { open: boole
     <Sheet open={open} onClose={onClose} title={`Submit ${run.number}`} footer={<Footer onClose={onClose} busy={s.busy} onSubmit={submit} label="Post to the books" />}>
       <div className="space-y-4">
         <p className="text-[13px] text-fg-muted">
-          Posts the {run.month} payroll for {run.people} {run.people === 1 ? "person" : "people"}: the salary cost, and what is owed to staff and to the PF, ESI, professional tax and income tax
-          authorities. It may wait for a finance head to approve.
+          Posts the {run.month} payroll for {run.people} {run.people === 1 ? "person" : "people"}: the salary cost, and what is owed to staff and to the PF, ESI, professional tax and income tax authorities. It may wait for a finance head to
+          approve.
         </p>
         <div className="space-y-1.5 rounded-md border border-line p-3 text-[13px]">
           <div className="flex items-baseline justify-between gap-4">
@@ -849,9 +844,7 @@ export function CancelPayrollSheet({ open, onClose, run, onDone }: { open: boole
     >
       <div className="space-y-4">
         <p className="text-[13px] text-fg-muted">
-          {run.status === "submitted"
-            ? "Its journal is reversed today. It stays on record, marked as cancelled, and the month can be prepared again."
-            : "Nothing has posted yet. It stays on record, marked as cancelled."}
+          {run.status === "submitted" ? "Its journal is reversed today. It stays on record, marked as cancelled, and the month can be prepared again." : "Nothing has posted yet. It stays on record, marked as cancelled."}
         </p>
         <Field label="Reason" required error={s.errors.reason}>
           <input className="input" maxLength={500} placeholder="Wrong attendance for the month" value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={!!s.errors.reason} />
@@ -911,8 +904,7 @@ export function PayStatutorySheet({ open, onClose, due, onDone }: { open: boolea
     <Sheet open={open} onClose={onClose} title={`Record payment: ${due.label}, ${due.month}`} footer={<Footer why={why} onClose={onClose} busy={s.busy} onSubmit={submit} label="Record payment" />}>
       <div className="space-y-4">
         <p className="text-[13px] text-fg-muted">
-          <span className="num text-fg">{money(due.left)}</span> of <span className="num">{money(due.due)}</span> is left, due by {date(due.due_date)}. The payment is booked from the bank against the
-          payable account.
+          <span className="num text-fg">{money(due.left)}</span> of <span className="num">{money(due.due)}</span> is left, due by {date(due.due_date)}. The payment is booked from the bank against the payable account.
         </p>
         {due.status === "overdue" ? <Note>This is past its due date. Interest or a late fee may apply; book it as a separate journal.</Note> : null}
         <div className="grid gap-4 sm:grid-cols-2">

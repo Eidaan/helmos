@@ -502,10 +502,12 @@ export function NewPurchaseOrderSheet({ open, onClose, supplierId }: { open: boo
             </div>
           </div>
 
-          <Field label="Notes" error={s.errors.notes}>
-            <textarea className="input" rows={2} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
-          </Field>
-          <p className="text-[12px] text-fg-subtle">This saves a draft. GST is worked out from each item&apos;s rate and the supplier&apos;s state. Nothing is placed until the order is submitted.</p>
+          <MoreDetails label="Notes" open={!!s.errors.notes}>
+            <Field label="Notes for the supplier" error={s.errors.notes}>
+              <textarea className="input" rows={2} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            </Field>
+          </MoreDetails>
+          <p className="text-[12px] text-fg-subtle">This saves a draft. GST comes from each item&apos;s rate and the supplier&apos;s state. Nothing goes to the supplier until you submit.</p>
           <InlineError>{s.formError}</InlineError>
         </div>
       )}
@@ -1093,26 +1095,26 @@ export function NewBillSheet({ open, onClose, supplierId, poId }: { open: boolea
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Total on the supplier's invoice" hint="Checked against the lines; a difference shows in the match" error={s.errors.stated_total}>
-              <NumInput value={stated} onChange={setStated} places={2} label="Total on the supplier's invoice" placeholder="0.00" />
-            </Field>
-            <Field label="TDS section" hint="Empty works it out from the supplier; NONE deducts nothing" error={s.errors.tds_section}>
+          <Field label="Total on the supplier's invoice" hint="Helmos checks it against the lines above" error={s.errors.stated_total}>
+            <NumInput value={stated} onChange={setStated} places={2} label="Total on the supplier's invoice" placeholder="0.00" />
+          </Field>
+          <MoreDetails label="Tax and notes" open={!!(s.errors.tds_section || s.errors.notes) || rcm || !itc}>
+            <Field label="TDS section" hint="Leave empty and Helmos picks it from the supplier. Type NONE to deduct nothing." error={s.errors.tds_section}>
               <input className="input font-mono uppercase" maxLength={6} placeholder="194C" value={tds} onChange={(e) => setTds(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, ""))} />
             </Field>
-          </div>
-          <div className="space-y-2">
-            <Checkbox checked={itc} onChange={setItc} hint="Turn off for blocked credits, such as food or personal use">
-              GST input credit can be claimed
-            </Checkbox>
-            <Checkbox checked={rcm} onChange={setRcm} hint="You pay the GST on this supply instead of the supplier">
-              Reverse charge
-            </Checkbox>
-          </div>
-          <Field label="Notes" error={s.errors.notes}>
-            <textarea className="input" rows={2} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
-          </Field>
-          <p className="text-[12px] text-fg-subtle">This saves a draft. Nothing posts until the bill is submitted.</p>
+            <div className="space-y-2">
+              <Checkbox checked={itc} onChange={setItc} hint="Turn off for things you can't claim, such as food or personal use">
+                You can claim the GST on this bill
+              </Checkbox>
+              <Checkbox checked={rcm} onChange={setRcm} hint="You pay the GST on this supply instead of the supplier">
+                Reverse charge
+              </Checkbox>
+            </div>
+            <Field label="Notes" error={s.errors.notes}>
+              <textarea className="input" rows={2} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            </Field>
+          </MoreDetails>
+          <p className="text-[12px] text-fg-subtle">This saves a draft. Nothing is booked until you submit the bill.</p>
           <InlineError>{s.formError}</InlineError>
         </div>
       )}

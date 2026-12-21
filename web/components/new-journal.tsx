@@ -7,6 +7,7 @@ import { ApiError, listGlAccounts, postJournal } from "@/lib/api";
 import { addDays, date, isoDay, money } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { AccountSelect, CostCentreSelect, postable, reportOutcome, takesCentre, useCostCentres } from "./books";
+import { MoreDetails } from "./master-actions";
 import { useToast } from "./toast";
 import { Button, Field, InlineError, Sheet, Spinner } from "./ui";
 
@@ -73,7 +74,7 @@ export function NewJournalSheet({ open, onClose, onPosted }: { open: boolean; on
       const blank = !l.account && !d && !c;
       if (blank) continue;
       used += 1;
-      if (!l.account || Number.isNaN(d) || Number.isNaN(c) || (d > 0) === (c > 0)) lineProblem = true;
+      if (!l.account || Number.isNaN(d) || Number.isNaN(c) || d > 0 === c > 0) lineProblem = true;
       if (Number.isFinite(d)) dr += d;
       if (Number.isFinite(c)) cr += c;
     }
@@ -86,17 +87,18 @@ export function NewJournalSheet({ open, onClose, onPosted }: { open: boolean; on
 
   const setLine = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
-  const why = !check.dr && !check.cr
-    ? "Enter the amounts"
-    : !check.balanced
-      ? `Debits and credits differ by ${money(Math.abs(check.dr - check.cr) / 100)}`
-      : check.used < 2
-        ? "A journal needs at least two lines"
-        : check.lineProblem
-          ? "Each line needs an account and either a debit or a credit"
-          : memo.trim().length < 3
-            ? "Add a memo of at least 3 characters"
-            : null;
+  const why =
+    !check.dr && !check.cr
+      ? "Enter the amounts"
+      : !check.balanced
+        ? `Debits and credits differ by ${money(Math.abs(check.dr - check.cr) / 100)}`
+        : check.used < 2
+          ? "A journal needs at least two lines"
+          : check.lineProblem
+            ? "Each line needs an account and either a debit or a credit"
+            : memo.trim().length < 3
+              ? "Add a memo of at least 3 characters"
+              : null;
 
   const submit = async () => {
     if (!check.ready) return;
@@ -163,34 +165,22 @@ export function NewJournalSheet({ open, onClose, onPosted }: { open: boolean; on
         <InlineError>{accounts.error.friendly}</InlineError>
       ) : (
         <div className="space-y-5">
-          <div className="grid gap-4 sm:grid-cols-[160px_1fr_160px]">
+          <Field label="What is it for" required error={errors.memo}>
+            <input className="input" maxLength={500} placeholder="Office rent for December, paid to Mansi" value={memo} onChange={(e) => setMemo(e.target.value)} aria-invalid={!!errors.memo} />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-[180px_1fr]">
             <Field label="Date" hint="Today if left empty" error={errors.date}>
               <input className="input" type="date" max={isoDay()} value={day} onChange={(e) => setDay(e.target.value)} aria-invalid={!!errors.date} />
             </Field>
             <Field label="Reference" hint="Bill or voucher number, if any" error={errors.reference}>
               <input className="input" maxLength={80} value={reference} onChange={(e) => setReference(e.target.value)} />
             </Field>
-            <Field label="Reverse on" hint="For an accrual. Leave empty otherwise" error={errors.reverse_on}>
-              <input
-                className="input"
-                type="date"
-                min={addDays(day || isoDay(), 1)}
-                value={reverseOn}
-                onChange={(e) => setReverseOn(e.target.value)}
-                aria-invalid={!!errors.reverse_on}
-              />
-            </Field>
           </div>
-          <Field label="Memo" required error={errors.memo}>
-            <input
-              className="input"
-              maxLength={500}
-              placeholder="Office rent for December, paid to Mansi"
-              value={memo}
-              onChange={(e) => setMemo(e.target.value)}
-              aria-invalid={!!errors.memo}
-            />
-          </Field>
+          <MoreDetails label="Reverse it later" open={!!reverseOn || !!errors.reverse_on}>
+            <Field label="Reverse it on" hint="For an amount you are booking now and will undo next month, like an expense not yet billed" error={errors.reverse_on}>
+              <input className="input" type="date" min={addDays(day || isoDay(), 1)} value={reverseOn} onChange={(e) => setReverseOn(e.target.value)} aria-invalid={!!errors.reverse_on} />
+            </Field>
+          </MoreDetails>
 
           <div>
             <div className="mb-1.5 flex items-center justify-between">
@@ -215,22 +205,8 @@ export function NewJournalSheet({ open, onClose, onPosted }: { open: boolean; on
                     return (
                       <tr key={i}>
                         <td className="min-w-[220px] py-1.5">
-                          <AccountSelect
-                            accounts={choices}
-                            value={l.account}
-                            onChange={(code) => setLine(i, { account: code })}
-                            className="h-7 text-[13px]"
-                            invalid={!!err}
-                            label={`Account for line ${i + 1}`}
-                          />
-                          <input
-                            className="input mt-1 h-6 text-[12px]"
-                            maxLength={200}
-                            placeholder="Line note"
-                            aria-label={`Note for line ${i + 1}`}
-                            value={l.note}
-                            onChange={(e) => setLine(i, { note: e.target.value })}
-                          />
+                          <AccountSelect accounts={choices} value={l.account} onChange={(code) => setLine(i, { account: code })} className="h-7 text-[13px]" invalid={!!err} label={`Account for line ${i + 1}`} />
+                          <input className="input mt-1 h-6 text-[12px]" maxLength={200} placeholder="Line note" aria-label={`Note for line ${i + 1}`} value={l.note} onChange={(e) => setLine(i, { note: e.target.value })} />
                           {centres.length && takesCentre(byCode.get(l.account)?.type) ? (
                             <CostCentreSelect centres={centres} value={l.centre} onChange={(c) => setLine(i, { centre: c })} className="mt-1 h-6 text-[12px]" label={`Cost centre for line ${i + 1}`} />
                           ) : null}
