@@ -40,7 +40,7 @@ export default function GstOverviewPage() {
 
   return (
     <div>
-      <PageHeader title="GST" subtitle="What needs doing for GST now: returns, e-invoices, purchase credit and TDS.">
+      <PageHeader title="GST">
         <GstTabs className="mt-4 -mb-1" />
       </PageHeader>
 

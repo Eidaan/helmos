@@ -22,6 +22,7 @@ from ...kernel.commands import command
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState, NotFound
 from ...kernel.models import OutboundMessage
+from ...kernel.money import inr
 from ...kernel.numbering import next_number
 from ..ledger import service as gl
 from . import schemas as S
@@ -280,7 +281,7 @@ def update_customer(ctx: Ctx, inp: S.UpdateCustomer) -> dict[str, Any]:
     doc_type="customer",
     rule_vars=lambda ctx, inp: {"new_limit": inp.new_limit},
     amount=lambda ctx, inp: inp.new_limit,
-    title=lambda ctx, inp: f"Set credit limit to Rs {inp.new_limit:,.0f}",
+    title=lambda ctx, inp: f"Set credit limit to {inr(round(inp.new_limit))}",
 )
 def set_credit_limit(ctx: Ctx, inp: S.SetCreditLimit) -> dict[str, Any]:
     """Change a customer's credit limit. Zero means no limit is checked."""
@@ -422,7 +423,7 @@ def send_quote(ctx: Ctx, inp: S.QuoteRef) -> dict[str, Any]:
                 to_address=cust.email,
                 subject=f"Quotation {q.number}",
                 body=(
-                    f"Dear {cust.name},\n\nPlease find our quotation {q.number} for Rs {q.grand_total:,.2f}, "
+                    f"Dear {cust.name},\n\nPlease find our quotation {q.number} for {inr(q.grand_total)}, "
                     f"valid until {q.valid_until:%d %b %Y}.\n\nRegards,\n{ctx.config.company.legal_name}"
                 ),
                 doc_type="quote",
@@ -896,7 +897,7 @@ def cancel_invoice(ctx: Ctx, inp: S.CancelInvoice) -> dict[str, Any]:
     stage="commit",
     doc_type="payment",
     amount=lambda ctx, inp: inp.amount,
-    title=lambda ctx, inp: f"Record receipt of Rs {inp.amount:,.2f}",
+    title=lambda ctx, inp: f"Record receipt of {inr(inp.amount)}",
 )
 def record_payment(ctx: Ctx, inp: S.RecordPayment) -> dict[str, Any]:
     """Record money received and allocate it to invoices (oldest first unless allocations are given)."""
@@ -962,7 +963,7 @@ def record_payment(ctx: Ctx, inp: S.RecordPayment) -> dict[str, Any]:
         ctx,
         on=on,
         memo=f"Receipt {pay.number} from {cust.name}"
-        + (f" (TDS {inp.tds_section} Rs {inp.tds_amount:,.2f})" if inp.tds_amount > 0 else ""),
+        + (f" (TDS {inp.tds_section} {inr(inp.tds_amount)})" if inp.tds_amount > 0 else ""),
         lines=lines,
         source_type="payment",
         source_id=str(pay.id),

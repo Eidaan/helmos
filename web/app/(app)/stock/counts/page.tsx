@@ -29,7 +29,6 @@ export default function StockCountsPage() {
     <div>
       <PageHeader
         title="Stock"
-        subtitle="Physical counts: what the shelves hold against the books."
         actions={
           off ? null : (
             <Button variant="primary" onClick={() => setCreating(true)} disabled={!canCreate} title={canCreate ? undefined : "Your role can't start a count"}>

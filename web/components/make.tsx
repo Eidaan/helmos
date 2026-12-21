@@ -38,7 +38,7 @@ export function MakeTabs({ className }: { className?: string }) {
       : pathname.startsWith("/make/work-centres")
         ? "/make/work-centres"
         : "/make";
-  return <Tabs className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
+  return <Tabs variant="line" className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
 }
 
 /* ------------------------------------------------------------------ manufacturing off */

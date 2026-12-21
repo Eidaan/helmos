@@ -83,7 +83,7 @@ function Banking() {
       <LoadingRows rows={8} />
     ) : (
       <div>
-        <PageHeader title="Banking" />
+        <PageHeader title="Bank" />
         <EmptyState title="You don't have access to banking" hint="Ask an admin for a role that can see bank statements." />
       </div>
     );
@@ -92,8 +92,7 @@ function Banking() {
   return (
     <div>
       <PageHeader
-        title="Banking"
-        subtitle="Bank statements matched against the books, and what is left to reconcile."
+        title="Bank"
         actions={
           canImport ? (
             <Button variant="primary" onClick={() => setImporting(true)} kbd="N">

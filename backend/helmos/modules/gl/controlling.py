@@ -26,6 +26,7 @@ from ...kernel.commands import command
 from ...kernel.config import CompanyConfig
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState, NotFound
+from ...kernel.money import inr
 from ...kernel.numbering import fiscal_year
 from ...kernel.text import count
 from ..ledger import service as gl
@@ -254,7 +255,7 @@ def _budget_total(inp: S.SaveBudget) -> Decimal:
     stage="commit",
     doc_type="budget",
     amount=lambda ctx, inp: _budget_total(inp),
-    title=lambda ctx, inp: f"Budget for FY {fy_label(inp.fy_start)} (Rs {_budget_total(inp):,.2f})",
+    title=lambda ctx, inp: f"Budget for FY {fy_label(inp.fy_start)} ({inr(_budget_total(inp))})",
 )
 def save_budget(ctx: Ctx, inp: S.SaveBudget) -> dict[str, Any]:
     """Save a year's budget as a draft: amounts per account, for the company or per cost centre."""

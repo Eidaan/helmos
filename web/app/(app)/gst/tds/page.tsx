@@ -32,7 +32,7 @@ export default function TdsPage() {
 
   return (
     <div>
-      <PageHeader title="GST" subtitle="TDS customers deducted from what they paid, to claim against Form 26AS when filing income tax.">
+      <PageHeader title="GST">
         <GstTabs className="mt-4 -mb-1" />
       </PageHeader>
 

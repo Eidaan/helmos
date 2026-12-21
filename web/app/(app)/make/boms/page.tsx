@@ -58,8 +58,7 @@ function Boms() {
   return (
     <div>
       <PageHeader
-        title="Make"
-        subtitle="Bills of materials: what goes into each item you make, and what one unit costs today."
+        title="Production"
         actions={
           off ? null : (
             <Button variant="primary" onClick={() => setCreating(true)} disabled={!canCreate} kbd="N" title={canCreate ? undefined : "Your role can't create bills of materials"}>

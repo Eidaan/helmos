@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from ...kernel.commands import command
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState
+from ...kernel.money import inr
 from ...kernel.numbering import next_number
 from ..ledger import service as gl
 from . import schemas as S
@@ -34,7 +35,7 @@ def refunded_from_payment(ctx: Ctx, payment_id: uuid.UUID) -> Decimal:
 
 def _title(ctx: Ctx, inp: S.RefundCustomer) -> str:
     c = ctx.session.get(Customer, inp.customer_id)
-    return f"Refund Rs {inp.amount:,.2f} to {c.name if c else 'a customer'}"
+    return f"Refund {inr(inp.amount)} to {c.name if c else 'a customer'}"
 
 
 @command(
@@ -64,7 +65,7 @@ def refund_customer(ctx: Ctx, inp: S.RefundCustomer) -> dict[str, Any]:
         if room <= 0:
             raise InvalidState(f"receipt {pay.number} has nothing left to refund")
         if inp.amount > room:
-            raise InvalidInput(f"receipt {pay.number} has only Rs {room:,.2f} left to refund")
+            raise InvalidInput(f"receipt {pay.number} has only {inr(room)} left to refund")
         pay.unallocated -= inp.amount
         source, label = pay, f"receipt {pay.number}"
     else:
@@ -77,7 +78,7 @@ def refund_customer(ctx: Ctx, inp: S.RefundCustomer) -> dict[str, Any]:
         if on < cn.date:
             raise InvalidInput(f"the refund cannot be dated before credit note {cn.number}")
         if inp.amount > cn.unapplied:
-            raise InvalidInput(f"credit note {cn.number} has only Rs {cn.unapplied:,.2f} left")
+            raise InvalidInput(f"credit note {cn.number} has only {inr(cn.unapplied)} left")
         cn.unapplied -= inp.amount
         cn.status = "applied" if cn.unapplied == 0 else "open"
         source, label = cn, f"credit note {cn.number}"

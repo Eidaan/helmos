@@ -14,6 +14,7 @@ from typing import Any
 from ...kernel.commands import command
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState
+from ...kernel.money import inr
 from ...kernel.numbering import next_number
 from ..ledger import service as gl
 from . import schemas as S
@@ -27,7 +28,7 @@ Z = Decimal("0")
 def _title(ctx: Ctx, inp: S.RecordSupplierRefund) -> str:
     model = SupplierPayment if inp.source == "payment" else SupplierDebitNote
     doc = ctx.session.get(model, inp.source_id)
-    return f"Record Rs {inp.amount:,.2f} refunded against {doc.number}" if doc else "Record a supplier refund"
+    return f"Record {inr(inp.amount)} refunded against {doc.number}" if doc else "Record a supplier refund"
 
 
 @command(
@@ -51,7 +52,7 @@ def record_supplier_refund(ctx: Ctx, inp: S.RecordSupplierRefund) -> dict[str, A
         if on < pay.date:
             raise InvalidInput(f"the refund cannot be dated before {pay.number}")
         if inp.amount > pay.unallocated:
-            raise InvalidInput(f"{pay.number} has only Rs {pay.unallocated:,.2f} left on account")
+            raise InvalidInput(f"{pay.number} has only {inr(pay.unallocated)} left on account")
         pay.unallocated -= inp.amount
         supplier_id, label, left = pay.supplier_id, pay.number, pay.unallocated
         payment_id, note_id = pay.id, None
@@ -62,7 +63,7 @@ def record_supplier_refund(ctx: Ctx, inp: S.RecordSupplierRefund) -> dict[str, A
         if on < note.date:
             raise InvalidInput(f"the refund cannot be dated before {note.number}")
         if inp.amount > note.unapplied:
-            raise InvalidInput(f"{note.number} has only Rs {note.unapplied:,.2f} left")
+            raise InvalidInput(f"{note.number} has only {inr(note.unapplied)} left")
         note.unapplied -= inp.amount
         note.status = "applied" if note.unapplied == 0 else "open"
         supplier_id, label, left = note.supplier_id, note.number, note.unapplied

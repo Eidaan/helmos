@@ -25,7 +25,7 @@ export default function StockReportsPage() {
 
   return (
     <div>
-      <PageHeader title="Stock" subtitle="Stock movement over a period, and how old the stock on hand is.">
+      <PageHeader title="Stock">
         {off ? null : <StockTabs className="mt-4 -mb-1" />}
       </PageHeader>
       {off ? (

@@ -160,12 +160,37 @@ export function EvidenceView({ evidence }: { evidence: Evidence }) {
   );
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EVIDENCE_LABEL: Record<string, string> = {
+  owed: "Customer owes in all",
+  narration: "Bank narration",
+  confidence: "How sure",
+  days_overdue: "Days overdue",
+  limit: "Credit limit",
+  exposure: "Owed now",
+};
+
+/** Hide internal ids; they mean nothing to the person deciding. */
+function visible([k, v]: [string, unknown]): boolean {
+  if (k.endsWith("_id") || k.endsWith("_ids") || k === "id") return false;
+  if (typeof v === "string" && UUID.test(v)) return false;
+  if (Array.isArray(v) && v.every((x) => typeof x === "string" && UUID.test(x))) return false;
+  return true;
+}
+
+function label(k: string): string {
+  const t = EVIDENCE_LABEL[k] ?? k.replace(/_/g, " ");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
 function GenericEvidence({ entries }: { entries: [string, unknown][] }) {
+  const shown = entries.filter(visible);
+  if (!shown.length) return null;
   return (
-    <dl className="grid grid-cols-[minmax(130px,auto)_1fr] gap-x-6 gap-y-1.5 rounded-md border border-line px-3 py-2.5 text-[13px]">
-      {entries.map(([k, v]) => (
+    <dl className="grid grid-cols-[minmax(150px,auto)_1fr] gap-x-6 gap-y-2 rounded-lg border border-line px-4 py-3 text-[14px]">
+      {shown.map(([k, v]) => (
         <div key={k} className="contents">
-          <dt className="text-fg-subtle">{k.replace(/_/g, " ")}</dt>
+          <dt className="text-fg-subtle">{label(k)}</dt>
           <dd className="min-w-0 break-words tabular-nums">{renderValue(k, v)}</dd>
         </div>
       ))}
@@ -174,7 +199,7 @@ function GenericEvidence({ entries }: { entries: [string, unknown][] }) {
 }
 
 function renderValue(k: string, v: unknown): ReactNode {
-  if (typeof v === "string" && looksLikeMoneyKey(k) && /^-?\d+(\.\d+)?$/.test(v)) return money(v);
+  if (typeof v === "string" && (looksLikeMoneyKey(k) || /^-?\d+\.\d{2}$/.test(v)) && /^-?\d+(\.\d+)?$/.test(v)) return money(v);
   if (typeof v === "number" && /days/.test(k)) return `${v} days`;
   if (typeof v === "boolean") return v ? "Yes" : "No";
   if (v === null || v === undefined) return "—";
@@ -185,8 +210,8 @@ function renderValue(k: string, v: unknown): ReactNode {
 export function WhyWaiting({ text }: { text: string | undefined }) {
   if (!text) return null;
   return (
-    <Section title="Why it's waiting">
-      <div className="text-[14px]">{text.charAt(0).toUpperCase() + text.slice(1)}.</div>
+    <Section title="Why it waits for you">
+      <div className="text-[14px]">{text.charAt(0).toUpperCase() + text.slice(1).replace(/\.$/, "")}.</div>
     </Section>
   );
 }

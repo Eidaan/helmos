@@ -61,7 +61,6 @@ function Gstr1() {
     <div>
       <PageHeader
         title="GST"
-        subtitle="GSTR-1: sales of the month in the portal's layout, checked against the books."
         actions={
           <>
             <Button onClick={download} loading={downloading} disabled={!d}>

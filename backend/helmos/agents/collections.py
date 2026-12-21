@@ -9,6 +9,7 @@ from typing import ClassVar
 
 from sqlalchemy import select
 
+from ..kernel.money import inr
 from ..kernel.text import count
 from ..modules.o2c.commands import UNPAID
 from ..modules.o2c.models import Customer, SalesInvoice
@@ -80,7 +81,7 @@ class Collections:
             if not cust.email:
                 plan.flags.append(
                     Flag(
-                        f"{cust.name} owes Rs {total:,.0f} and has no email on file",
+                        f"{cust.name} owes {inr(round(total))} and has no email on file",
                         "Add an email address so I can send reminders, or call them.",
                         evidence=evidence,
                         doc_type="customer",
@@ -89,9 +90,9 @@ class Collections:
                 )
                 continue
             subject, opener = _tone(oldest)
-            table = "\n".join(f"- {r.number}, due {r.due_date:%d %b %Y}, Rs {r.outstanding:,.2f}" for r in rows)
+            table = "\n".join(f"- {r.number}, due {r.due_date:%d %b %Y}, {inr(r.outstanding)}" for r in rows)
             body = (
-                f"Dear {cust.name} team,\n\n{opener}\n\n{table}\n\nTotal outstanding: Rs {total:,.2f}\n\n"
+                f"Dear {cust.name} team,\n\n{opener}\n\n{table}\n\nTotal outstanding: {inr(total)}\n\n"
                 f"Thank you,\nAccounts, {company}"
             )
             plan.proposals.append(
@@ -105,7 +106,7 @@ class Collections:
                     },
                     confidence=0.95,
                     reason=f"{count(len(rows), 'invoice')}, oldest {oldest} days overdue",
-                    title=f"Remind {cust.name} about Rs {total:,.0f}",
+                    title=f"Remind {cust.name} about {inr(round(total))}",
                     evidence=evidence,
                 )
             )

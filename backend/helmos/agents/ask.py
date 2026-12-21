@@ -11,6 +11,7 @@ import uuid
 from datetime import date, timedelta
 from typing import Any, ClassVar
 
+from ..kernel.money import inr
 from ..kernel.text import count
 from ..modules.o2c import queries as Q
 from .base import AgentCtx, Plan, register
@@ -27,7 +28,7 @@ def _month_range(today: date, back: int) -> tuple[date, date]:
 
 
 def _rs(v: Any) -> str:
-    return f"Rs {float(v):,.0f}"
+    return f"{inr(round(float(v)))}"
 
 
 class Ask:

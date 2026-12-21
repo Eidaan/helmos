@@ -18,7 +18,7 @@ export default function TrustPage() {
   if (!allowed) {
     return (
       <div>
-        <PageHeader title="Trust" />
+        <PageHeader title="Agent limits" />
         <EmptyState title="You don't have access to agents" hint="Ask an admin for a role that can see the agents." />
       </div>
     );
@@ -27,7 +27,7 @@ export default function TrustPage() {
   const d = trust.data;
   return (
     <div>
-      <PageHeader title="Trust" subtitle="How far each agent is trusted, and whether it has earned it. Figures are for the last 7 days." />
+      <PageHeader title="Agent limits" />
       <div className="space-y-6 px-5 py-6 md:px-8">
         {trust.error && !d ? (
           <Card>

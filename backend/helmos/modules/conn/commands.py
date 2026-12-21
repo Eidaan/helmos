@@ -21,6 +21,7 @@ from ...kernel import commands as bus
 from ...kernel.commands import command
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState
+from ...kernel.money import inr
 from ..o2c import commands as o2c
 from ..o2c import schemas as OS
 from ..o2c.models import Customer, Item
@@ -150,7 +151,7 @@ def _line_title(verb: str):  # type: ignore[no-untyped-def]
         bl = ctx.session.get(BankLine, inp.line_id)
         if bl is None:
             return f"{verb} a bank line"
-        return f"{verb} bank line of {bl.date:%d %b} for Rs {bl.amount:,.2f}"
+        return f"{verb} bank line of {bl.date:%d %b} for {inr(bl.amount)}"
 
     return title
 

@@ -158,7 +158,7 @@ export default function TallyPage() {
   if (!allowed) {
     return (
       <div>
-        <PageHeader title="Banking">
+        <PageHeader title="Bank">
           <BankingTabs className="mt-4 -mb-1" />
         </PageHeader>
         <EmptyState title="You don't have access to Tally import" hint="Ask an admin for a role that can import Tally masters." />

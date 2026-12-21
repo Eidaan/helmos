@@ -83,8 +83,7 @@ function WorkOrders() {
   return (
     <div>
       <PageHeader
-        title="Make"
-        subtitle="Work orders plan what to make. Drafts move nothing until they are released and materials are issued."
+        title="Production"
         actions={
           off ? null : (
             <Button variant="primary" onClick={() => setCreating(true)} disabled={!canCreate} kbd="N" title={canCreate ? undefined : "Your role can't create work orders"}>

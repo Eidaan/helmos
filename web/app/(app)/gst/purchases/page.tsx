@@ -49,7 +49,6 @@ export default function PurchasesPage() {
     <div>
       <PageHeader
         title="GST"
-        subtitle="The purchase register: supplier tax invoices, the credit on them and whether each supplier has reported it in GSTR-2B."
         actions={
           <Button variant="primary" onClick={() => setCreating(true)} disabled={!canCreate} kbd="N" title={canCreate ? undefined : "Your role can't record supplier invoices"}>
             <Plus className="size-3.5" /> Record supplier invoice

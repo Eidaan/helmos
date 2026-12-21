@@ -19,8 +19,8 @@ def group_indian(whole: int) -> str:
     return ",".join(parts) + "," + tail
 
 
-def inr(amount: Decimal | int | float | str, *, symbol: str = "Rs ") -> str:
-    """``inr(Decimal("1234567.5"))`` -> ``"Rs 12,34,567.50"``; whole rupees drop the paise."""
+def inr(amount: Decimal | int | float | str, *, symbol: str = "₹") -> str:
+    """``inr(Decimal("1234567.5"))`` -> ``"₹12,34,567.50"``; whole rupees drop the paise."""
     d = Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     sign = "-" if d < 0 else ""
     d = abs(d)

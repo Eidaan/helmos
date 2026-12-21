@@ -37,8 +37,7 @@ export default function AccessPage() {
   return (
     <div>
       <PageHeader
-        title="Setup"
-        subtitle="Who can do what, the duties that should be split between people, and the controls that cover them where they can't be."
+        title="Settings"
         actions={
           canManage && d ? (
             <Button onClick={() => act("add", null)}>

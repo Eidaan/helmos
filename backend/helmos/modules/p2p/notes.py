@@ -29,6 +29,7 @@ from sqlalchemy import select
 from ...kernel.commands import command
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState
+from ...kernel.money import inr
 from ...kernel.numbering import next_number
 from ..gst.models import InwardInvoice
 from ..gst.recon import number_key
@@ -264,9 +265,7 @@ def raise_debit_note(ctx: Ctx, inp: S.RaiseDebitNote) -> dict[str, Any]:
             raise InvalidInput(f"line {i}: {bl.description} was billed for {bl.qty:g}, not {ln.qty:g}")
         value = ps.money(ln.qty * ln.rate)
         if value > _left(bl):
-            raise InvalidInput(
-                f"line {i}: {bl.description} has Rs {_left(bl):,.2f} left to reduce; Rs {value:,.2f} is more"
-            )
+            raise InvalidInput(f"line {i}: {bl.description} has {inr(_left(bl))} left to reduce; {inr(value)} is more")
         parts.append(_Part(bl, ln.qty, value, None))
     note = _note(
         ctx, bill, reason=inp.reason, parts=parts, on=on, supplier_note_no=inp.supplier_note_no, notes=inp.notes
@@ -515,7 +514,7 @@ def _plan(
     plan: list[tuple[PurchaseBill, Decimal]] = []
     if allocations:
         if sum((a.amount for a in allocations), Z) > available:
-            raise InvalidInput(f"allocations add up to more than the Rs {available:,.2f} available")
+            raise InvalidInput(f"allocations add up to more than the {inr(available)} available")
         for a in allocations:
             b = by_id.get(a.bill_id)
             if b is None:

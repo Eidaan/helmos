@@ -22,7 +22,6 @@ export default function Gstr2bListPage() {
     <div>
       <PageHeader
         title="GST"
-        subtitle="GSTR-2B: what suppliers reported on the portal, matched against the purchase register."
         actions={
           <Button variant="primary" onClick={() => setImporting(true)} disabled={!canImport} title={canImport ? undefined : "Your role can't import GSTR-2B"}>
             <Upload className="size-3.5" /> Import 2B file

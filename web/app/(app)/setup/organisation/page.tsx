@@ -19,7 +19,7 @@ export default function OrganisationPage() {
 
   return (
     <div>
-      <PageHeader title="Setup" subtitle="How the company is set up: its registration, places, cost centres, departments and document numbering.">
+      <PageHeader title="Settings">
         <SetupTabs className="mt-4 -mb-1" />
       </PageHeader>
       {!allowed ? (

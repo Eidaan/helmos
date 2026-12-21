@@ -38,7 +38,7 @@ export function GstTabs({ className }: { className?: string }) {
   const router = useRouter();
   const sections = useGstSections();
   const value = GST_SECTIONS.find((s) => s.value !== "/gst" && (pathname === s.value || pathname.startsWith(`${s.value}/`)))?.value ?? "/gst";
-  return <Tabs className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
+  return <Tabs variant="line" className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
 }
 
 /* ------------------------------------------------------------------ periods */

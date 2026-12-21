@@ -7,6 +7,7 @@ from typing import ClassVar
 
 from sqlalchemy import func, select
 
+from ..kernel.money import inr
 from ..kernel.text import count
 from ..modules.o2c.commands import UNPAID, exposure
 from ..modules.o2c.models import Customer, SalesInvoice
@@ -43,7 +44,7 @@ class CreditGuard:
                         {
                             "customer_id": str(c.id),
                             "hold": True,
-                            "reason": f"Invoices {days} days overdue; exposure Rs {exp:,.0f}",
+                            "reason": f"Invoices {days} days overdue; exposure {inr(round(exp))}",
                         },
                         confidence=0.9,
                         reason=f"oldest invoice {days} days overdue",
@@ -56,7 +57,7 @@ class CreditGuard:
                 plan.flags.append(
                     Flag(
                         f"{c.name} is at {pct:.0f}% of its credit limit",
-                        f"Exposure Rs {exp:,.0f} against a limit of Rs {c.credit_limit:,.0f}. New orders may need "
+                        f"Exposure {inr(round(exp))} against a limit of {inr(round(c.credit_limit))}. New orders may need "
                         "finance approval.",
                         confidence=0.95,
                         evidence=evidence,

@@ -61,7 +61,7 @@ export function BuyTabs({ className }: { className?: string }) {
   const sections = useBuySections();
   if (sections.length < 2) return null;
   const value = ([...SECTIONS].reverse().find((s) => s.value !== "/buy" && pathname.startsWith(s.value))?.value ?? "/buy") as BuyTab;
-  return <Tabs className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
+  return <Tabs variant="line" className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
 }
 
 /* ------------------------------------------------------------------ purchasing off */

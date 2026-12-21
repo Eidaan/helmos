@@ -30,7 +30,7 @@ export default function CustomFieldsPage() {
   if (!allowed) {
     return (
       <div>
-        <PageHeader title="Setup" />
+        <PageHeader title="Settings" />
         <EmptyState title="You don't have access to settings" hint="Ask an admin for a role that can read the company settings." />
       </div>
     );
@@ -38,7 +38,7 @@ export default function CustomFieldsPage() {
 
   return (
     <div>
-      <PageHeader title="Setup" subtitle="Extra details kept on customers and items, beyond the standard ones.">
+      <PageHeader title="Settings">
         <SetupTabs className="mt-4 -mb-1" />
       </PageHeader>
 

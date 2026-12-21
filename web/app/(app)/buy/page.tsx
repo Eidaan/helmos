@@ -74,7 +74,7 @@ export default function BuyPage() {
       <LoadingRows rows={8} />
     ) : (
       <div>
-        <PageHeader title="Buy" />
+        <PageHeader title="Purchases" />
         <EmptyState title="You don't have access to purchasing" hint="Ask an admin for a role that can see supplier bills or orders." />
       </div>
     );
@@ -83,8 +83,7 @@ export default function BuyPage() {
   return (
     <div>
       <PageHeader
-        title="Buy"
-        subtitle="What you owe suppliers, what falls due, and what arrived without a bill."
+        title="Purchases"
         actions={
           off ? null : (
             <>

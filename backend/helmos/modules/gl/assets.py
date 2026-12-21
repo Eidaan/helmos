@@ -29,6 +29,7 @@ from ...kernel.commands import command
 from ...kernel.config import AssetClass
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState, NotFound
+from ...kernel.money import inr
 from ...kernel.numbering import next_number
 from ..ledger import service as gl
 from ..ledger.models import Account
@@ -148,7 +149,7 @@ def check_run_date(ctx: Ctx, period_end: date) -> None:
     "gl.create_asset",
     stage="commit",
     doc_type="fixed_asset",
-    title=lambda ctx, inp: f"New asset: {inp.name} (Rs {inp.cost:,.2f})",
+    title=lambda ctx, inp: f"New asset: {inp.name} ({inr(inp.cost)})",
 )
 def create_asset(ctx: Ctx, inp: S.CreateAsset) -> dict[str, Any]:
     """Add an asset to the register as a draft. It depreciates once it is capitalised."""
@@ -212,7 +213,7 @@ def _cap_vars(ctx: Ctx, inp: S.CapitaliseAsset) -> dict[str, Any]:
 
 def _cap_title(ctx: Ctx, inp: S.CapitaliseAsset) -> str:
     a = ctx.session.get(FixedAsset, inp.asset_id)
-    return f"Capitalise {a.number} {a.name} (Rs {a.cost:,.2f})" if a else "Capitalise an asset"
+    return f"Capitalise {a.number} {a.name} ({inr(a.cost)})" if a else "Capitalise an asset"
 
 
 @command(
@@ -231,7 +232,7 @@ def capitalise_asset(ctx: Ctx, inp: S.CapitaliseAsset) -> dict[str, Any]:
         raise InvalidState(f"{a.number} is already {a.status}")
     limit = ctx.config.assets.capitalise_above
     if a.cost < limit:
-        raise InvalidInput(f"{a.number} costs less than the capitalisation limit of Rs {limit:,.2f}; expense it")
+        raise InvalidInput(f"{a.number} costs less than the capitalisation limit of {inr(limit)}; expense it")
     on = inp.date or ctx.today
     if on > ctx.today:
         raise InvalidInput("the capitalisation date cannot be in the future")
@@ -249,7 +250,7 @@ def capitalise_asset(ctx: Ctx, inp: S.CapitaliseAsset) -> dict[str, Any]:
         waiting = gl.balances(ctx, end=on, codes=[credit]).get(credit, Z)
         if waiting < a.cost:
             raise InvalidState(
-                f"only Rs {max(waiting, Z):,.2f} is waiting in {credit} {acc.name} on {on:%d %b %Y}; "
+                f"only {inr(max(waiting, Z))} is waiting in {credit} {acc.name} on {on:%d %b %Y}; "
                 "post the supplier bill to it first, or capitalise from the bank"
             )
     je = gl.post(

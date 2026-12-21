@@ -48,7 +48,7 @@ export function PeopleTabs({ className }: { className?: string }) {
     [...SECTIONS]
       .reverse()
       .find((s) => s.value !== "/people" && pathname.startsWith(s.value))?.value ?? "/people";
-  return <Tabs className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
+  return <Tabs variant="line" className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
 }
 
 /* ------------------------------------------------------------------ HR off */

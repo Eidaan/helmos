@@ -50,7 +50,6 @@ export default function StockPage() {
     <div>
       <PageHeader
         title="Stock"
-        subtitle="What is on hand, where it is and what it is worth."
         actions={
           off ? null : (
             <Button variant="primary" onClick={() => setCreating(true)} disabled={!canCreate} kbd="N" title={canCreate ? undefined : "Your role can't create stock entries"}>

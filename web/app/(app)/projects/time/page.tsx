@@ -109,7 +109,6 @@ function Time() {
     <div>
       <PageHeader
         title="Projects"
-        subtitle="Hours logged on projects. Someone other than the person who logged them approves them before they are billed."
         actions={
           off ? null : (
             <Button variant="primary" onClick={() => setLogging(true)} disabled={!canLog} kbd="N" title={canLog ? undefined : "Your role can't log time"}>

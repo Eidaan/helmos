@@ -93,6 +93,7 @@ def me(r: Req = Depends(current)) -> dict[str, Any]:
         "permissions": list(a.permissions),
         # Colleagues' names, so "prepared by user:…" reads as a name on every screen.
         "people": OQ.people_names(r.ctx),
+        "modules": OQ.enabled_modules(r.ctx),
     }
 
 

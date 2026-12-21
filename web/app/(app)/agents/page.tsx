@@ -16,7 +16,7 @@ export default function AgentsPage() {
 
   return (
     <div>
-      <PageHeader title="Agents" subtitle="What each agent may do on its own, and how well it has earned it." />
+      <PageHeader title="Agents" />
       <div className="px-5 py-6 md:px-8">
         {agents.loading && !agents.data ? (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

@@ -183,6 +183,20 @@ def people_names(ctx: Ctx) -> dict[str, str]:
     return {f"user:{u.id}": u.full_name for u, _ in svc.members(ctx)}
 
 
+def enabled_modules(ctx: Ctx) -> dict[str, bool]:
+    """Which areas this company uses, so screens for the rest stay out of the way."""
+    cfg = ctx.config
+    return {
+        "stock": cfg.inventory.enabled,
+        "make": cfg.manufacturing.enabled,
+        "buy": cfg.purchasing.enabled,
+        "assets": cfg.assets.enabled,
+        "budgets": cfg.controlling.enabled,
+        "people": cfg.hr.enabled,
+        "projects": cfg.projects.enabled,
+    }
+
+
 SERIES_LABELS = {
     "bom": "Bill of materials",
     "tds_deposit": "TDS deposit",

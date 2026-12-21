@@ -9,6 +9,7 @@ import { getToday } from "@/lib/api";
 import { keyState } from "@/lib/hooks";
 import { initials } from "@/lib/format";
 import { useSession } from "@/lib/session";
+import type { AuthMe } from "@/lib/types";
 import { LogoMark } from "./logo";
 import { CommandPalette } from "./palette";
 import { useTheme, type ThemePref } from "./theme";
@@ -29,24 +30,50 @@ interface NavItem {
   key: string;
   /** Shown only when the user holds at least one of these permissions. */
   anyOf?: string[];
+  /** Shown only when the company uses this area. */
+  module?: keyof NonNullable<AuthMe["modules"]>;
 }
 
-const NAV: NavItem[] = [
-  { href: "/", label: "Inbox", icon: Inbox, key: "i" },
-  { href: "/today", label: "Today", icon: LayoutDashboard, key: "t" },
-  { href: "/sales", label: "Sales", icon: ReceiptIndianRupee, key: "s" },
-  { href: "/buy", label: "Buy", icon: ShoppingCart, key: "y", anyOf: ["read:p2p.orders", "read:p2p.bills", "read:p2p.suppliers"] },
-  { href: "/books", label: "Books", icon: BookOpen, key: "b" },
-  { href: "/banking", label: "Banking", icon: Banknote, key: "n", anyOf: ["read:conn.bank"] },
-  { href: "/gst", label: "GST", icon: Landmark, key: "x", anyOf: ["read:gst.returns", "read:gst.einvoices", "read:gst.purchases"] },
-  { href: "/stock", label: "Stock", icon: Boxes, key: "k", anyOf: ["read:inventory.stock", "read:inventory.ledger", "read:inventory.entries"] },
-  { href: "/make", label: "Make", icon: Factory, key: "m", anyOf: ["read:mfg.work_orders", "read:mfg.boms", "read:mfg.plan"] },
-  { href: "/projects", label: "Projects", icon: FolderKanban, key: "j", anyOf: ["read:proj.projects", "read:proj.time"] },
-  { href: "/people", label: "People", icon: Users, key: "p", anyOf: ["read:hr.employees", "read:hr.leave", "read:pay.salaries", "read:pay.statutory"] },
-  { href: "/agents", label: "Agents", icon: Bot, key: "a" },
-  { href: "/trust", label: "Trust", icon: Gauge, key: "r", anyOf: ["read:agents.list"] },
-  { href: "/setup", label: "Setup", icon: SlidersHorizontal, key: "c", anyOf: ["read:settings.config"] },
-  { href: "/audit", label: "Audit", icon: ShieldCheck, key: "u" },
+interface NavGroup {
+  label?: string;
+  items: NavItem[];
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    items: [
+      { href: "/", label: "Inbox", icon: Inbox, key: "i" },
+      { href: "/today", label: "Today", icon: LayoutDashboard, key: "t" },
+    ],
+  },
+  {
+    label: "Trade",
+    items: [
+      { href: "/sales", label: "Sales", icon: ReceiptIndianRupee, key: "s" },
+      { href: "/buy", label: "Purchases", icon: ShoppingCart, key: "y", module: "buy", anyOf: ["read:p2p.orders", "read:p2p.bills", "read:p2p.suppliers"] },
+      { href: "/stock", label: "Stock", icon: Boxes, key: "k", module: "stock", anyOf: ["read:inventory.stock", "read:inventory.ledger", "read:inventory.entries"] },
+      { href: "/make", label: "Production", icon: Factory, key: "m", module: "make", anyOf: ["read:mfg.work_orders", "read:mfg.boms", "read:mfg.plan"] },
+      { href: "/projects", label: "Projects", icon: FolderKanban, key: "j", module: "projects", anyOf: ["read:proj.projects", "read:proj.time"] },
+    ],
+  },
+  {
+    label: "Money",
+    items: [
+      { href: "/books", label: "Accounts", icon: BookOpen, key: "b" },
+      { href: "/banking", label: "Bank", icon: Banknote, key: "n", anyOf: ["read:conn.bank"] },
+      { href: "/gst", label: "GST", icon: Landmark, key: "x", anyOf: ["read:gst.returns", "read:gst.einvoices", "read:gst.purchases"] },
+      { href: "/people", label: "People", icon: Users, key: "p", module: "people", anyOf: ["read:hr.employees", "read:hr.leave", "read:pay.salaries", "read:pay.statutory"] },
+    ],
+  },
+  {
+    label: "Control",
+    items: [
+      { href: "/agents", label: "Agents", icon: Bot, key: "a" },
+      { href: "/trust", label: "Agent limits", icon: Gauge, key: "r", anyOf: ["read:agents.list"] },
+      { href: "/audit", label: "Audit trail", icon: ShieldCheck, key: "u" },
+      { href: "/setup", label: "Settings", icon: SlidersHorizontal, key: "c", anyOf: ["read:settings.config"] },
+    ],
+  },
 ];
 
 function isActive(pathname: string, href: string) {
@@ -57,7 +84,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { me, can } = useSession();
-  const nav = useMemo(() => NAV.filter((n) => !n.anyOf || n.anyOf.some((p) => can(p))), [can]);
+  const groups = useMemo(
+    () =>
+      NAV_GROUPS.map((g) => ({
+        ...g,
+        items: g.items.filter((n) => (!n.anyOf || n.anyOf.some((p) => can(p))) && (!n.module || me.modules?.[n.module] !== false)),
+      })).filter((g) => g.items.length),
+    [can, me.modules],
+  );
+  const nav = useMemo(() => groups.flatMap((g) => g.items), [groups]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [inboxCount, setInboxCount] = useState<number | null>(null);
@@ -140,31 +175,37 @@ export function Shell({ children }: { children: ReactNode }) {
               <Kbd>⌘K</Kbd>
             </button>
           </div>
-          <nav className="flex-1 space-y-0.5 px-3 pt-2 pb-4">
-            {nav.map((n) => {
-              const active = isActive(pathname, n.href);
-              return (
-                <Link
-                  key={n.href}
-                  href={n.href}
-                  className={clsx(
-                    "group relative flex h-8 items-center gap-2 rounded-lg px-2 text-[14px] transition-colors",
-                    active ? "bg-bg-muted text-fg" : "text-fg-muted hover:bg-bg-hover hover:text-fg",
-                  )}
-                  title={`g then ${n.key}`}
-                >
-                  <n.icon strokeWidth={1.5} className={clsx("size-4", active ? "text-fg" : "text-fg-subtle group-hover:text-fg-muted")} />
-                  <span className="flex-1">{n.label}</span>
-                  {n.href === "/" && inboxCount ? (
-                    <span className="font-mono text-[12px] text-accent tabular-nums">{inboxCount}</span>
-                  ) : null}
-                </Link>
-              );
-            })}
+          <nav className="flex-1 overflow-y-auto px-3 pt-2 pb-4">
+            {groups.map((g, gi) => (
+              <div key={g.label ?? gi} className={clsx(gi > 0 && "mt-5")}>
+                {g.label ? <div className="mb-1 px-2 text-[12px] text-fg-subtle">{g.label}</div> : null}
+                <div className="space-y-0.5">
+                  {g.items.map((n) => {
+                    const active = isActive(pathname, n.href);
+                    return (
+                      <Link
+                        key={n.href}
+                        href={n.href}
+                        className={clsx(
+                          "group relative flex h-8 items-center gap-2.5 rounded-md px-2 text-[14px] transition-colors",
+                          active ? "bg-bg-elevated text-fg shadow-[0_0_0_1px_var(--line)]" : "text-fg-muted hover:bg-bg-hover hover:text-fg",
+                        )}
+                        title={`g then ${n.key}`}
+                      >
+                        <n.icon strokeWidth={1.5} className={clsx("size-4", active ? "text-fg" : "text-fg-subtle group-hover:text-fg-muted")} />
+                        <span className="flex-1">{n.label}</span>
+                        {n.href === "/" && inboxCount ? (
+                          <span className="rounded-full bg-accent px-1.5 text-[11px] leading-[18px] font-medium text-accent-fg tabular-nums">{inboxCount}</span>
+                        ) : null}
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </nav>
-          <div className="border-t border-line px-4 py-4 text-[12px] text-fg-subtle">
+          <div className="border-t border-line px-4 py-3 text-[12px] text-fg-subtle">
             <div className="truncate">{me.company.name}</div>
-            <div className="mt-1 font-mono">Apache-2.0</div>
           </div>
         </aside>
         {navOpen ? <div className="fixed inset-0 z-30 bg-overlay md:hidden" onClick={() => setNavOpen(false)} /> : null}

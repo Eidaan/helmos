@@ -71,7 +71,6 @@ function Employees() {
     <div>
       <PageHeader
         title="People"
-        subtitle="Everyone on the rolls, with their role, manager and joining date."
         actions={
           off ? null : (
             <Button variant="primary" onClick={() => setCreating(true)} disabled={!canCreate} kbd="N" title={canCreate ? undefined : "Your role can't add employees"}>

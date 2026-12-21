@@ -84,7 +84,7 @@ function Bills() {
   if (!allowed) {
     return (
       <div>
-        <PageHeader title="Buy">
+        <PageHeader title="Purchases">
           <BuyTabs className="mt-4 -mb-1" />
         </PageHeader>
         <EmptyState title="You don't have access to supplier bills" hint="Ask an admin for a role that can see them." />
@@ -95,8 +95,7 @@ function Bills() {
   return (
     <div>
       <PageHeader
-        title="Buy"
-        subtitle="Supplier bills, each checked against its order and what was received."
+        title="Purchases"
         actions={
           off ? null : (
             <Button variant="primary" onClick={() => setCreating(true)} disabled={!canCreate} kbd="N" title={canCreate ? undefined : "Your role can't book bills"}>

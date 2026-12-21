@@ -78,7 +78,6 @@ export default function StockEntriesPage() {
     <div>
       <PageHeader
         title="Stock"
-        subtitle="Receipts, transfers and adjustments. Drafts move nothing until they are submitted."
         actions={
           off ? null : (
             <Button variant="primary" onClick={() => setCreating(true)} disabled={!canCreate} kbd="N" title={canCreate ? undefined : "Your role can't create stock entries"}>

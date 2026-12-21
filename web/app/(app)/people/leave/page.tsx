@@ -94,7 +94,6 @@ function Leave() {
     <div>
       <PageHeader
         title="People"
-        subtitle="Leave requests and who is away. Paid leave comes out of the year's balance; unpaid leave reduces that month's pay."
         actions={
           off ? null : (
             <Button variant="primary" onClick={() => setRequesting(true)} disabled={!canRequest} kbd="N" title={canRequest ? undefined : "Your role can't request leave"}>

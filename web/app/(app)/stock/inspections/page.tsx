@@ -26,7 +26,7 @@ export default function InspectionsPage() {
 
   return (
     <div>
-      <PageHeader title="Stock" subtitle="Goods held in quality inspection, and what was rejected.">
+      <PageHeader title="Stock">
         {off ? null : <StockTabs className="mt-4 -mb-1" />}
       </PageHeader>
       {off ? (

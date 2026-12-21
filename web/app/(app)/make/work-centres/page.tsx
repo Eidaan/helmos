@@ -39,7 +39,7 @@ export default function WorkCentresPage() {
   if (!allowed) {
     return (
       <div>
-        <PageHeader title="Make" />
+        <PageHeader title="Production" />
         <EmptyState title="You don't have access to work centres" hint="Ask an admin for a role that can see work orders." />
       </div>
     );
@@ -53,8 +53,7 @@ export default function WorkCentresPage() {
   return (
     <div>
       <PageHeader
-        title="Make"
-        subtitle="Where the work happens, what an hour costs, and how full each week is."
+        title="Production"
         actions={
           off ? null : (
             <Button variant="primary" onClick={() => setCreating(true)} disabled={!canCreate} title={canCreate ? undefined : "Your role can't add work centres"}>

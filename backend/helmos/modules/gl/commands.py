@@ -22,6 +22,7 @@ from sqlalchemy.orm import aliased
 from ...kernel.commands import command
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState, NotFound
+from ...kernel.money import inr
 from ...kernel.text import count
 from ..ledger import service as gl
 from ..ledger.models import Account, JournalEntry, PeriodLock
@@ -122,7 +123,7 @@ def update_account(ctx: Ctx, inp: S.UpdateAccount) -> dict[str, Any]:
             raise InvalidState(f"{acc.code} is used for automatic postings and cannot be switched off")
         bal = gl.balances(ctx, codes=[acc.code]).get(acc.code, ZERO)
         if bal != 0:
-            raise InvalidState(f"{acc.code} has a balance of Rs {bal:,.2f}; move it before switching the account off")
+            raise InvalidState(f"{acc.code} has a balance of {inr(bal)}; move it before switching the account off")
         live_children = ctx.session.execute(
             select(func.count()).select_from(Account).where(Account.parent_code == acc.code, Account.is_active)
         ).scalar_one()
@@ -156,7 +157,7 @@ def _journal_vars(ctx: Ctx, inp: S.PostJournal) -> dict[str, Any]:
 
 
 def _journal_title(ctx: Ctx, inp: S.PostJournal) -> str:
-    return f"Journal: {inp.memo[:80]} (Rs {_journal_total(inp):,.2f})"
+    return f"Journal: {inp.memo[:80]} ({inr(_journal_total(inp))})"
 
 
 @command(

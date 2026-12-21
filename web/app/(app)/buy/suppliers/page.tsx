@@ -71,7 +71,7 @@ function Suppliers() {
   if (!allowed) {
     return (
       <div>
-        <PageHeader title="Buy">
+        <PageHeader title="Purchases">
           <BuyTabs className="mt-4 -mb-1" />
         </PageHeader>
         <EmptyState title="You don't have access to suppliers" hint="Ask an admin for a role that can see them." />
@@ -82,8 +82,7 @@ function Suppliers() {
   return (
     <div>
       <PageHeader
-        title="Buy"
-        subtitle="The people and firms you buy from, and what you owe each of them."
+        title="Purchases"
         actions={
           off ? null : (
             <Button variant="primary" onClick={() => setCreating(true)} disabled={!canCreate} kbd="N" title={canCreate ? undefined : "Your role can't add suppliers"}>

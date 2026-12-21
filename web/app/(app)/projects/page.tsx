@@ -105,7 +105,6 @@ function Projects() {
     <div>
       <PageHeader
         title="Projects"
-        subtitle="Client work with its team, budget and milestones, and what is ready to bill."
         actions={
           off ? null : (
             <Button variant="primary" onClick={() => setCreating(true)} disabled={!canCreate} kbd="N" title={canCreate ? undefined : "Your role can't open projects"}>

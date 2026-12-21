@@ -39,7 +39,7 @@ export function BankingTabs({ className }: { className?: string }) {
   const sections = useBankingSections();
   if (sections.length < 2) return null;
   const value: BankingTab = pathname.startsWith("/banking/tally") ? "/banking/tally" : "/banking";
-  return <Tabs className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
+  return <Tabs variant="line" className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
 }
 
 /* ------------------------------------------------------------------ labels */

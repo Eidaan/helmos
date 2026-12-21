@@ -34,7 +34,7 @@ export default function AdvancesPage() {
 
   return (
     <div>
-      <PageHeader title="People" subtitle="Salary advances being recovered from payroll, and settlements for people who have left.">
+      <PageHeader title="People">
         {off ? null : <PeopleTabs className="mt-4 -mb-1" />}
       </PageHeader>
       {off ? (

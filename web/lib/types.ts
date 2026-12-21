@@ -69,6 +69,8 @@ export interface AuthMe {
   permissions: string[];
   /** user:<id> -> full name of each colleague in this company. */
   people?: Record<string, string>;
+  /** Areas this company uses; screens for the rest stay hidden. */
+  modules?: { stock: boolean; make: boolean; buy: boolean; assets: boolean; budgets: boolean; people: boolean; projects: boolean };
 }
 
 /* ------------------------------------------------------------------ today / reports */

@@ -39,7 +39,7 @@ export default function PaymentsPage() {
   if (!allowed) {
     return (
       <div>
-        <PageHeader title="Buy">
+        <PageHeader title="Purchases">
           <BuyTabs className="mt-4 -mb-1" />
         </PageHeader>
         <EmptyState title="You don't have access to supplier payments" hint="Ask an admin for a role that can see them." />
@@ -50,8 +50,7 @@ export default function PaymentsPage() {
   return (
     <div>
       <PageHeader
-        title="Buy"
-        subtitle="Money paid to suppliers, and the bills each payment settled. Helmos records payments; it does not move money."
+        title="Purchases"
         actions={
           off ? null : (
             <Button variant="primary" onClick={() => setRecording(true)} disabled={!canRecord} kbd="N" title={canRecord ? undefined : "Your role can't record payments"}>

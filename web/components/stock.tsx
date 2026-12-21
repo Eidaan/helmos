@@ -26,7 +26,7 @@ export function StockTabs({ className }: { className?: string }) {
   const pathname = usePathname();
   const router = useRouter();
   const value: StockTab = SECTIONS.slice(1).find((t) => pathname.startsWith(t.value))?.value ?? "/stock";
-  return <Tabs className={className} value={value} onChange={(v) => router.push(v)} tabs={SECTIONS} />;
+  return <Tabs variant="line" className={className} value={value} onChange={(v) => router.push(v)} tabs={SECTIONS} />;
 }
 
 /* ------------------------------------------------------------------ inventory off */

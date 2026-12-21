@@ -14,15 +14,16 @@ type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "subtle";
 export const Button = forwardRef<
   HTMLButtonElement,
   ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; size?: "sm" | "md"; loading?: boolean; kbd?: string }
->(function Button({ variant = "secondary", size = "md", loading, kbd, className, children, disabled, ...rest }, ref) {
+>(function Button({ variant = "secondary", size = "md", loading, kbd, className, children, disabled, title, ...rest }, ref) {
   return (
     <button
       ref={ref}
       disabled={disabled || loading}
+      title={title ?? (kbd ? `Shortcut: ${kbd}` : undefined)}
       className={clsx(
-        "inline-flex shrink-0 select-none items-center justify-center gap-1.5 rounded-lg font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100",
+        "inline-flex shrink-0 select-none items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100",
         size === "sm" ? "h-7 px-2.5 text-[13px]" : "h-9 px-3.5 text-[14px]",
-        variant === "primary" && "bg-accent text-accent-fg hover:bg-accent-hover",
+        variant === "primary" && "bg-accent text-accent-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] hover:bg-accent-hover",
         variant === "secondary" && "border border-line-strong bg-bg text-fg hover:bg-bg-hover",
         variant === "ghost" && "text-fg-muted hover:bg-bg-hover hover:text-fg",
         variant === "subtle" && "bg-bg-muted text-fg hover:bg-bg-hover",
@@ -33,7 +34,6 @@ export const Button = forwardRef<
     >
       {loading ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
       {children}
-      {kbd ? <Kbd className={clsx("ml-0.5", variant === "primary" && "border-white/30 bg-white/10 text-current")}>{kbd}</Kbd> : null}
     </button>
   );
 });
@@ -60,7 +60,7 @@ export function Badge({ tone = "neutral", children, className, title }: { tone?:
     <span
       title={title}
       className={clsx(
-        "inline-flex h-5 items-center gap-1 rounded px-1.5 text-[12px] font-medium whitespace-nowrap",
+        "inline-flex h-5 items-center gap-1 rounded-full px-2 text-[12px] font-medium whitespace-nowrap",
         tone === "neutral" && "bg-bg-muted text-fg-muted",
         tone === "accent" && "bg-accent-soft text-accent",
         tone === "ok" && "bg-ok-soft text-ok",
@@ -80,20 +80,22 @@ const STATUS_TONE: Record<string, Tone> = {
   open: "info",
   sent: "info",
   submitted: "info",
-  accepted: "ok",
-  completed: "ok",
+  accepted: "neutral",
+  completed: "neutral",
   paid: "ok",
   approved: "ok",
-  done: "ok",
-  executed: "ok",
-  applied: "ok",
+  done: "neutral",
+  executed: "neutral",
+  applied: "neutral",
+  settled: "neutral",
+  posted: "neutral",
   partly_paid: "warn",
   unpaid: "warn",
   pending_approval: "warn",
   queued: "neutral",
   expired: "neutral",
   rejected: "danger",
-  cancelled: "danger",
+  cancelled: "neutral",
   dismissed: "neutral",
   failed: "danger",
   error: "danger",
@@ -103,11 +105,40 @@ const STATUS_TONE: Record<string, Tone> = {
   skipped: "neutral",
 };
 
+/** Plain words for stored statuses. */
+const STATUS_LABEL: Record<string, string> = {
+  pending_approval: "Waiting for approval",
+  partly_paid: "Part paid",
+  unpaid: "Unpaid",
+  inbox: "Waiting",
+  executed: "Done",
+};
+
+export function statusLabel(status: string): string {
+  const s = STATUS_LABEL[status] ?? status.replace(/_/g, " ");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 export function StatusBadge({ status, overdue }: { status: string; overdue?: boolean }) {
+  const tone = overdue && status !== "paid" ? "danger" : (STATUS_TONE[status] ?? "neutral");
   return (
-    <Badge tone={overdue && status !== "paid" ? "danger" : (STATUS_TONE[status] ?? "neutral")}>
-      {status.replace(/_/g, " ")}
-    </Badge>
+    <span className="inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap text-fg-muted">
+      <span
+        aria-hidden
+        className={clsx(
+          "size-1.5 rounded-full",
+          tone === "neutral" && "bg-fg-subtle/50",
+          tone === "accent" && "bg-accent",
+          tone === "info" && "bg-info",
+          tone === "ok" && "bg-ok",
+          tone === "warn" && "bg-warn",
+          tone === "danger" && "bg-danger",
+        )}
+      />
+      <span className={clsx(tone === "danger" && "text-danger", tone === "warn" && "text-warn")}>
+        {overdue && status !== "paid" ? "Overdue" : statusLabel(status)}
+      </span>
+    </span>
   );
 }
 
@@ -306,12 +337,36 @@ export function Tabs<T extends string>({
   onChange,
   tabs,
   className,
+  variant = "pill",
 }: {
   value: T;
   onChange: (v: T) => void;
   tabs: { value: T; label: ReactNode; count?: number }[];
   className?: string;
+  /** "line" is for the sections of a page and sits on the header's bottom rule; "pill" filters a list. */
+  variant?: "pill" | "line";
 }) {
+  if (variant === "line") {
+    return (
+      <div role="tablist" className={clsx("scroll-thin flex gap-5 overflow-x-auto", className)} style={{ marginBottom: -21 }}>
+        {tabs.map((t) => (
+          <button
+            key={t.value}
+            role="tab"
+            aria-selected={value === t.value}
+            onClick={() => onChange(t.value)}
+            className={clsx(
+              "inline-flex h-10 items-center gap-1.5 border-b-2 text-[14px] whitespace-nowrap transition-colors",
+              value === t.value ? "border-fg text-fg" : "border-transparent text-fg-muted hover:text-fg",
+            )}
+          >
+            {t.label}
+            {t.count !== undefined ? <span className="text-[12px] text-fg-subtle tabular-nums">{t.count}</span> : null}
+          </button>
+        ))}
+      </div>
+    );
+  }
   return (
     <div role="tablist" className={clsx("flex gap-1 overflow-x-auto", className)}>
       {tabs.map((t) => (
@@ -321,12 +376,12 @@ export function Tabs<T extends string>({
           aria-selected={value === t.value}
           onClick={() => onChange(t.value)}
           className={clsx(
-            "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] whitespace-nowrap transition-colors",
-            value === t.value ? "bg-bg-muted text-fg" : "text-fg-muted hover:bg-bg-hover hover:text-fg",
+            "inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-[13px] whitespace-nowrap transition-colors",
+            value === t.value ? "border-fg/80 bg-fg text-bg" : "border-line text-fg-muted hover:border-line-strong hover:text-fg",
           )}
         >
           {t.label}
-          {t.count !== undefined ? <span className="font-mono text-[12px] text-fg-subtle tabular-nums">{t.count}</span> : null}
+          {t.count !== undefined ? <span className={clsx("text-[12px] tabular-nums", value === t.value ? "text-bg/70" : "text-fg-subtle")}>{t.count}</span> : null}
         </button>
       ))}
     </div>

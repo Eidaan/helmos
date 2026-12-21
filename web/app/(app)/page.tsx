@@ -3,12 +3,12 @@
 import clsx from "clsx";
 import { ArrowLeft, Bot, CheckCircle2, MessageSquareText, CircleDot, Flag, Pencil, ScrollText, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EvidenceView, WhyWaiting } from "@/components/evidence";
 import { SchemaForm, type Lookups } from "@/components/schema-form";
 import { INBOX_CHANGED } from "@/components/shell";
 import { useToast } from "@/components/toast";
-import { Button, EmptyState, ErrorState, InlineError, Kbd, LEVEL_INFO, LoadingRows, Section, Spinner, Tabs } from "@/components/ui";
+import { Button, EmptyState, ErrorState, InlineError, Kbd, LoadingRows, Section, Spinner, Tabs } from "@/components/ui";
 import { ApiError, approveInboxItem, getInboxItem, listInbox, rejectInboxItem } from "@/lib/api";
 import { ago, agoText, date, dateTime, humanize, money, pct } from "@/lib/format";
 import { useApi, useHotkeys } from "@/lib/hooks";
@@ -60,7 +60,12 @@ export default function InboxPage() {
   const initial = useRef<string | null>(null);
 
   const list = useApi(() => listInbox({ status: filter === "all" ? "all" : "open", mine: filter === "mine" }), [filter]);
-  const items = useMemo(() => list.data ?? [], [list.data]);
+  // Decisions first, then heads-ups; the list keeps the server's order inside each group.
+  const items = useMemo(() => {
+    const all = list.data ?? [];
+    return [...all.filter((i) => i.kind !== "flag"), ...all.filter((i) => i.kind === "flag")];
+  }, [list.data]);
+  const firstFlag = items.findIndex((i) => i.kind === "flag");
 
   useEffect(() => {
     initial.current = new URLSearchParams(window.location.search).get("item");
@@ -158,7 +163,7 @@ export default function InboxPage() {
       <section className={clsx("flex w-full min-w-0 flex-col border-r border-line md:w-[380px] md:shrink-0 lg:w-[420px]", showDetail && "hidden md:flex")}>
         <div className="flex items-end justify-between gap-2 px-4 pt-6 pb-4">
           <div>
-            <h1 className="text-[22px] leading-7 font-medium">Agent Inbox</h1>
+            <h1 className="text-[22px] leading-7 font-medium">Inbox</h1>
             <p className="mt-1 text-[13px] text-fg-subtle">{list.data ? (filter === "all" ? `${items.length} items` : items.length ? `${items.length} waiting for a person` : "Nothing waiting") : "\u00a0"}</p>
           </div>
           <Tabs<Filter>
@@ -187,8 +192,12 @@ export default function InboxPage() {
             />
           ) : (
             <ul>
-              {items.map((i) => (
-                <InboxRow key={i.id} item={i} active={i.id === selectedId} onClick={() => select(i.id)} />
+              {items.map((i, n) => (
+                <Fragment key={i.id}>
+                  {n === 0 && i.kind !== "flag" ? <GroupLabel>To approve</GroupLabel> : null}
+                  {n === firstFlag ? <GroupLabel>Heads-ups</GroupLabel> : null}
+                  <InboxRow item={i} active={i.id === selectedId} onClick={() => select(i.id)} />
+                </Fragment>
               ))}
             </ul>
           )}
@@ -639,12 +648,16 @@ function Detail({
   );
 }
 
+function GroupLabel({ children }: { children: ReactNode }) {
+  return <li className="sticky top-0 z-[1] border-b border-line bg-bg-subtle/95 px-4 py-1.5 text-[12px] font-medium text-fg-subtle backdrop-blur">{children}</li>;
+}
+
 type Stamp = "approved" | "approved with changes" | "rejected" | "dismissed" | string;
 
 const STAMP_TONE: Record<string, string> = {
   approved: "text-ok",
   "approved with changes": "text-ok",
-  rejected: "text-rule",
+  rejected: "text-danger",
   dismissed: "text-ink",
 };
 
@@ -662,48 +675,39 @@ function Voucher({
   checker: string | null;
   stamp: Stamp | null;
 }) {
-  const preparer = item.source_type === "agent" ? `${humanize(item.source)} agent` : isAssistant(item) ? assistantLabel(item) : `Rule ${humanize(item.source)}`;
-  const level = item.autonomy ? LEVEL_INFO[item.autonomy as keyof typeof LEVEL_INFO] : undefined;
-  const lines: [string, ReactNode, string?][] = [
-    ["Confidence", conf !== null ? pct(conf) : "Not scored", conf !== null && conf < 0.6 ? "text-warn" : undefined],
-    ["Autonomy", item.autonomy ? `${item.autonomy}${level ? `, ${level.name.toLowerCase()}` : ""}` : "None"],
-    ["Approvals", `${item.approvals.length} of ${item.required_count}`],
-  ];
-  if (item.command) lines.push(["Will run", item.command]);
+  const preparer = item.source_type === "agent" ? `${humanize(item.source)} agent` : isAssistant(item) ? assistantLabel(item) : `Rule: ${humanize(item.source)}`;
+  const lines: [string, ReactNode, string?][] = [];
+  if (item.command) lines.push(["If you approve", actionText(item.command)]);
+  if (conf !== null) lines.push(["How sure the agent is", pct(conf), conf < 0.6 ? "text-warn" : undefined]);
+  if (item.required_count > 1 || item.approvals.length) lines.push(["Approvals", `${item.approvals.length} of ${item.required_count}`]);
   return (
-    <article className="voucher relative overflow-hidden rounded-xl border border-line anim-rise" aria-label="Proposal">
-      <span aria-hidden className="absolute inset-y-0 left-7 w-[5px] border-x border-rule/70" />
-      <div className="py-5 pr-5 pl-12 md:pr-6">
-        <div className="flex items-center justify-between gap-3 font-mono text-[12px] text-fg-subtle">
-          <span>
-            {injection ? "Security flag" : item.kind === "flag" ? "Flag" : "Proposal"} No. {item.id.slice(0, 8)}
-          </span>
-          <span title={dateTime(item.created_at)}>{dateTime(item.created_at)}</span>
+    <article className="relative overflow-hidden rounded-xl border border-line bg-bg-elevated anim-rise" aria-label={item.kind === "flag" ? "Heads-up" : "Proposal"}>
+      <div className="p-5 md:p-6">
+        <div className="flex items-center justify-between gap-3 text-[13px] text-fg-subtle">
+          <span>{injection ? "Security warning" : item.kind === "flag" ? "Heads-up" : "Needs your approval"}</span>
+          <span title={dateTime(item.created_at)}>{agoText(item.created_at)}</span>
         </div>
-        <h2 className="mt-3 text-[20px] leading-7 font-medium text-pretty">{item.title}</h2>
-        {item.summary ? <p className="mt-2 max-w-[60ch] text-[14px] text-fg-muted">{item.summary}</p> : null}
-        {item.amount ? (
-          <div className="mt-5">
-            <div className="text-[12px] text-fg-subtle">Amount</div>
-            <div className="mt-1 font-mono text-[32px] leading-none tabular-nums">{money(item.amount)}</div>
-          </div>
+        <h2 className="mt-2 text-[20px] leading-7 font-medium text-pretty">{item.title}</h2>
+        {item.summary ? <p className="mt-2 max-w-[62ch] text-[14px] leading-6 text-fg-muted">{item.summary}</p> : null}
+        {item.amount ? <div className="mt-5 text-[30px] leading-none font-medium tracking-tight tabular-nums">{money(item.amount)}</div> : null}
+        {lines.length ? (
+          <dl className="mt-5 border-t border-line">
+            {lines.map(([k, v, tone]) => (
+              <div key={k} className="flex min-h-10 items-center justify-between gap-4 border-b border-line py-2 text-[14px]">
+                <dt className="text-fg-subtle">{k}</dt>
+                <dd className={clsx("text-right tabular-nums", tone ?? "text-fg")}>{v}</dd>
+              </div>
+            ))}
+          </dl>
         ) : null}
-        <dl className="mt-5 border-t border-paper-line">
-          {lines.map(([k, v, tone]) => (
-            <div key={k} className="flex h-9 items-center justify-between gap-4 border-b border-paper-line text-[13px]">
-              <dt className="text-fg-subtle">{k}</dt>
-              <dd className={clsx("truncate font-mono tabular-nums", tone ?? "text-fg")}>{v}</dd>
-            </div>
-          ))}
-        </dl>
-        <div className="mt-6 grid grid-cols-2 gap-6 text-[12px]">
+        <div className="mt-5 grid grid-cols-2 gap-6 text-[13px]">
           <div>
-            <div className="truncate border-b border-fg-subtle/40 pb-1 text-[14px]">{preparer}</div>
-            <div className="mt-1 text-fg-subtle">Prepared by</div>
+            <div className="text-fg-subtle">Prepared by</div>
+            <div className="mt-0.5 truncate">{preparer}</div>
           </div>
           <div>
-            <div className="h-[25px] truncate border-b border-fg-subtle/40 pb-1 text-[14px]">{checker ?? (item.status === "open" ? "" : item.approvals.map((a) => a.label).join(", "))}</div>
-            <div className="mt-1 text-fg-subtle">Checked by</div>
+            <div className="text-fg-subtle">Checked by</div>
+            <div className="mt-0.5 truncate">{checker ?? (item.status === "open" ? <span className="text-fg-subtle">You, once you decide</span> : item.approvals.map((a) => a.label).join(", ") || "—")}</div>
           </div>
         </div>
       </div>
@@ -722,6 +726,45 @@ function Voucher({
       ) : null}
     </article>
   );
+}
+
+/** What a command does, in a few plain words, for the person deciding. */
+const ACTIONS: Record<string, string> = {
+  "o2c.record_payment": "Records the money received against the customer's invoices",
+  "o2c.create_sales_order": "Creates the sales order",
+  "o2c.submit_sales_order": "Confirms the sales order",
+  "o2c.send_quote": "Emails the quote to the customer",
+  "o2c.send_reminder": "Emails a payment reminder to the customer",
+  "o2c.set_credit_hold": "Puts the customer on credit hold",
+  "o2c.set_credit_limit": "Changes the customer's credit limit",
+  "p2p.submit_bill": "Books the supplier bill",
+  "p2p.pay_bills": "Records the supplier payments made at the bank",
+  "p2p.record_payment": "Records the supplier payment made at the bank",
+  "gst.generate_irn": "Sends the invoice to the e-invoice portal for an IRN",
+  "gst.prepare_einvoice": "Prepares the e-invoice",
+  "gst.resolve_2b_line": "Matches the bill with the supplier's GSTR-2B entry",
+  "gl.lock_period": "Locks the month so no one can post into it",
+  "o2c.create_quote": "Drafts the quote",
+  "o2c.create_customer": "Adds the customer",
+  "o2c.create_item": "Adds the item",
+  "p2p.create_bill": "Drafts the supplier bill",
+  "p2p.create_purchase_order": "Drafts the purchase order",
+  "p2p.create_supplier": "Adds the supplier",
+  "p2p.set_supplier_bank": "Changes the supplier's bank details",
+  "inv.submit_stock_entry": "Posts the stock entry",
+  "hr.create_payroll_run": "Prepares this month's payroll",
+  "proj.create_invoice": "Drafts the project invoice",
+  "conn.auto_match_bank": "Ticks off bank lines that match the books",
+  "gl.post_journal": "Posts the journal",
+  "inv.create_stock_entry": "Drafts the stock entry",
+  "mfg.create_work_order": "Drafts the work order",
+  "conn.match_bank_line": "Ticks off the bank line against the books",
+};
+
+function actionText(command: string): string {
+  if (ACTIONS[command]) return ACTIONS[command];
+  const words = command.split(".").pop()!.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function show(v: unknown, lookups: Lookups): string {

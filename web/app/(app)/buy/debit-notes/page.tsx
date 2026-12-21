@@ -36,7 +36,7 @@ export default function DebitNotesPage() {
   if (!allowed) {
     return (
       <div>
-        <PageHeader title="Buy">
+        <PageHeader title="Purchases">
           <BuyTabs className="mt-4 -mb-1" />
         </PageHeader>
         <EmptyState title="You don't have access to supplier bills" hint="Ask an admin for a role that can see them." />
@@ -46,7 +46,7 @@ export default function DebitNotesPage() {
 
   return (
     <div>
-      <PageHeader title="Buy" subtitle="Debit notes reduce what you owe a supplier: for goods sent back, a price the supplier lowered, or a discount after the bill.">
+      <PageHeader title="Purchases">
         {off ? null : <BuyTabs className="mt-4 -mb-1" />}
       </PageHeader>
 

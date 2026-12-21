@@ -55,7 +55,6 @@ function Gstr3bView() {
     <div>
       <PageHeader
         title="GST"
-        subtitle="GSTR-3B: the month's summary return and how its tax is paid, from the books."
         actions={
           <>
             <Button onClick={download} loading={downloading} disabled={!d}>

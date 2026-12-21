@@ -25,7 +25,7 @@ export default function ApprovalRulesPage() {
   if (!allowed) {
     return (
       <div>
-        <PageHeader title="Setup" />
+        <PageHeader title="Settings" />
         <EmptyState title="You don't have access to settings" hint="Ask an admin for a role that can read the company settings." />
       </div>
     );
@@ -36,7 +36,7 @@ export default function ApprovalRulesPage() {
 
   return (
     <div>
-      <PageHeader title="Setup" subtitle="Who signs off what. A rule names a command, a condition on its input and the roles that may approve it.">
+      <PageHeader title="Settings">
         <SetupTabs className="mt-4 -mb-1" />
       </PageHeader>
 

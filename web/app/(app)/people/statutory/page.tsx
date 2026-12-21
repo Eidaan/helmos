@@ -49,7 +49,7 @@ export default function StatutoryPage() {
 
   return (
     <div>
-      <PageHeader title="People" subtitle="PF, ESI, professional tax and TDS that each posted payroll owes, and what has been paid against it.">
+      <PageHeader title="People">
         {off ? null : <PeopleTabs className="mt-4 -mb-1" />}
       </PageHeader>
 

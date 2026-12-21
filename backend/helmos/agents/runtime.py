@@ -47,6 +47,7 @@ from ..kernel.config import LEVELS, AgentActionConfig, AgentConfig
 from ..kernel.context import Ctx, agent_actor
 from ..kernel.errors import HelmosError, InvalidInput
 from ..kernel.models import AgentAction, AgentRun, AgentStep, InboxItem
+from ..kernel.money import inr
 from .base import AGENTS, AgentCtx, Flag, Plan, Proposal, Trigger
 from .guard import Guard, Screen
 from .llm import LLMClient
@@ -218,25 +219,25 @@ def _executed_today(ctx: Ctx, agent: str, command: str) -> int:
 
 def _limits(ctx: Ctx, agent: str, p: Proposal, act: AgentActionConfig, amount: Decimal | None) -> str | None:
     if p.confidence < act.min_confidence:
-        return f"confidence {p.confidence:.2f} is below {act.min_confidence:.2f}"
+        return f"the agent is {p.confidence:.0%} sure and needs {act.min_confidence:.0%} to act on its own"
     if act.max_amount is not None and amount is not None and amount > act.max_amount:
-        return f"amount Rs {amount:,.0f} is above the agent's limit of Rs {act.max_amount:,.0f}"
+        return f"{inr(round(amount))} is above this agent's limit of {inr(round(act.max_amount))}"
     if act.daily_cap is not None and _executed_today(ctx, agent, p.command) >= act.daily_cap:
-        return f"daily cap of {act.daily_cap} reached"
+        return f"the agent has done this {act.daily_cap} times today, its daily cap"
     return None
 
 
 def _may_run(level: str, spec: commands.CommandSpec) -> tuple[bool, str]:
     if level == "L1":
-        return False, "suggest-only (L1)"
+        return False, "this agent only suggests, so a person decides every time"
     if spec.stage == "draft":
-        return True, f"draft allowed at {level}"
+        return True, f"drafts are allowed at {level}"
     if level == "L2":
-        return False, "commits need a person at L2"
+        return False, "this agent may prepare drafts, but a person confirms anything that posts or sends"
     if spec.effect == "destructive":
-        return False, "destructive actions always need a person"
+        return False, "cancelling or deleting always needs a person"
     if spec.effect == "external" and level != "L4":
-        return False, "external effects need a person below L4"
+        return False, "anything that leaves the company needs a person"
     return True, f"allowed at {level}"
 
 
@@ -264,7 +265,7 @@ def _to_inbox(
         source_type="agent",
         source=agent,
         title=(title or p.command)[:300],
-        summary=f"{p.reason}. Waiting because {reason}.",
+        summary=f"{p.reason.rstrip('. ')}.",
         command=p.command if kind == "approval" else None,
         payload=audit.jsonable(payload),
         evidence=audit.jsonable({**p.evidence, "why_waiting": reason}),

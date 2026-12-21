@@ -31,6 +31,7 @@ from sqlalchemy import delete, func, select
 from ...kernel.commands import command
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState, NotFound
+from ...kernel.money import inr
 from ...kernel.numbering import next_number
 from ..gst.models import Gstr2bLine, InwardInvoice
 from ..gst.recon import number_key
@@ -608,7 +609,7 @@ def evaluate(ctx: Ctx, bill: PurchaseBill) -> dict[str, Any]:
             {
                 "line": None,
                 "kind": "total",
-                "text": f"the supplier's total Rs {Decimal(stated):,.2f} differs from the lines' Rs {bill.grand_total:,.2f}",
+                "text": f"the supplier's total {inr(Decimal(stated))} differs from the lines' {inr(bill.grand_total)}",
             }
         )
     status = "no_order" if order_lines == 0 and bill.po_id is None else ("exceptions" if exceptions else "matched")
@@ -959,7 +960,7 @@ def submit_bill(ctx: Ctx, inp: S.BillRef) -> dict[str, Any]:
     lines.append(gl.Line(m["payable"], credit=bill.payable, party_type="supplier", party_id=s.id))
     memo = f"Bill {bill.number}: {s.name} invoice {bill.supplier_invoice_no}"
     if bill.tds_amount > 0:
-        memo += f" (TDS {bill.tds_section} Rs {bill.tds_amount:,.2f})"
+        memo += f" (TDS {bill.tds_section} {inr(bill.tds_amount)})"
     je = gl.post(ctx, on=bill.date, memo=memo[:500], lines=lines, source_type="purchase_bill", source_id=str(bill.id))
     bill.journal_entry_id = je.id
     for ln in bill.lines:
@@ -1154,7 +1155,7 @@ def _payment_vars(ctx: Ctx, inp: S.RecordSupplierPayment) -> dict[str, Any]:
     doc_type="supplier_payment",
     rule_vars=_payment_vars,
     amount=lambda ctx, inp: inp.amount,
-    title=lambda ctx, inp: f"Record payment of Rs {inp.amount:,.2f} to {ps.supplier(ctx, inp.supplier_id).name}",
+    title=lambda ctx, inp: f"Record payment of {inr(inp.amount)} to {ps.supplier(ctx, inp.supplier_id).name}",
 )
 def record_payment(ctx: Ctx, inp: S.RecordSupplierPayment) -> dict[str, Any]:
     """Record money paid to a supplier and settle bills with it (earliest due first unless allocations are given)."""
@@ -1215,7 +1216,7 @@ def _pay_bills_title(ctx: Ctx, inp: S.PayBills) -> str:
     bills = _bills(ctx, inp.bill_ids)
     total = sum((b.outstanding for b in bills), Z)
     sups = {b.supplier_id for b in bills}
-    return f"Pay {len(bills)} bill{'s' if len(bills) != 1 else ''} to {len(sups)} supplier{'s' if len(sups) != 1 else ''} (Rs {total:,.2f})"
+    return f"Pay {len(bills)} bill{'s' if len(bills) != 1 else ''} to {len(sups)} supplier{'s' if len(sups) != 1 else ''} ({inr(total)})"
 
 
 @command(

@@ -64,7 +64,6 @@ function Payroll() {
     <div>
       <PageHeader
         title="People"
-        subtitle="Monthly payroll runs. A draft posts nothing until it is submitted; paid runs are closed."
         actions={
           off ? null : (
             <Button variant="primary" onClick={() => setPreparing(true)} disabled={!canPrepare} kbd="N" title={canPrepare ? undefined : "Your role can't prepare payroll"}>

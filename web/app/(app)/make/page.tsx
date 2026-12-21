@@ -52,14 +52,14 @@ export default function MakeOverviewPage() {
       <LoadingRows rows={8} />
     ) : canPlan ? (
       <div>
-        <PageHeader title="Make" subtitle="What to make and what it needs." />
+        <PageHeader title="Production" />
         <div className="space-y-6 px-5 py-6 md:px-8">
           <PlanCards plan={plan} horizon={horizon} setHorizon={setHorizon} canCreate={canCreate} />
         </div>
       </div>
     ) : (
       <div>
-        <PageHeader title="Make" />
+        <PageHeader title="Production" />
         <EmptyState title="You don't have access to manufacturing" hint="Ask an admin for a role that can see work orders, bills of materials or the production plan." />
       </div>
     );
@@ -72,8 +72,7 @@ export default function MakeOverviewPage() {
   return (
     <div>
       <PageHeader
-        title="Make"
-        subtitle="What to make, what it needs and what it cost."
+        title="Production"
         actions={
           off ? null : (
             <Button variant="primary" onClick={() => setCreating(true)} disabled={!canCreate} kbd="N" title={canCreate ? undefined : "Your role can't create work orders"}>

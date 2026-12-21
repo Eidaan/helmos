@@ -30,7 +30,7 @@ export function SetupTabs({ className }: { className?: string }) {
   const { can } = useSession();
   const sections = useMemo(() => SETUP_SECTIONS.filter((s) => can(s.perm)), [can]);
   const value = SETUP_SECTIONS.find((s) => s.value !== "/setup" && (pathname === s.value || pathname.startsWith(`${s.value}/`)))?.value ?? "/setup";
-  return <Tabs className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
+  return <Tabs variant="line" className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
 }
 
 /* ------------------------------------------------------------------ command outcomes */

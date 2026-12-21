@@ -4,73 +4,73 @@
 
 /*
   Direction
-  Product: an approval desk where a small Indian business checks, edits or rejects what its ERP agents propose, with the evidence beside it.
-  Character: exact, accountable, unhurried.
-  World: the counting house. Bound ledgers, carbon-copy vouchers, ruled paper with a red margin, the checker's rubber stamp.
-  Moment: the proposal in the Agent Inbox is set as a voucher slip; approving it stamps it.
-  Signature: the double margin rule of a ledger page, used on the voucher and the selected inbox row only.
+  Product: books, stock and sales for a small Indian business, where agents prepare the entries and a person signs them off.
+  Character: calm, exact, plain-spoken.
+  World: a well-kept office ledger and a bank passbook; ink on good paper.
+  Moments: the figures and charts on Today, and the approval card in the Inbox.
+  Signature: an ink-blue tick for what a person approved.
 */
 :root {
   --bg: #ffffff;
-  --bg-subtle: #fafafa;
-  --bg-muted: #f1f1f2;
-  --bg-hover: #f6f6f7;
+  --bg-subtle: #f7f7f6;
+  --bg-muted: #efefed;
+  --bg-hover: #f3f3f1;
   --bg-elevated: #ffffff;
-  --fg: #171717;
-  --fg-muted: #525252;
-  --fg-subtle: #737373;
-  --line: #ececec;
-  --line-strong: #dcdcdc;
-  --accent: #c2410c;
-  --accent-hover: #9a3412;
-  --accent-soft: #fff3ec;
+  --fg: #18181b;
+  --fg-muted: #52525b;
+  --fg-subtle: #75757d;
+  --line: #e8e8e5;
+  --line-strong: #d4d4d0;
+  --accent: #2747b8;
+  --accent-hover: #1e3a99;
+  --accent-soft: #eef1fb;
   --accent-fg: #ffffff;
-  --paper: #fdfbf7;
-  --paper-line: #ece6da;
-  --rule: #d4533a;
-  --ink: #1f3a8a;
-  --ok: #15803d;
-  --ok-soft: #eff8f1;
-  --warn: #b45309;
-  --warn-soft: #fdf6e9;
-  --danger: #c8282d;
-  --danger-soft: #fdf1f1;
-  --info: #1d4ed8;
-  --info-soft: #eff3fe;
-  --ring: rgba(194, 65, 12, 0.35);
-  --overlay: rgba(23, 23, 23, 0.32);
+  --paper: #fcfcfb;
+  --paper-line: #ececea;
+  --rule: #2747b8;
+  --ink: #2747b8;
+  --ok: #17803d;
+  --ok-soft: #eef7f1;
+  --warn: #a8570a;
+  --warn-soft: #fbf4e8;
+  --danger: #c0262d;
+  --danger-soft: #fcf0f0;
+  --info: #2747b8;
+  --info-soft: #eef1fb;
+  --ring: rgba(39, 71, 184, 0.28);
+  --overlay: rgba(24, 24, 27, 0.32);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: light;
 }
 
 .dark {
-  --bg: #141415;
-  --bg-subtle: #0f0f10;
-  --bg-muted: #232325;
-  --bg-hover: #1c1c1e;
-  --bg-elevated: #19191b;
-  --fg: #ededed;
-  --fg-muted: #a1a1a6;
-  --fg-subtle: #85858b;
-  --line: #242426;
-  --line-strong: #313134;
-  --accent: #f07a3c;
-  --accent-hover: #f59561;
-  --accent-soft: #2a1a10;
-  --accent-fg: #1a0d05;
-  --paper: #1c1a18;
-  --paper-line: #2c2925;
-  --rule: #c2523c;
-  --ink: #9db4ff;
+  --bg: #131315;
+  --bg-subtle: #0e0e10;
+  --bg-muted: #222225;
+  --bg-hover: #1b1b1e;
+  --bg-elevated: #18181b;
+  --fg: #ececee;
+  --fg-muted: #a3a3aa;
+  --fg-subtle: #85858d;
+  --line: #25252a;
+  --line-strong: #323238;
+  --accent: #8ea6ff;
+  --accent-hover: #a9bbff;
+  --accent-soft: #171e36;
+  --accent-fg: #0c1430;
+  --paper: #18181b;
+  --paper-line: #2a2a2f;
+  --rule: #8ea6ff;
+  --ink: #8ea6ff;
   --ok: #4cc38a;
   --ok-soft: #10231a;
   --warn: #f2b84b;
   --warn-soft: #2a2110;
   --danger: #e5484d;
   --danger-soft: #2c1313;
-  --info: #7aa2ff;
-  --info-soft: #141c33;
-  --ring: rgba(240, 122, 60, 0.4);
+  --info: #8ea6ff;
+  --info-soft: #171e36;
+  --ring: rgba(142, 166, 255, 0.4);
   --overlay: rgba(0, 0, 0, 0.55);
   color-scheme: dark;
 }
@@ -104,7 +104,9 @@
   --color-rule: var(--rule);
   --color-ink: var(--ink);
   --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* Figures and document numbers use the interface face with tabular figures; real code keeps a mono. */
+  --font-mono: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-code: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 html,
@@ -132,9 +134,18 @@ body {
   color: var(--fg);
 }
 
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+code,
+pre,
+kbd {
+  font-family: var(--font-code);
+}
+
 .num {
-  font-family: var(--font-mono);
-  font-size: 13px;
+  font-family: var(--font-sans);
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;

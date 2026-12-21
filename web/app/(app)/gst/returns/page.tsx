@@ -34,7 +34,6 @@ export default function ReturnsPage() {
     <div>
       <PageHeader
         title="GST"
-        subtitle="GSTR-1 and GSTR-3B for the last 12 months: when each was due and when it was filed."
         actions={
           canFile ? (
             <Button variant="primary" onClick={() => setFiling(rows.find((r) => r.status !== "filed") ?? rows[0] ?? null)} disabled={!rows.length}>

@@ -32,7 +32,7 @@ export default function TdsPage() {
   if (!allowed) {
     return (
       <div>
-        <PageHeader title="Buy">
+        <PageHeader title="Purchases">
           <BuyTabs className="mt-4 -mb-1" />
         </PageHeader>
         <EmptyState title="You don't have access to TDS" hint="Ask an admin for a role that can see tax deducted from suppliers." />
@@ -46,7 +46,7 @@ export default function TdsPage() {
 
   return (
     <div>
-      <PageHeader title="Buy" subtitle="Tax deducted at source from supplier bills, by month, and when it has to reach the government.">
+      <PageHeader title="Purchases">
         {off ? null : <BuyTabs className="mt-4 -mb-1" />}
       </PageHeader>
 

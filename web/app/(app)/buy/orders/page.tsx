@@ -81,7 +81,7 @@ function Orders() {
   if (!allowed) {
     return (
       <div>
-        <PageHeader title="Buy">
+        <PageHeader title="Purchases">
           <BuyTabs className="mt-4 -mb-1" />
         </PageHeader>
         <EmptyState title="You don't have access to purchase orders" hint="Ask an admin for a role that can see them." />
@@ -92,8 +92,7 @@ function Orders() {
   return (
     <div>
       <PageHeader
-        title="Buy"
-        subtitle="Purchase orders placed with suppliers, and how much of each has arrived."
+        title="Purchases"
         actions={
           off ? null : (
             <Button variant="primary" onClick={() => setCreating(true)} disabled={!canCreate} kbd="N" title={canCreate ? undefined : "Your role can't create purchase orders"}>

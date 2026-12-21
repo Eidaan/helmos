@@ -24,6 +24,7 @@ from sqlalchemy import func, select
 
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState, NotFound
+from ...kernel.money import inr
 from ...kernel.numbering import fiscal_year
 from ..ledger.models import Account
 from ..ledger.service import seed_accounts
@@ -175,10 +176,12 @@ def tds_for(
         limit = conf.annual or Z
         base = min(taxable, max(year - limit, Z))  # earlier bills already carried their own excess
         if base <= 0:
-            return TdsResult(section, rate, Z, Z, f"{section}: the year's purchases are within Rs {limit:,.0f}", detail)
+            return TdsResult(
+                section, rate, Z, Z, f"{section}: the year's purchases are within {inr(round(limit))}", detail
+            )
         amount = money(base * rate / 100)
         return TdsResult(
-            section, rate, base, amount, f"{section} at {rate}% on Rs {base:,.2f} above the yearly limit", detail
+            section, rate, base, amount, f"{section} at {rate}% on {inr(base)} above the yearly limit", detail
         )
     over_single = conf.single is not None and taxable > conf.single
     over_annual = conf.annual is not None and year > conf.annual
@@ -190,7 +193,7 @@ def tds_for(
         # The year just went over the limit: earlier bills with nothing deducted are taxed now.
         catch_up = before - taxed_before
         base += catch_up
-        note += f", including Rs {catch_up:,.2f} of earlier bills this year that had nothing deducted"
+        note += f", including {inr(catch_up)} of earlier bills this year that had nothing deducted"
     if not s.pan:
         note += " (no PAN on record, so the higher rate applies)"
     amount = money(base * rate / 100)

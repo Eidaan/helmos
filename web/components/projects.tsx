@@ -33,7 +33,7 @@ export function ProjectsTabs({ className }: { className?: string }) {
   const router = useRouter();
   const sections = useProjectSections();
   const value: ProjectsTab = pathname.startsWith("/projects/time") ? "/projects/time" : "/projects";
-  return <Tabs className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
+  return <Tabs variant="line" className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
 }
 
 /* ------------------------------------------------------------------ projects off */

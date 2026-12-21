@@ -71,7 +71,6 @@ export default function AuditPage() {
     <div>
       <PageHeader
         title="Audit trail"
-        subtitle="Every command, by a person or an agent, in a hash-chained log."
         actions={
           <Button onClick={runVerify} loading={verifying}>
             <ShieldCheck className="size-3.5" /> Verify chain

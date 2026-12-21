@@ -61,7 +61,6 @@ function Sales() {
     <div>
       <PageHeader
         title="Sales"
-        subtitle="Quotes, orders, invoices and money in."
         actions={
           <>
             {tab === "payments" || tab === "invoices" ? (
@@ -75,7 +74,7 @@ function Sales() {
           </>
         }
       >
-        <Tabs className="mt-4 -mb-1" value={tab} onChange={setTab} tabs={TABS} />
+        <Tabs variant="line" className="mt-5" value={tab} onChange={setTab} tabs={TABS} />
       </PageHeader>
 
       <div key={`${tab}-${version}`}>
