@@ -389,7 +389,7 @@ function ResultView({ result }: { result: Result }) {
     <Outcome
       icon={<Clock className="size-5 text-warn" />}
       title={result.step === "create" ? "Waiting for approval" : `${result.so?.number ?? "Order"} created, confirmation waiting for approval`}
-      body={result.rules.length ? result.rules.join(" ") : "An approval rule applies. It's in the Agent Inbox for the right person."}
+      body={result.rules.length ? result.rules.join(" ") : "An approval rule applies. It's in the Inbox for the right person."}
     >
       <div className="flex flex-wrap gap-4">
         {result.inboxItemId ? (

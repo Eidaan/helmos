@@ -44,7 +44,7 @@ interface Entry {
 }
 
 const PAGES: Entry[] = [
-  { id: "p-inbox", group: "Pages", label: "Agent Inbox", href: "/", icon: <Inbox className="size-4" />, keywords: "home approvals" },
+  { id: "p-inbox", group: "Pages", label: "Inbox", href: "/", icon: <Inbox className="size-4" />, keywords: "home approvals" },
   { id: "p-today", group: "Pages", label: "Today", href: "/today", icon: <LayoutDashboard className="size-4" />, keywords: "dashboard numbers" },
   { id: "p-quotes", group: "Pages", label: "Quotes", href: "/sales?tab=quotes", icon: <FileText className="size-4" /> },
   { id: "p-orders", group: "Pages", label: "Sales orders", href: "/sales?tab=sales_orders", icon: <FileText className="size-4" />, keywords: "so" },

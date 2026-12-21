@@ -100,7 +100,7 @@ export default function TodayPage() {
         </div>
 
         <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
-          <Card title="Receivables ageing" actions={ageing.data ? <span className="text-[12px] text-fg-subtle">as of {date(ageing.data.as_of)}</span> : null}>
+          <Card title="Who owes you, by age" actions={ageing.data ? <span className="text-[12px] text-fg-subtle">as of {date(ageing.data.as_of)}</span> : null}>
             {ageing.error ? (
               <ErrorState error={ageing.error} onRetry={ageing.reload} compact />
             ) : !ageing.data ? (
@@ -115,7 +115,7 @@ export default function TodayPage() {
             )}
           </Card>
 
-          <Card title="Oldest overdue invoices" actions={<Link href="/sales?tab=invoices" className="text-[12px] text-fg-muted hover:text-fg">All invoices</Link>}>
+          <Card title="Late invoices" actions={<Link href="/sales?tab=invoices" className="text-[12px] text-fg-muted hover:text-fg">All invoices</Link>}>
             {!t ? (
               <div className="space-y-2 p-4">
                 {Array.from({ length: 5 }).map((_, i) => (

@@ -144,7 +144,7 @@ export function StatusBadge({ status, overdue }: { status: string; overdue?: boo
 
 export const LEVEL_INFO: Record<Level, { name: string; short: string; long: string }> = {
   L0: { name: "Off", short: "Off", long: "The agent does not do this. Its proposals are dropped." },
-  L1: { name: "Suggest", short: "Suggests", long: "Every proposal waits in the Agent Inbox for a person to decide." },
+  L1: { name: "Suggest", short: "Suggests", long: "Every proposal waits in the Inbox for a person to decide." },
   L2: {
     name: "Draft",
     short: "Drafts",

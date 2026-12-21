@@ -6,41 +6,41 @@ import { InboxPreview } from "@/components/landing/inbox-preview";
 import { LogoMark } from "@/components/logo";
 
 export const metadata: Metadata = {
-  title: { absolute: "Helmos, the ERP where agents draft and people approve" },
+  title: { absolute: "Helmos, books and billing that prepare themselves" },
   description:
-    "Open-source ERP for Indian small businesses: GST-ready books, sales, buying, stock, manufacturing, payroll and projects. Agents draft the routine work; a person approves it in the Agent Inbox.",
+    "Accounts, GST, sales, purchases, stock and payroll for Indian small businesses. Helmos prepares the routine entries and you approve them in one inbox.",
 };
 
 const GITHUB = "https://github.com/Eidaan/helmos";
 
 const STEPS = [
   {
-    title: "Agents propose",
-    body: "Each agent reads what comes in, like a supplier's emailed bill, a bank statement or last month's timesheets, and drafts the same command a person would run. It shows the evidence it used and how sure it is.",
+    title: "It reads what comes in",
+    body: "A supplier's bill, a bank statement, an order email. Helmos prepares the entry you would have typed, and shows what it checked.",
   },
   {
-    title: "Rules decide who approves",
-    body: "An autonomy level from L0 to L4 and your approval matrix decide whether a draft runs on its own or waits in the Agent Inbox for an accountant, a finance head or an admin.",
+    title: "You approve in one place",
+    body: "Each entry waits in your inbox until the right person says yes. You decide which small, routine ones can go through on their own.",
   },
   {
-    title: "Every step is on the record",
-    body: "Proposals keep their evidence, the reason they were routed and who signed them off. The audit log is an append-only hash chain you can check at any time.",
+    title: "Nothing happens without a record",
+    body: "Every entry keeps what it was based on, who approved it and when. Old records can't be quietly changed.",
   },
   {
-    title: "Agents never move money",
-    body: "Helmos records payments made at the bank. A payment run is a draft for a person, and a supplier's bank details change only with a finance head.",
+    title: "It never moves money",
+    body: "Helmos records payments you make at the bank. A supplier's bank details change only when a senior person confirms it.",
   },
 ];
 
 const MODULES = [
-  { name: "Books and GST", covers: "Chart of accounts by industry, journals, month-end close, e-invoice JSON, GSTR-1 and GSTR-2B matching", agents: "Books watch, GST watch" },
-  { name: "Sales", covers: "Quotes, sales orders, deliveries, GST invoices, receipts and reminders for overdue invoices", agents: "Order intake, collections" },
-  { name: "Buying", covers: "Suppliers, purchase orders, bills matched three ways, TDS by section, MSME due dates", agents: "Bill intake, payables watch" },
-  { name: "Stock", covers: "Warehouses, transfers, batches with expiry dates, FIFO or moving average valuation", agents: "Reorder planner, expiry watcher" },
-  { name: "Manufacturing", covers: "Bills of materials, cost roll-up, work orders, work in progress and variance", agents: "Production planner" },
+  { name: "Accounts and GST", covers: "Ledgers, journals, month-end close, e-invoices, GSTR-1, GSTR-3B and matching your purchase credit", agents: "Books watch, GST watch" },
+  { name: "Sales", covers: "Quotes, orders, deliveries, GST invoices, money received and reminders for late payers", agents: "Order intake, collections" },
+  { name: "Purchases", covers: "Suppliers, purchase orders, bills checked against what arrived, TDS and MSME due dates", agents: "Bill intake, payables watch" },
+  { name: "Stock", covers: "Warehouses, transfers, batches with expiry dates, stock counts and quality checks", agents: "Reorder planner, expiry watcher" },
+  { name: "Production", covers: "Recipes for what you make, work orders, machine time and what each batch really cost", agents: "Production planner" },
   { name: "Payroll", covers: "Salaries, leave, PF, ESI, professional tax by state and TDS on salary", agents: "Payroll prep" },
   { name: "Projects", covers: "Timesheets, milestones, budgets, billing on time and materials or a fixed price", agents: "Project watch" },
-  { name: "Banking", covers: "Statement import from any Indian bank, matching to the books, Tally masters import", agents: "Bank reco" },
+  { name: "Bank", covers: "Upload any Indian bank statement and match it to your books. Bring your data over from Tally", agents: "Bank match" },
 ];
 
 export default function WelcomePage() {
@@ -68,13 +68,13 @@ export default function WelcomePage() {
       <main>
         <section className="mx-auto grid w-full max-w-[1200px] items-center gap-12 px-5 pt-10 pb-20 md:px-8 lg:min-h-[calc(100dvh-4rem)] lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14 lg:pt-6">
           <div className="anim-rise">
-            <p className="text-[14px] text-fg-muted">For Indian small businesses, open source</p>
+            <p className="text-[14px] text-fg-muted">For Indian small businesses</p>
             <h1 className="mt-4 text-[36px] leading-[42px] font-medium tracking-[-0.02em] text-balance md:text-[48px] md:leading-[54px]">
-              An ERP where agents draft the work and a person approves it
+              Your books, billing and GST, prepared for you to approve
             </h1>
             <p className="mt-5 max-w-[48ch] text-[16px] leading-[26px] text-fg-muted">
-              Helmos keeps GST-ready books, sales, buying, stock, manufacturing, payroll and projects. Agents prepare the routine entries, and each one waits in
-              your Agent Inbox, with its evidence, until someone with the right role signs it off.
+              Helmos keeps accounts, sales, purchases, stock and payroll in one place. It drafts the routine entries, like a supplier&apos;s bill or a payment reminder, and
+              you approve each one from a single inbox.
             </p>
             <div className="mt-8">
               <HeroActions />
@@ -88,10 +88,9 @@ export default function WelcomePage() {
         <section id="how" className="border-t border-line">
           <div className="mx-auto w-full max-w-[1200px] px-5 py-20 md:px-8 md:py-28">
             <div className="max-w-[56ch]">
-              <h2 className="text-[28px] leading-9 font-medium tracking-[-0.01em]">How work moves through Helmos</h2>
+              <h2 className="text-[28px] leading-9 font-medium tracking-[-0.01em]">How it works</h2>
               <p className="mt-3 text-[16px] leading-[26px] text-fg-muted">
-                Agents are ordinary users with permissions. They never write to the database directly; they propose commands, and the same rules that govern people
-                decide what happens next.
+                Helmos works like a careful assistant. It prepares, you decide, and the same rules apply to it as to your staff.
               </p>
             </div>
             <ol className="mt-12 grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
@@ -109,25 +108,23 @@ export default function WelcomePage() {
         <section id="modules" className="border-t border-line bg-bg-subtle">
           <div className="mx-auto w-full max-w-[1200px] px-5 py-20 md:px-8 md:py-28">
             <div className="max-w-[60ch]">
-              <h2 className="text-[28px] leading-9 font-medium tracking-[-0.01em]">One set of books, eight modules</h2>
+              <h2 className="text-[28px] leading-9 font-medium tracking-[-0.01em]">Everything a small business keeps, in one place</h2>
               <p className="mt-3 text-[16px] leading-[26px] text-fg-muted">
-                Built from public Indian rules: CGST and SGST or IGST on every invoice, e-invoice JSON, GSTR-1 and 2B, TDS, PF, ESI and professional tax. Each module has
-                agents that watch it and draft what is due.
+                Built on public Indian rules for GST, TDS, PF, ESI and professional tax. Turn on only the parts you use.
               </p>
             </div>
 
             <div className="voucher relative mt-12 overflow-hidden rounded-xl border border-line">
-              <span aria-hidden className="absolute inset-y-0 left-6 w-[5px] border-x border-rule/70 md:left-8" />
-              <div className="hidden h-11 grid-cols-[180px_minmax(0,1fr)_220px] items-center gap-6 border-b border-paper-line pr-6 pl-14 text-[12px] text-fg-subtle md:grid md:pl-16">
+              <div className="hidden h-11 grid-cols-[180px_minmax(0,1fr)_220px] items-center gap-6 border-b border-paper-line pr-6 pl-5 text-[12px] text-fg-subtle md:grid md:pl-8">
                 <span>Module</span>
                 <span>What it keeps</span>
-                <span>Agents</span>
+                <span>Prepares for you</span>
               </div>
               <ul>
                 {MODULES.map((m) => (
                   <li
                     key={m.name}
-                    className="grid gap-1 border-b border-paper-line py-4 pr-5 pl-12 last:border-0 md:grid-cols-[180px_minmax(0,1fr)_220px] md:items-baseline md:gap-6 md:pr-6 md:pl-16"
+                    className="grid gap-1 border-b border-paper-line py-4 pr-5 pl-5 last:border-0 md:grid-cols-[180px_minmax(0,1fr)_220px] md:items-baseline md:gap-6 md:pr-6 md:pl-8"
                   >
                     <span className="text-[15px] font-medium">{m.name}</span>
                     <span className="text-[14px] leading-[22px] text-fg-muted">{m.covers}</span>
@@ -144,8 +141,8 @@ export default function WelcomePage() {
             <div className="max-w-[52ch]">
               <h2 className="text-[28px] leading-9 font-medium tracking-[-0.01em]">Open source, on your own server</h2>
               <p className="mt-3 text-[16px] leading-[26px] text-fg-muted">
-                Helmos is Apache-2.0. Run it with Docker on a machine you control, and the books stay in your own Postgres. Agents work without a language model, using
-                plain matching rules, and can use any OpenAI-compatible endpoint when you point them at one.
+                Helmos is free under the Apache-2.0 licence. Run it on your own machine and your books never leave it. It works without any AI service, and can use one
+                when you connect it.
               </p>
               <a href={GITHUB} rel="noreferrer" className="mt-6 inline-flex items-center gap-1 text-[15px] font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-accent">
                 github.com/Eidaan/helmos <ArrowUpRight className="size-4" strokeWidth={1.75} />

@@ -1013,7 +1013,7 @@ export const previewSetup = (text: string) => post<SetupPlan>("/setup/preview", 
 export const applySetup = (payload: { pack: string; overrides: Record<string, unknown>; reason: string }) =>
   runCommand<AppliedSetup>("setup.apply", payload);
 
-/** Hand the description to the Setup agent, which proposes setup.apply into the Agent Inbox. */
+/** Hand the description to the Setup agent, which proposes setup.apply into the Inbox. */
 export const sendToSetupAgent = (text: string) => runAgent("setup", { type: "manual", text });
 
 export const setApprovalRule = (payload: { rule: ApprovalRuleIn; reason: string } | { remove: string; reason: string }) =>

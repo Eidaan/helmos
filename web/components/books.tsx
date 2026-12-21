@@ -276,7 +276,7 @@ export function reportOutcome(toast: Toast, out: CommandOutcome<unknown>, done: 
     toast.show({
       tone: "info",
       title: "Sent for approval to a finance head",
-      body: out.rules.join(" ") || "It's in the Agent Inbox and runs once approved.",
+      body: out.rules.join(" ") || "It's in the Inbox and runs once approved.",
       href: out.inbox_item_id ? `/?item=${out.inbox_item_id}` : undefined,
       hrefLabel: "Open the inbox item",
     });

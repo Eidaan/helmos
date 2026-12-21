@@ -42,7 +42,7 @@ export function reportChange(toast: Toast, out: CommandOutcome<unknown>, done: {
     toast.show({
       tone: "info",
       title: "Waiting for approval",
-      body: out.rules.length ? `An approval rule applies (${out.rules.join(", ")}). It runs once approved.` : "It's in the Agent Inbox and runs once approved.",
+      body: out.rules.length ? `An approval rule applies (${out.rules.join(", ")}). It runs once approved.` : "It's in the Inbox and runs once approved.",
       href: out.inbox_item_id ? `/?item=${out.inbox_item_id}` : "/",
       hrefLabel: "Open the inbox item",
     });

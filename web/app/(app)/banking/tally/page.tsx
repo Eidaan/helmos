@@ -553,7 +553,7 @@ function ResultCard({ outcome }: { outcome: CommandOutcome<TallyImported> }) {
     return (
       <Card title="Waiting for approval">
         <div className="space-y-2 p-4 text-[13px] text-fg-muted">
-          <p>{outcome.rules.join(" ") || "The import waits in the Agent Inbox and runs once approved."}</p>
+          <p>{outcome.rules.join(" ") || "The import waits in the Inbox and runs once approved."}</p>
           {outcome.inbox_item_id ? <TextLink href={`/?item=${outcome.inbox_item_id}`}>Open the inbox item</TextLink> : null}
         </div>
       </Card>

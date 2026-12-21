@@ -119,7 +119,7 @@ export default function LoginPage() {
 
   return (
     <AuthFrame>
-      <AuthCard title="Sign in to Helmos" lead="See what your agents drafted, with the evidence beside it.">
+      <AuthCard title="Sign in to Helmos" lead="Pick up where you left off. Your inbox shows what is waiting for you.">
         {providers?.google ? (
           <>
             <GoogleButton onClick={google} disabled={!!busy} />

@@ -9,10 +9,10 @@ import { Check, CircleDot, Flag } from "lucide-react";
 */
 
 const ROWS = [
-  { title: "Bill KWM/0418 from Kettle Works Manufacturing", who: "Bill intake", when: "12 min", amount: "₹1,18,070.80", meta: "96% · L1", flag: false, active: true },
-  { title: "Payment run, 4 bills due by 15 Dec", who: "Payables watch", when: "40 min", amount: "₹3,84,620.00", meta: "92% · L1", flag: false },
-  { title: "MSME bill near the 45-day limit", who: "Payables watch", when: "1 h", amount: "₹42,480.00", meta: "flag", flag: true },
-  { title: "Lock the November 2026 books", who: "Books watch", when: "3 h", amount: "", meta: "L1", flag: false },
+  { title: "Bill KWM/0418 from Kettle Works Manufacturing", who: "Bill intake", when: "12 min", amount: "₹1,18,070.80", meta: "96% sure", flag: false, active: true },
+  { title: "Payment run, 4 bills due by 15 Dec", who: "Payables watch", when: "40 min", amount: "₹3,84,620.00", meta: "92% sure", flag: false },
+  { title: "MSME bill near the 45-day limit", who: "Payables watch", when: "1 h", amount: "₹42,480.00", meta: "Heads-up", flag: true },
+  { title: "Lock the November 2026 books", who: "Books watch", when: "3 h", amount: "", meta: "", flag: false },
 ];
 
 const LINES = [
@@ -25,12 +25,12 @@ export function InboxPreview({ className }: { className?: string }) {
   return (
     <figure className={clsx("overflow-hidden rounded-2xl border border-line bg-bg shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_32px_-12px_rgba(0,0,0,0.12)] dark:shadow-none", className)}>
       <figcaption className="sr-only">
-        The Agent Inbox: a supplier bill drafted by the bill intake agent, matched against its purchase order and goods receipt, stamped approved by Mansi.
+        The inbox: a supplier bill prepared by Helmos, matched against its purchase order and what arrived, stamped approved by Mansi.
       </figcaption>
       <div className="flex h-11 items-center justify-between border-b border-line px-4">
         <div className="flex items-center gap-2 text-[13px]">
-          <span className="font-medium">Agent Inbox</span>
-          <span className="font-mono text-[12px] text-fg-subtle tabular-nums">4 open</span>
+          <span className="font-medium">Inbox</span>
+          <span className="text-[12px] text-fg-subtle tabular-nums">4 to look at</span>
         </div>
         <div className="flex gap-1 text-[12px]">
           <span className="rounded-md bg-bg-muted px-2 py-0.5 text-fg">Mine</span>
@@ -68,16 +68,15 @@ export function InboxPreview({ className }: { className?: string }) {
 function Voucher() {
   return (
     <article className="voucher relative overflow-hidden rounded-xl border border-line" aria-hidden>
-      <span className="absolute inset-y-0 left-5 w-[5px] border-x border-rule/70 sm:left-6" />
-      <div className="py-4 pr-4 pl-10 sm:py-5 sm:pr-5 sm:pl-12">
+      <div className="p-4 sm:p-5">
         <div className="flex items-center justify-between gap-3 font-mono text-[11px] text-fg-subtle">
-          <span>Proposal No. 7f3a91c2</span>
-          <span>9 Dec 2026, 10:42</span>
+          <span>Needs your approval</span>
+          <span>12 min ago</span>
         </div>
         <h3 className="mt-3 max-w-[30ch] text-[16px] leading-[22px] font-medium text-pretty sm:text-[17px] sm:leading-6">
-          Submit bill KWM/0418 from Kettle Works Manufacturing
+          Bill KWM/0418 from Kettle Works Manufacturing
         </h3>
-        <p className="mt-1.5 max-w-[46ch] text-[13px] leading-[18px] text-fg-muted">Matched to order PO-0042 and receipt GRN-0117. Quantities, rates and the 18% GST rate agree.</p>
+        <p className="mt-1.5 max-w-[46ch] text-[13px] leading-[18px] text-fg-muted">It matches purchase order PO-0042 and what arrived in the warehouse. Quantities, prices and the 18% GST agree.</p>
 
         <div className="mt-4 text-[11px] text-fg-subtle">Amount</div>
         <div className="mt-1 font-mono text-[26px] leading-none tabular-nums sm:text-[28px]">₹1,18,070.80</div>
@@ -87,7 +86,7 @@ function Voucher() {
             <tr className="h-7 border-b border-paper-line text-fg-subtle">
               <th className="text-left font-normal">Item</th>
               <th className="w-12 text-right font-normal">Order</th>
-              <th className="w-14 text-right font-normal">Receipt</th>
+              <th className="w-14 text-right font-normal">Arrived</th>
               <th className="w-10 text-right font-normal">Bill</th>
               <th className="w-6" />
             </tr>
@@ -118,18 +117,18 @@ function Voucher() {
 
         <dl className="mt-1 text-[12px]">
           <div className="flex h-8 items-center justify-between border-b border-paper-line">
-            <dt className="text-fg-subtle">Confidence</dt>
+            <dt className="text-fg-subtle">How sure it is</dt>
             <dd className="font-mono tabular-nums">96%</dd>
           </div>
           <div className="flex h-8 items-center justify-between border-b border-paper-line">
-            <dt className="text-fg-subtle">Will run</dt>
-            <dd className="truncate font-mono">p2p.submit_bill</dd>
+            <dt className="text-fg-subtle">If you approve</dt>
+            <dd className="truncate">The bill is booked, due 8 Jan</dd>
           </div>
         </dl>
 
         <div className="mt-5 grid grid-cols-2 gap-5 text-[11px]">
           <div>
-            <div className="truncate border-b border-fg-subtle/40 pb-1 text-[13px]">Bill intake agent</div>
+            <div className="truncate border-b border-fg-subtle/40 pb-1 text-[13px]">Bill intake</div>
             <div className="mt-1 text-fg-subtle">Prepared by</div>
           </div>
           <div>
