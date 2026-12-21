@@ -358,8 +358,8 @@ export function Tabs<T extends string>({
     }
     const active = groups.find((g) => g.members.some((m) => m.value === value));
     return (
-      <div className={clsx("scroll-thin flex items-center gap-5 overflow-x-auto", className)} style={{ marginBottom: -21 }}>
-        <div role="tablist" className="flex gap-5">
+      <div className={clsx("flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:gap-5", className)} style={{ marginBottom: -21 }}>
+        <div role="tablist" className="scroll-thin flex min-w-0 gap-5 overflow-x-auto">
           {groups.map((g) => {
             const on = g === active;
             const count = g.members.length === 1 ? g.members[0].count : undefined;
@@ -381,7 +381,7 @@ export function Tabs<T extends string>({
           })}
         </div>
         {active && active.members.length > 1 ? (
-          <div role="tablist" className="ml-auto flex shrink-0 gap-0.5 rounded-md bg-bg-muted p-0.5">
+          <div role="tablist" className="flex shrink-0 gap-0.5 self-start rounded-md bg-bg-muted p-0.5 sm:ml-auto sm:self-auto">
             {active.members.map((m) => (
               <button
                 key={m.value}

@@ -97,7 +97,7 @@ function Body({ d, reload }: { d: GstOverview; reload: () => void }) {
           label="E-invoices to report"
           value={d.einvoice.enabled ? toReport : "Off"}
           tone={d.einvoice.enabled && (c.invalid ?? 0) > 0 ? "danger" : undefined}
-          hint={!d.einvoice.enabled ? "E-invoicing is turned off" : (c.invalid ?? 0) > 0 ? `${c.invalid} with problems to fix` : toReport ? "Posted B2B invoices without an IRN" : "Every B2B invoice is reported"}
+          hint={!d.einvoice.enabled ? "E-invoicing is turned off" : (c.invalid ?? 0) > 0 ? `${c.invalid} with problems to fix` : toReport ? "Business invoices not yet e-invoiced" : "Every business invoice is e-invoiced"}
         />
         <Stat
           label="Credit at risk"

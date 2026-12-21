@@ -145,7 +145,7 @@ function Body({ d }: { d: Gstr1Summary }) {
         <Stat label="Taxable value" value={moneyShort(totals.taxable)} hint="Before tax" />
         <Stat label="Tax on sales" value={moneyShort(tax)} hint="IGST, CGST and SGST" />
         <Stat
-          label="B2B without an IRN"
+          label="Not yet e-invoiced"
           value={d.einvoice_missing.length}
           tone={d.einvoice_missing.length ? "danger" : undefined}
           hint={d.einvoice_missing.length ? "Report these before filing" : "Every B2B invoice is reported"}
@@ -257,7 +257,7 @@ function Body({ d }: { d: Gstr1Summary }) {
           </div>
         </Card>
 
-        <Card title="B2B invoices without an IRN">
+        <Card title="Invoices not yet e-invoiced">
           {!d.einvoice_missing.length ? (
             <div className="flex items-center gap-1.5 px-4 py-3 text-[13px] text-fg-muted">
               <CheckCircle2 className="size-3.5 text-ok" /> None. Every B2B invoice has an IRN, or e-invoicing is off.
