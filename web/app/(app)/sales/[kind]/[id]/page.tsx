@@ -7,6 +7,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ActivityTimeline } from "@/components/activity";
 import { actorName } from "@/components/books";
+import { CustomerSheet } from "@/components/master-actions";
 import { DocFlowCard, DocJournalsCard } from "@/components/doc-flow";
 import { GenerateEWaySheet } from "@/components/eway-actions";
 import { EWayBadge, ewayNumber } from "@/components/gst";
@@ -463,6 +464,7 @@ function CustomerView({ id }: { id: string }) {
   const [newOrder, setNewOrder] = useState(false);
   const [paying, setPaying] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [refunding, setRefunding] = useState<RefundSource | null>(null);
   const notes = useApi(() => listDocs("credit_notes", { customer_id: id }), [id]);
 
@@ -485,6 +487,11 @@ function CustomerView({ id }: { id: string }) {
         subtitle={`${x.code}${x.extra?.segment ? ` · ${String(x.extra.segment)}` : ""}`}
         actions={
           <>
+            {can("o2c.update_customer") ? (
+              <Button variant="ghost" onClick={() => setEditing(true)}>
+                Edit details
+              </Button>
+            ) : null}
             {toNumber(x.unapplied_credit) > 0 && x.open_invoices.length && can("o2c.apply_credit") ? <Button onClick={() => setClearing(true)}>Apply credit</Button> : null}
             {can("o2c.record_payment") ? <Button onClick={() => setPaying(true)}>Record payment</Button> : null}
             {can("o2c.create_sales_order") ? (
@@ -616,6 +623,7 @@ function CustomerView({ id }: { id: string }) {
       </div>
       <NewSalesOrderSheet open={newOrder} onClose={() => setNewOrder(false)} customerId={x.id} onCreated={() => orders.reload()} />
       <RecordPaymentSheet open={paying} onClose={() => setPaying(false)} customerId={x.id} onRecorded={c.reload} />
+      <CustomerSheet open={editing} customer={x} onClose={() => setEditing(false)} onDone={c.reload} />
       <ApplyCreditSheet open={clearing} onClose={() => setClearing(false)} customer={x} onDone={c.reload} />
       <RefundSheet open={!!refunding} onClose={() => setRefunding(null)} party="customer" partyId={x.id} partyName={x.name} source={refunding} onDone={c.reload} />
     </div>

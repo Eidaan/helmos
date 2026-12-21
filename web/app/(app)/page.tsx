@@ -8,7 +8,7 @@ import { EvidenceView, WhyWaiting } from "@/components/evidence";
 import { SchemaForm, type Lookups } from "@/components/schema-form";
 import { INBOX_CHANGED } from "@/components/shell";
 import { useToast } from "@/components/toast";
-import { Button, EmptyState, ErrorState, InlineError, Kbd, LoadingRows, Section, Spinner, Tabs } from "@/components/ui";
+import { statusLabel, Button, EmptyState, ErrorState, InlineError, Kbd, LoadingRows, Section, Spinner, Tabs } from "@/components/ui";
 import { ApiError, approveInboxItem, getInboxItem, listInbox, rejectInboxItem } from "@/lib/api";
 import { ago, agoText, date, dateTime, humanize, money, pct } from "@/lib/format";
 import { useApi, useHotkeys } from "@/lib/hooks";
@@ -309,17 +309,18 @@ function InboxRow({ item: i, active, onClick }: { item: InboxItem; active: boole
             {i.status !== "open" ? (
               <>
                 <span aria-hidden>·</span>
-                <span className="shrink-0">{i.status}</span>
+                <span className="shrink-0">{statusLabel(i.status)}</span>
               </>
             ) : null}
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1 font-mono">
           <span className="text-[13px] text-fg tabular-nums">{i.amount ? money(i.amount) : "\u00a0"}</span>
-          <span className="text-[12px] text-fg-subtle tabular-nums">
-            {conf !== null && i.kind !== "flag" ? `${pct(conf)} · ` : ""}
-            {i.autonomy ?? ""}
-          </span>
+          {conf !== null && i.kind !== "flag" ? (
+            <span className={clsx("text-[12px] tabular-nums", conf < 0.6 ? "text-warn" : "text-fg-subtle")} title="How sure the agent is">
+              {pct(conf)} sure
+            </span>
+          ) : null}
         </div>
       </button>
     </li>
@@ -528,7 +529,7 @@ function Detail({
 
         {item.command ? (
           <Section
-            title={mode === "edit" ? "Edit what will run" : mode === "review" ? "Your changes" : "What will run"}
+            title={mode === "edit" ? "Change the details" : mode === "review" ? "Your changes" : "Details"}
             aside={
               mode === "view" && canEdit ? (
                 <button onClick={startEdit} className="inline-flex items-center gap-1 text-[13px] text-fg-muted hover:text-fg">

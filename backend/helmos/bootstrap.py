@@ -112,13 +112,16 @@ def demo_is_stale(created_at: datetime, today: date) -> bool:
 
 
 def demo_revision() -> str:
-    """A fingerprint of the demo seed, so a deploy that changes the demo data reseeds it the
-    same day instead of waiting for tomorrow."""
+    """A fingerprint of the demo seed and of the agents that write into it, so a deploy that
+    changes the demo data or the agents' wording reseeds it the same day instead of tomorrow."""
     import hashlib
 
     from . import seed
 
-    return hashlib.sha256(Path(seed.__file__).read_bytes()).hexdigest()[:16]
+    h = hashlib.sha256(Path(seed.__file__).read_bytes())
+    for f in sorted((Path(seed.__file__).parent / "agents").glob("*.py")):
+        h.update(f.read_bytes())
+    return h.hexdigest()[:16]
 
 
 def _demo_revision_seeded(conn: Connection, role: str | None) -> str | None:

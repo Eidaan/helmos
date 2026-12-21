@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { money, qty as fmtQty } from "@/lib/format";
+import { date, money, qty as fmtQty } from "@/lib/format";
 import { labelFor, pathKey, resolve, setAt, type Path, type Resolved } from "@/lib/schema";
 import type { Customer, Item, JsonSchema } from "@/lib/types";
 
@@ -79,8 +79,17 @@ export function SchemaForm({ schema, value, editing = false, onChange, lookups =
 
 function plain(v: unknown): string {
   if (v === null || v === undefined || v === "") return "—";
-  if (typeof v === "string") return v;
-  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (typeof v === "string") {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return date(v);
+    // Stored codes like "bank" or "goods_returned" read as words.
+    if (/^[a-z][a-z0-9_]*$/.test(v)) {
+      const w = v.replace(/_/g, " ");
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    }
+    return v;
+  }
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  if (typeof v === "number") return String(v);
   return JSON.stringify(v);
 }
 
