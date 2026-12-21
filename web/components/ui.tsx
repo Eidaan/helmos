@@ -341,29 +341,64 @@ export function Tabs<T extends string>({
 }: {
   value: T;
   onChange: (v: T) => void;
-  tabs: { value: T; label: ReactNode; count?: number }[];
+  /** Tabs sharing a group show as one tab, with the members as small choices beside the row. */
+  tabs: { value: T; label: ReactNode; count?: number; group?: string }[];
   className?: string;
   /** "line" is for the sections of a page and sits on the header's bottom rule; "pill" filters a list. */
   variant?: "pill" | "line";
 }) {
   if (variant === "line") {
+    // Collapse tabs that share a group into one top-level tab.
+    const groups: { key: string; label: ReactNode; members: typeof tabs }[] = [];
+    for (const t of tabs) {
+      const key = t.group ?? String(t.value);
+      const g = groups.find((x) => x.key === key);
+      if (g) g.members.push(t);
+      else groups.push({ key, label: t.group ?? t.label, members: [t] });
+    }
+    const active = groups.find((g) => g.members.some((m) => m.value === value));
     return (
-      <div role="tablist" className={clsx("scroll-thin flex gap-5 overflow-x-auto", className)} style={{ marginBottom: -21 }}>
-        {tabs.map((t) => (
-          <button
-            key={t.value}
-            role="tab"
-            aria-selected={value === t.value}
-            onClick={() => onChange(t.value)}
-            className={clsx(
-              "inline-flex h-10 items-center gap-1.5 border-b-2 text-[14px] whitespace-nowrap transition-colors",
-              value === t.value ? "border-fg text-fg" : "border-transparent text-fg-muted hover:text-fg",
-            )}
-          >
-            {t.label}
-            {t.count !== undefined ? <span className="text-[12px] text-fg-subtle tabular-nums">{t.count}</span> : null}
-          </button>
-        ))}
+      <div className={clsx("scroll-thin flex items-center gap-5 overflow-x-auto", className)} style={{ marginBottom: -21 }}>
+        <div role="tablist" className="flex gap-5">
+          {groups.map((g) => {
+            const on = g === active;
+            const count = g.members.length === 1 ? g.members[0].count : undefined;
+            return (
+              <button
+                key={g.key}
+                role="tab"
+                aria-selected={on}
+                onClick={() => !on && onChange(g.members[0].value)}
+                className={clsx(
+                  "inline-flex h-10 items-center gap-1.5 border-b-2 text-[14px] whitespace-nowrap transition-colors",
+                  on ? "border-fg text-fg" : "border-transparent text-fg-muted hover:text-fg",
+                )}
+              >
+                {g.label}
+                {count !== undefined ? <span className="text-[12px] text-fg-subtle tabular-nums">{count}</span> : null}
+              </button>
+            );
+          })}
+        </div>
+        {active && active.members.length > 1 ? (
+          <div role="tablist" className="ml-auto flex shrink-0 gap-0.5 rounded-md bg-bg-muted p-0.5">
+            {active.members.map((m) => (
+              <button
+                key={m.value}
+                role="tab"
+                aria-selected={m.value === value}
+                onClick={() => onChange(m.value)}
+                className={clsx(
+                  "inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-[13px] whitespace-nowrap transition-colors",
+                  m.value === value ? "bg-bg-elevated text-fg shadow-sm" : "text-fg-muted hover:text-fg",
+                )}
+              >
+                {m.label}
+                {m.count !== undefined ? <span className="text-[12px] text-fg-subtle tabular-nums">{m.count}</span> : null}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
     );
   }

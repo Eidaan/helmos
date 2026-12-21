@@ -14,15 +14,15 @@ import { Badge, Tabs, type Tone } from "./ui";
 type GstTab = "/gst" | "/gst/einvoices" | "/gst/eway-bills" | "/gst/gstr1" | "/gst/gstr3b" | "/gst/purchases" | "/gst/gstr2b" | "/gst/returns" | "/gst/tds";
 
 /** Each tab and the read permission it needs. */
-export const GST_SECTIONS: { value: GstTab; label: string; perm: string }[] = [
+export const GST_SECTIONS: { value: GstTab; label: string; perm: string; group?: string }[] = [
   { value: "/gst", label: "Overview", perm: "read:gst.returns" },
-  { value: "/gst/einvoices", label: "E-invoices", perm: "read:gst.einvoices" },
-  { value: "/gst/eway-bills", label: "E-way bills", perm: "read:gst.einvoices" },
-  { value: "/gst/gstr1", label: "GSTR-1", perm: "read:gst.returns" },
-  { value: "/gst/gstr3b", label: "GSTR-3B", perm: "read:gst.returns" },
-  { value: "/gst/purchases", label: "Purchases", perm: "read:gst.purchases" },
-  { value: "/gst/gstr2b", label: "GSTR-2B", perm: "read:gst.purchases" },
-  { value: "/gst/returns", label: "Returns", perm: "read:gst.returns" },
+  { value: "/gst/gstr1", label: "GSTR-1", perm: "read:gst.returns", group: "Returns" },
+  { value: "/gst/gstr3b", label: "GSTR-3B", perm: "read:gst.returns", group: "Returns" },
+  { value: "/gst/returns", label: "Filed", perm: "read:gst.returns", group: "Returns" },
+  { value: "/gst/gstr2b", label: "GSTR-2B match", perm: "read:gst.purchases", group: "Purchase credit" },
+  { value: "/gst/purchases", label: "Purchase register", perm: "read:gst.purchases", group: "Purchase credit" },
+  { value: "/gst/einvoices", label: "E-invoices", perm: "read:gst.einvoices", group: "E-invoices" },
+  { value: "/gst/eway-bills", label: "E-way bills", perm: "read:gst.einvoices", group: "E-invoices" },
   { value: "/gst/tds", label: "TDS", perm: "read:gst.returns" },
 ];
 
@@ -38,7 +38,7 @@ export function GstTabs({ className }: { className?: string }) {
   const router = useRouter();
   const sections = useGstSections();
   const value = GST_SECTIONS.find((s) => s.value !== "/gst" && (pathname === s.value || pathname.startsWith(`${s.value}/`)))?.value ?? "/gst";
-  return <Tabs variant="line" className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
+  return <Tabs variant="line" className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label, group }) => ({ value: v, label, group }))} />;
 }
 
 /* ------------------------------------------------------------------ periods */

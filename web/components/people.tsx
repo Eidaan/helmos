@@ -25,13 +25,13 @@ export function usePay() {
 /* ------------------------------------------------------------------ sections */
 
 type PeopleTab = "/people" | "/people/employees" | "/people/leave" | "/people/payroll" | "/people/advances" | "/people/statutory";
-const SECTIONS: { value: PeopleTab; label: string; perm: string }[] = [
+const SECTIONS: { value: PeopleTab; label: string; perm: string; group?: string }[] = [
   { value: "/people", label: "Overview", perm: "read:hr.employees" },
   { value: "/people/employees", label: "Employees", perm: "read:hr.employees" },
   { value: "/people/leave", label: "Leave", perm: "read:hr.leave" },
-  { value: "/people/payroll", label: "Payroll", perm: PAY_READ },
-  { value: "/people/advances", label: "Advances and exits", perm: PAY_READ },
-  { value: "/people/statutory", label: "Statutory", perm: STATUTORY_READ },
+  { value: "/people/payroll", label: "Payroll", perm: PAY_READ, group: "Pay" },
+  { value: "/people/advances", label: "Advances and exits", perm: PAY_READ, group: "Pay" },
+  { value: "/people/statutory", label: "PF, ESI and tax", perm: STATUTORY_READ, group: "Pay" },
 ];
 
 export function usePeopleSections() {
@@ -48,7 +48,7 @@ export function PeopleTabs({ className }: { className?: string }) {
     [...SECTIONS]
       .reverse()
       .find((s) => s.value !== "/people" && pathname.startsWith(s.value))?.value ?? "/people";
-  return <Tabs variant="line" className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
+  return <Tabs variant="line" className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label, group }) => ({ value: v, label, group }))} />;
 }
 
 /* ------------------------------------------------------------------ HR off */

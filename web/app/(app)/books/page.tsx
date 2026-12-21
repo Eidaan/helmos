@@ -21,11 +21,11 @@ import { StatementsTab } from "./_components/statements";
 type Tab = "journals" | "recurring" | "accounts" | "assets" | "centres" | "budgets" | "statements" | "gst" | "close";
 const ALL_TABS: Tab[] = ["journals", "recurring", "accounts", "assets", "centres", "budgets", "statements", "gst", "close"];
 /** What a person sees. Repeating entries sit with month end, cost centres with budgets, GST has its own area. */
-const TABS: { value: Tab; label: string; module?: "assets" | "budgets" }[] = [
+const TABS: { value: Tab; label: string; group?: string; module?: "assets" | "budgets" }[] = [
   { value: "journals", label: "Journals" },
   { value: "statements", label: "Reports" },
-  { value: "accounts", label: "Chart of accounts" },
-  { value: "assets", label: "Fixed assets", module: "assets" },
+  { value: "accounts", label: "Chart of accounts", group: "Accounts" },
+  { value: "assets", label: "Fixed assets", group: "Accounts", module: "assets" },
   { value: "budgets", label: "Budgets", module: "budgets" },
   { value: "close", label: "Month end" },
 ];

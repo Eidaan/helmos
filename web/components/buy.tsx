@@ -39,14 +39,14 @@ export const CAN_APPLY_CREDIT = "p2p.apply_supplier_credit";
 /* ------------------------------------------------------------------ sections */
 
 type BuyTab = "/buy" | "/buy/orders" | "/buy/bills" | "/buy/debit-notes" | "/buy/suppliers" | "/buy/payments" | "/buy/tds";
-const SECTIONS: { value: BuyTab; label: string; perm: string }[] = [
+const SECTIONS: { value: BuyTab; label: string; perm: string; group?: string }[] = [
   { value: "/buy", label: "Overview", perm: BILLS_READ },
   { value: "/buy/orders", label: "Orders", perm: ORDERS_READ },
-  { value: "/buy/bills", label: "Bills", perm: BILLS_READ },
-  { value: "/buy/debit-notes", label: "Debit notes", perm: BILLS_READ },
+  { value: "/buy/bills", label: "Bills", perm: BILLS_READ, group: "Bills" },
+  { value: "/buy/debit-notes", label: "Debit notes", perm: BILLS_READ, group: "Bills" },
+  { value: "/buy/payments", label: "Payments", perm: PAYMENTS_READ, group: "Payments" },
+  { value: "/buy/tds", label: "TDS", perm: TDS_READ, group: "Payments" },
   { value: "/buy/suppliers", label: "Suppliers", perm: SUPPLIERS_READ },
-  { value: "/buy/payments", label: "Payments", perm: PAYMENTS_READ },
-  { value: "/buy/tds", label: "TDS", perm: TDS_READ },
 ];
 
 export function useBuySections() {
@@ -61,7 +61,7 @@ export function BuyTabs({ className }: { className?: string }) {
   const sections = useBuySections();
   if (sections.length < 2) return null;
   const value = ([...SECTIONS].reverse().find((s) => s.value !== "/buy" && pathname.startsWith(s.value))?.value ?? "/buy") as BuyTab;
-  return <Tabs variant="line" className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
+  return <Tabs variant="line" className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label, group }) => ({ value: v, label, group }))} />;
 }
 
 /* ------------------------------------------------------------------ purchasing off */

@@ -16,11 +16,11 @@ type Toast = ReturnType<typeof useToast>;
 
 /* ------------------------------------------------------------------ tabs under Setup */
 
-const SETUP_SECTIONS = [
-  { value: "/setup", label: "Describe the company", perm: "read:settings.config" },
-  { value: "/setup/rules", label: "Approval rules", perm: "read:settings.config" },
-  { value: "/setup/fields", label: "Custom fields", perm: "read:settings.config" },
-  { value: "/setup/organisation", label: "Organisation", perm: "read:settings.config" },
+const SETUP_SECTIONS: { value: string; label: string; perm: string; group?: string }[] = [
+  { value: "/setup", label: "Describe it", perm: "read:settings.config", group: "Company" },
+  { value: "/setup/organisation", label: "Structure", perm: "read:settings.config", group: "Company" },
+  { value: "/setup/rules", label: "Approval rules", perm: "read:settings.config", group: "Rules" },
+  { value: "/setup/fields", label: "Extra fields", perm: "read:settings.config", group: "Rules" },
   { value: "/setup/access", label: "Users and access", perm: "read:settings.access" },
 ];
 
@@ -30,7 +30,7 @@ export function SetupTabs({ className }: { className?: string }) {
   const { can } = useSession();
   const sections = useMemo(() => SETUP_SECTIONS.filter((s) => can(s.perm)), [can]);
   const value = SETUP_SECTIONS.find((s) => s.value !== "/setup" && (pathname === s.value || pathname.startsWith(`${s.value}/`)))?.value ?? "/setup";
-  return <Tabs variant="line" className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label }) => ({ value: v, label }))} />;
+  return <Tabs variant="line" className={className} value={value} onChange={(v) => router.push(v)} tabs={sections.map(({ value: v, label, group }) => ({ value: v, label, group }))} />;
 }
 
 /* ------------------------------------------------------------------ command outcomes */

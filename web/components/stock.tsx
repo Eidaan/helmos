@@ -12,12 +12,12 @@ import { Badge, Card, EmptyState, ErrorState, StatusBadge, Tabs, type Tone } fro
 /* ------------------------------------------------------------------ sections */
 
 type StockTab = "/stock" | "/stock/entries" | "/stock/inspections" | "/stock/counts" | "/stock/batches" | "/stock/reports";
-const SECTIONS: { value: StockTab; label: string }[] = [
-  { value: "/stock", label: "On hand" },
-  { value: "/stock/entries", label: "Entries" },
-  { value: "/stock/inspections", label: "Quality" },
-  { value: "/stock/counts", label: "Counts" },
-  { value: "/stock/batches", label: "Batches" },
+const SECTIONS: { value: StockTab; label: string; group?: string }[] = [
+  { value: "/stock", label: "On hand", group: "On hand" },
+  { value: "/stock/batches", label: "Batches", group: "On hand" },
+  { value: "/stock/entries", label: "Movements" },
+  { value: "/stock/inspections", label: "Quality checks", group: "Checks" },
+  { value: "/stock/counts", label: "Stock counts", group: "Checks" },
   { value: "/stock/reports", label: "Reports" },
 ];
 
