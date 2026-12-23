@@ -1,15 +1,15 @@
 # Helmos roadmap
 
-Phase 0 of the production build: every requirement in the brief, checked against the code.
+Every requirement in the brief, checked against the code in Phase 0 and updated as phases finish.
 
-**41 Done, 145 Partial, 131 Missing, out of 317.** The core is real and broad, but a real company cannot run on it yet.
+**74 Done, 134 Partial, 109 Missing, out of 317**, after Phase 1 (it was 41, 145 and 131). A real company still cannot start: it needs Phases 2 and 3.
 
 | | |
 | --- | --- |
 | Code checked | commit `1c36f94`, which was `main` when the audit ran |
 | Date | 23 December 2026 |
 | CI at that commit | Green: 275 backend tests, 15 agent eval suites, web build, and the browser test on desktop and phone. One test is skipped, see section 8. |
-| Changed here | Documents only. No app code. |
+| Changed in Phase 0 | Documents only. No app code. |
 
 **What the words mean**
 
@@ -24,11 +24,11 @@ Decisions, mine and yours, are in [DECISIONS.md](DECISIONS.md).
 
 | Area | Done | Partial | Missing | Total |
 | --- | ---: | ---: | ---: | ---: |
-| 2 Rules that must never break | 2 | 9 | 2 | 13 |
-| 4.0 What every module needs | 0 | 9 | 6 | 15 |
+| 2 Rules that must never break | 7 | 5 | 1 | 13 |
+| 4.0 What every module needs | 1 | 8 | 6 | 15 |
 | 4.1 Company setup and users | 0 | 19 | 14 | 33 |
 | 4.2 Sales | 4 | 13 | 8 | 25 |
-| 4.3 Purchasing | 5 | 7 | 5 | 17 |
+| 4.3 Purchasing | 6 | 6 | 5 | 17 |
 | 4.4 Inventory | 4 | 5 | 8 | 17 |
 | 4.5 Manufacturing | 2 | 6 | 3 | 11 |
 | 4.6 Finance | 9 | 6 | 8 | 23 |
@@ -38,9 +38,9 @@ Decisions, mine and yours, are in [DECISIONS.md](DECISIONS.md).
 | 4.10 Reports and notifications | 0 | 6 | 5 | 11 |
 | 5 AI agents | 9 | 14 | 3 | 26 |
 | 6 User experience | 0 | 12 | 5 | 17 |
-| 7 Engineering | 0 | 10 | 31 | 41 |
-| 8 Testing | 1 | 4 | 7 | 12 |
-| **All** | **41** | **145** | **131** | **317** |
+| 7 Engineering | 22 | 8 | 11 | 41 |
+| 8 Testing | 5 | 1 | 6 | 12 |
+| **Total** | **74** | **134** | **109** | **317** |
 
 Open items by phase:
 
@@ -76,6 +76,21 @@ All of them are real except CI, which is already fixed.
 | Placeholder secret accepted | Confirmed | Only keys starting `dev-only` are refused. The one in `.env.example` starts `CHANGE-me` and is long enough. The Lightsail script makes a real key, so the live server is not affected. | `backend/helmos/config.py:119-126`; `.env.example:8` | 1 |
 | Lightsail: plain HTTP, demo on, backups on the same server | Confirmed, all three | Also: if the nightly dump fails, an almost empty file is written, and old good copies are still deleted after 14 days. | `deploy/lightsail/setup.sh:73`, `:87`, `:109` | 1 |
 
+
+## Phase 1: what came of it
+
+Every finding marked Phase 1 was checked again before it was changed. All of them were real. Two went further than the audit said:
+
+- PAN, UAN and ESIC numbers of employees were stored plain too, not only bank accounts.
+- One admin could drop the two-person rule on bank changes in three ways: by editing the rule, by applying a new setup, and through the general settings.
+
+| What | State |
+| --- | --- |
+| Rows marked 1 under "Section 3" and "Bugs found on the way" | Fixed, each with a test |
+| Risks 1, 3 and 6 | Closed in the code. Risk 1 needs a bucket, and risk 6 one Vercel setting, to be closed for real |
+| Risk 4 | A request that is sent again is never done twice. Postings that do not lock first are Phase 5 |
+
+Still open from Phase 1: a real AWS bucket, a real alert address and a staging server. Each needs an account or money, so they wait for you.
 
 ## The ten biggest risks
 
@@ -134,27 +149,27 @@ The number after each row is the phase that finishes it.
 
 ### 2 Rules that must never break
 
-2 Done, 9 Partial, 2 Missing.
+7 Done, 5 Partial, 1 Missing.
 
 | Requirement | Status | What is there, what is missing | Proof | Test | Phase |
 | --- | --- | --- | --- | --- | ---: |
-| Every write is a typed command with validation, permission, approval and audit | Partial | True for business data. Settings go through `PATCH /config`, which needs a permission and is audited, but has no typed input per setting and no approval. One admin can loosen approval rules alone. | backend/helmos/kernel/commands.py:173; backend/helmos/api/routes.py:125, :1495 | test_kernel.py TestPacks; test_api.py test_command_flow_and_money_as_strings | 1 |
-| Ledger is double-entry, balanced and append-only | **Done** | Checked in code, by a database trigger at commit, and by triggers that refuse update and delete. No test yet on the journal triggers themselves; the audit table has one. | backend/helmos/modules/ledger/service.py:91; backend/migrations/versions/0001_initial_schema.py:57-87 | test_kernel.py test_ledger_rejects_unbalanced | 1 |
+| Every write is a typed command with validation, permission, approval and audit | **Done** | Settings are a command too now (`setup.update_settings`). Loosening a rule that guards payments or access needs a finance head as well. | backend/helmos/modules/setup/commands.py; backend/helmos/kernel/config.py | test_privacy.py test_loosening_a_payment_guard_needs_a_second_person | 1 |
+| Ledger is double-entry, balanced and append-only | **Done** | As before, and the database triggers now have tests of their own. | backend/migrations/versions/0001_initial_schema.py:57-87 | test_rules.py test_posted_entries_cannot_be_changed_or_unbalanced_in_the_database | 1 |
 | Posted documents are corrected, never edited | Partial | No command edits a posted invoice or bill. But receipts, supplier payments and posted deliveries cannot be reversed, and old invoices show the customer's current name and address, not the one at the time. | backend/helmos/modules/o2c/commands.py:872; backend/helmos/modules/o2c/models.py:172; backend/helmos/modules/o2c/queries.py:110 | test_p2p.py test_cancel_bill_reverses_and_reopens_the_order | 4 |
 | Stock value equals the inventory account | Partial | Every stock move and its journal post together, and manual journals are refused. Changing the inventory account or valuation method mid-year is not guarded, and a difference does not stop month close. | backend/helmos/modules/inv/service.py:206-513; backend/helmos/modules/gl/commands.py:59; backend/helmos/api/routes.py:1495 | test_seed.py; test_inv_quality.py test_stock_statement_and_ageing_agree_with_the_stock_value | 4 |
 | Receivables and payables equal their control accounts | Partial | Manual journals are refused and Month end compares them, but books can be locked with a difference. Naming the same invoice twice in one receipt can push its balance below zero (API only). | backend/helmos/modules/gl/queries.py:372, :390; backend/helmos/modules/gl/commands.py:242; backend/helmos/modules/o2c/commands.py:932 | test_seed.py test_demo_seed_builds_a_believable_company | 5 |
 | WIP equals open work orders | Partial | Posted together under a lock and compared on Close. A mismatch does not stop month close. Adding a routing to a BOM drops labour cost from older open orders. | backend/helmos/modules/mfg/queries.py:747; backend/helmos/modules/mfg/commands.py:482; backend/helmos/modules/mfg/routing.py:145 | test_mfg.py test_work_order_full_cycle_keeps_books_and_wip_square | 6 |
 | Money uses Decimal, never float | Partial | Database and postings use Decimal. Floats remain in two project approval values and in browser previews; a part payment with TDS can be refused because of it. Government JSON also uses numbers, as its format needs. | backend/helmos/kernel/base.py:21; backend/helmos/modules/proj/commands.py:228, :432; web/components/record-payment.tsx:67 | test_api.py test_command_flow_and_money_as_strings | 5 |
 | Rounding rules live in one place | *Missing* | At least six separate rounding helpers, two rounding modes. | backend/helmos/modules/o2c/gst.py:59; backend/helmos/modules/p2p/service.py:39; backend/helmos/modules/inv/service.py:50 | none | 5 |
-| Every tenant table has forced row-level security, with a test | Partial | All 96 company tables force it (counted in the migrations). Tests cover customers and journals only, and the one test on a hosted-style database is skipped in CI. Needs one test that loops over every table. | backend/migrations/versions/0001_initial_schema.py:54; 0002 to 0018; backend/tests/test_hosting.py:195 | test_o2c_flow.py test_rls_isolates_tenants; test_gl.py test_rls_isolates_journals | 1 |
-| Document numbers unique and in sequence, also under concurrent use | Partial | One atomic counter per series and year, plus a unique rule in the database. Invoices get the legal number only on posting. No test with simultaneous users. | backend/helmos/kernel/numbering.py:24; backend/helmos/modules/o2c/commands.py:792, :812 | test_kernel.py test_numbering_is_sequential_per_tenant | 1 |
-| Retried requests never create a second document (idempotency keys) | *Missing* | No idempotency key anywhere. If the network drops after saving and the user retries, a second order, receipt or payment is created. Buttons only block a double click. | searched idempot in backend and web; backend/helmos/api/routes.py:125 | none | 1 |
-| Pay data and bank details visible only to people with the right | Partial | Payroll routes are guarded. Leaks: payroll totals and named pay changes through the agent page and agent run, and full supplier bank numbers in the Inbox and audit log. | backend/helmos/api/routes.py:1519, :1284, :1179, :1442 | test_hr.py (guards only, not the leaks) | 1 |
+| Every tenant table has forced row-level security, with a test | **Done** | One test loops over all 97 company tables, another tries to read and write each one across companies. The hosted-style database test runs in CI. | backend/tests/test_rules.py | test_rules.py; test_hosting.py | 1 |
+| Document numbers unique and in sequence, also under concurrent use | **Done** | Tested with many people at once. A number that was not used is given out again. | backend/helmos/kernel/numbering.py | test_rules.py test_numbers_stay_in_sequence_with_many_people | 1 |
+| Retried requests never create a second document (idempotency keys) | **Done** | Every change from the web app carries a key. The same key gets the first answer, also when both requests arrive together. | backend/helmos/kernel/idempotency.py; web/lib/api.ts | test_rules.py test_the_same_request_at_the_same_moment_is_done_once | 1 |
+| Pay data and bank details visible only to people with the right | **Done** | The leaks are closed. Bank account numbers, PAN, UAN and ESIC are encrypted in the database and masked in the Inbox, the audit log and agent evidence. | backend/helmos/kernel/privacy.py; backend/helmos/kernel/crypto.py | test_privacy.py | 1 |
 | Helmos records payments, never moves money | **Done** | No bank or payment gateway call exists anywhere. Payments are records of transfers made at the bank. | backend/helmos/modules/p2p/commands.py:1080, :1230; outside calls are only Resend, Google sign-in and the model gateway | test_p2p.py test_order_receive_bill_pay | 1 |
 
 ### 4.0 What every module needs
 
-0 Done, 9 Partial, 6 Missing.
+1 Done, 8 Partial, 6 Missing.
 
 | Requirement | Status | What is there, what is missing | Proof | Test | Phase |
 | --- | --- | --- | --- | --- | ---: |
@@ -171,7 +186,7 @@ The number after each row is the phase that finishes it.
 | Approve | Partial | Approval rules and the Inbox work. A new company with one admin gets stuck, because the rules wait for a finance head who does not exist yet. | backend/helmos/kernel/inbox.py:39-128; packs/trading/approvals.yaml:225, :235; backend/helmos/modules/org/commands.py:59 | test_api.py test_inbox_round_trip | 2 |
 | Cancel | Partial | Purchase orders, bills, stock entries, journals and payroll can be cancelled on screen. Sales orders and invoices cannot, and receipts and payments not at all. | backend/helmos/modules/o2c/commands.py:588, :860; web/lib/api.ts:640 (never used) | test_p2p.py test_cancel_bill_reverses_and_reopens_the_order | 2 |
 | Print | *Missing* | No document prints. Only finance and stock reports have a browser Print button. | web/components/books.tsx:258; searched pdf, reportlab, weasyprint | none | 2 |
-| Permissions | Partial | Every command checks a role. The Inbox list, Today, the agent page and Ask show more than the role should see. | backend/helmos/api/routes.py:1104, :1179, :1519; backend/helmos/agents/ask.py:43 | test_org.py; test_api.py | 1 |
+| Permissions | **Done** | The Inbox, Today, the agent pages and Ask now show only the areas a role may read. | backend/helmos/kernel/privacy.py | test_privacy.py test_today_and_ask_keep_to_what_the_person_may_read | 1 |
 | Useful empty and error states | Partial | Present on nearly every screen by reading. Roles without finance rights still get error cards on Today, and some errors show raw field names. | web/lib/api.ts:277-288; web/app/(app)/today/page.tsx:24 | none | 3 |
 
 ### 4.1 Company setup and users
@@ -248,7 +263,7 @@ The number after each row is the phase that finishes it.
 
 ### 4.3 Purchasing
 
-5 Done, 7 Partial, 5 Missing.
+6 Done, 6 Partial, 5 Missing.
 
 | Requirement | Status | What is there, what is missing | Proof | Test | Phase |
 | --- | --- | --- | --- | --- | ---: |
@@ -268,7 +283,7 @@ The number after each row is the phase that finishes it.
 | MSME due-date tracking | Partial | 45-day due date, warning list and agent flag work. Flag can be set only when adding a supplier (no edit screen); no 15-day rule or interest. | `backend/helmos/modules/p2p/service.py:97`; `web/app/(app)/buy/page.tsx:122,273`; `web/lib/api.ts` has no update_supplier | test_p2p.py test_msme_bill_is_due_within_45_days, test_payables_watch_proposes_a_run_and_flags_msme | 4 |
 | Payment run with approval | Partial | Picks due bills, one payment per supplier, finance head above Rs 1 lakh. It ignores advances and open debit notes, so a supplier can be paid twice for that part. | backend/helmos/modules/p2p/commands.py:1231; packs/trading/approvals.yaml:190; web/components/buy-actions.tsx:1346 | test_p2p.py test_pay_bills_needs_bank_details_and_holds_after_a_change | 4 |
 | Bank upload file | *Missing* | Screen tells the user to send the money from the bank by hand. | `web/components/buy-actions.tsx:1397`; searched bank file, nach, h2h, neft file | none | 4 |
-| Supplier bank change needs a second person | Partial | Works by default in all four packs, with a 30-day payment hold. But it is only a setting: one admin can delete the rule alone. | `packs/trading/approvals.yaml:155`; `backend/helmos/modules/p2p/commands.py:190`; `backend/helmos/modules/setup/commands.py:137` | test_p2p.py test_bank_change_always_needs_a_finance_head | 1 |
+| Supplier bank change needs a second person | **Done** | The rule can no longer be switched off or removed by one admin, whichever way the setting is changed. | packs/trading/approvals.yaml; backend/helmos/modules/setup/commands.py | test_privacy.py test_the_guard_itself_cannot_be_removed | 1 |
 
 ### 4.4 Inventory
 
@@ -496,24 +511,24 @@ The number after each row is the phase that finishes it.
 
 ### 7 Engineering
 
-0 Done, 10 Partial, 31 Missing.
+22 Done, 8 Partial, 11 Missing.
 
 | Requirement | Status | What is there, what is missing | Proof | Test | Phase |
 | --- | --- | --- | --- | --- | ---: |
 | Security: 2FA | *Missing* | Nothing. | searched totp, 2fa, webauthn | none | 8 |
-| Security: session list and revoke | *Missing* | Tokens last 12 hours and cannot be revoked, not even by a password reset. Removing a person from the company does work at once. | backend/helmos/kernel/security.py:49-69; backend/helmos/config.py:48; backend/helmos/api/deps.py:85 | none | 1 |
-| Security: login throttling | Partial | 10 tries a minute, kept in memory: lost on restart and not shared between servers. Behind Caddy every user counts as one address for sign-up and reset. | backend/helmos/api/deps.py:95-118; backend/Dockerfile:19 | test_auth_public.py test_forgot_password_is_rate_limited | 1 |
-| Security: secure headers | *Missing* | No content security policy, frame, HSTS or type headers from the API, web app or Caddy. | web/next.config.ts; deploy/lightsail/Caddyfile | none | 1 |
-| Security: encrypted secrets and bank details | *Missing* | Bank account numbers are stored as plain text, also in the audit log. The database disk may be encrypted by the host. | searched encrypt, fernet, pgcrypto; backend/helmos/modules/p2p/models.py | none | 1 |
+| Security: session list and revoke | **Done** | "Your account" lists where a person is signed in. They, or an admin, can end a sign-in. A new password or removal from the company ends them all. | backend/helmos/kernel/sessions.py; web/app/(app)/account/page.tsx | test_sessions.py | 1 |
+| Security: login throttling | **Done** | Kept in the database, per address and per account. Only the named proxy is believed about the address. | backend/helmos/api/limits.py | test_sessions.py test_a_limit_outlives_the_process_and_names_nobody | 1 |
+| Security: secure headers | **Done** | Content policy with a new nonce per page, no framing, HSTS on HTTPS. Inline styles are still allowed, because the charts need them. | web/middleware.ts; backend/helmos/api/app.py | test_ops.py; the browser test runs under the policy | 1 |
+| Security: encrypted secrets and bank details | **Done** | AES-256-GCM per value, and keys can be changed. Other personal details, such as addresses and pay, are not encrypted one by one. | backend/helmos/kernel/crypto.py; backend/helmos/kernel/reseal.py | test_privacy.py test_plain_numbers_from_before_are_encrypted_once | 1 |
 | Security: file type and size checks | Partial | Bank, Tally and 2B imports are text with a size cap. No general upload exists yet. | backend/helmos/modules/conn/schemas.py:24, :54 | test_conn.py | 2 |
 | Security: malware scanning | *Missing* | No upload to scan yet; needed with attachments. | searched clamav, scan | none | 2 |
-| Security: dependency and secret scanning | *Missing* | CI runs lint, tests and evals only. | .github/workflows/ci.yml | none | 1 |
-| Security: HttpOnly cookies with CSRF protection | *Missing* | The sign-in token sits in localStorage, where any script on the page can read it. | web/lib/api.ts:239-244 | none | 1 |
-| Jobs: durable queue | *Missing* | Only a daily cron that runs agents. Vercel's is off until CRON_SECRET is set. | searched celery, rq, dramatiq, SKIP LOCKED; backend/helmos/agents/scheduled.py | none | 1 |
-| Jobs: retries and backoff | *Missing* | Nothing to retry with. | searched, nothing found | none | 1 |
-| Jobs: failed-job screen | *Missing* | A failed daily run is only in the server log. | deploy/lightsail/setup.sh:108 | none | 1 |
-| Jobs: no duplicate effects | *Missing* | See idempotency keys in section 2. | searched, nothing found | none | 1 |
-| API: versioned | *Missing* | Routes sit under /api with no version. | backend/helmos/api/app.py:78 | none | 1 |
+| Security: dependency and secret scanning | **Done** | Python and web packages and every commit, on each push and every night. It found one web package with known holes, which is updated. | .github/workflows/security.yml | CI: Security | 1 |
+| Security: HttpOnly cookies with CSRF protection | **Done** | The browser keeps no token that a script can read. Everybody signs in again once after this update. | backend/helmos/api/deps.py; web/lib/api.ts | test_sessions.py; browser test | 1 |
+| Jobs: durable queue | **Done** | A table in Postgres. A job is saved together with the change that asked for it, and survives a restart. On Vercel there is no worker: jobs run right after the request, or once a day. | backend/helmos/kernel/jobs.py; backend/helmos/tasks.py | test_jobs.py test_a_crashed_worker_loses_nothing | 1 |
+| Jobs: retries and backoff | **Done** | Longer pauses each time, then it counts as failed. | backend/helmos/kernel/jobs.py | test_jobs.py test_a_failure_is_undone_tried_again_and_then_reported | 1 |
+| Jobs: failed-job screen | **Done** | Settings, Background jobs, with Try again and Set aside. | web/app/(app)/setup/jobs/page.tsx | test_jobs.py test_the_screen_and_its_buttons | 1 |
+| Jobs: no duplicate effects | **Done** | A job's changes and its end are saved together, so it counts once or not at all. Emails carry a key that the provider uses to drop a second copy. | backend/helmos/kernel/jobs.py | test_jobs.py test_a_slow_worker_that_lost_its_job_changes_nothing | 1 |
+| API: versioned | **Done** | `/api/v1` is the same API with a promise. The web app uses `/api`. | backend/helmos/api/app.py; docs/api.md | test_ops.py test_the_versioned_address_is_the_same_api | 1 |
 | API: documented | Partial | FastAPI generates a schema, and docs/api.md covers the main routes. | docs/api.md; backend/helmos/api/app.py:32 | none | 7 |
 | API: paginated | *Missing* | Row limits only. The audit list alone can page back. | backend/helmos/api/routes.py:349, :1461 | none | 3 |
 | API: consistent errors | Partial | One error shape for business errors. Unknown routes and database lock clashes fall outside it and show a general message. | backend/helmos/api/app.py:62-76 | test_api.py | 3 |
@@ -521,37 +536,37 @@ The number after each row is the phase that finishes it.
 | API: signed webhooks | *Missing* | None. | searched webhook | none | 7 |
 | Concurrency: no silent overwrite | *Missing* | No version check. The last save wins. | searched row_version, version_id_col, If-Match | none | 2 |
 | Concurrency: locks for stock | Partial | Row locks plus a database rule that stock cannot go below zero. Two people clashing get "something went wrong". No test with two sessions. | backend/helmos/modules/inv/service.py:134; backend/helmos/modules/inv/models.py:133 | none | 4 |
-| Concurrency: locks for numbering | Partial | Atomic counter in the database. No test with two sessions. | backend/helmos/kernel/numbering.py:24 | none | 1 |
+| Concurrency: locks for numbering | **Done** | Tested with many sessions at once. | backend/helmos/kernel/numbering.py | test_rules.py | 1 |
 | Concurrency: locks for payment allocation | Partial | Invoices are locked while a receipt is applied. GST payment, journal reversal and due journals check first without a lock, so two people can post twice. | backend/helmos/modules/o2c/commands.py:918; backend/helmos/modules/ledger/service.py:158; backend/helmos/modules/gl/recurring.py:208 | none | 5 |
 | Performance: lists under 500 ms, reports under 3 s | *Missing* | Never measured. No load test or large data set. Several lists load every row. | searched locust, k6, benchmark; web/app/(app)/stock/page.tsx | none | 8 |
 | Performance: 50 active users, results published | *Missing* | Never tested. | same | none | 8 |
-| Observability: structured logs without PII | *Missing* | A few plain log lines. Sign-in emails are not logged; no format or filter exists. | backend/helmos/api/app.py:23, :75 | none | 1 |
-| Observability: request IDs | *Missing* | None. | searched request id | none | 1 |
+| Observability: structured logs without PII | **Done** | JSON lines. Names, numbers and addresses that slip in are masked, and what people typed is left out. | backend/helmos/logs.py | test_ops.py test_log_messages_are_masked | 1 |
+| Observability: request IDs | **Done** | On every answer and log line, and in the error record. | backend/helmos/api/app.py | test_ops.py | 1 |
 | Observability: metrics | *Missing* | None. | searched prometheus, metrics | none | 8 |
-| Observability: error tracking | *Missing* | Errors go to the server log only. | searched sentry | none | 1 |
-| Observability: health and readiness checks | Partial | /api/health answers ok without checking the database. No readiness check. | backend/helmos/api/routes.py:105 | none | 1 |
-| Observability: alerts for failed jobs and backups | *Missing* | A failed backup or daily run tells nobody. | deploy/lightsail/setup.sh:108-109 | none | 1 |
-| Data: forward migrations tested on a populated database | *Missing* | 18 migrations, run in CI on an empty database only. | .github/workflows/ci.yml; backend/migrations/versions | none | 1 |
-| Data: encrypted off-server backups | *Missing* | Nightly dump, unencrypted, on the same server, kept 14 days. If the dump fails, an empty file is still written. | deploy/lightsail/setup.sh:109 | none | 1 |
-| Data: tested restore | *Missing* | No restore script, steps or test. | searched restore in deploy, DEPLOY.md | none | 1 |
+| Observability: error tracking | **Done** | Errors are grouped and counted in Helmos's own database, seen with `helmos status` and sent as alerts. No outside service. | backend/helmos/ops.py | test_ops.py test_a_crash_is_reported_without_what_was_typed | 1 |
+| Observability: health and readiness checks | **Done** | `/api/ready` checks the database, the migrations and the worker. | backend/helmos/ops.py | test_ops.py test_ready_says_whether_the_migrations_are_in | 1 |
+| Observability: alerts for failed jobs and backups | Partial | Built, with the same trouble told at most every six hours. Not yet sent through a real Slack or email account, and off until an address is set. A server that is fully down needs an outside monitor. | backend/helmos/ops.py; deploy/lightsail/backup.sh | test_jobs.py test_the_same_trouble_alerts_once | 1 |
+| Data: forward migrations tested on a populated database | **Done** | CI sets up the first release with its demo company and updates it to this version. | deploy/lightsail/test/run.sh | CI: hosting | 1 |
+| Data: encrypted off-server backups | Partial | Every night and before each update, encrypted, to the server and to an S3 bucket. Tried against S3-compatible storage; no AWS bucket exists yet. | deploy/lightsail/backup.sh; backend/helmos/backup.py | test_backup.py; CI: hosting | 1 |
+| Data: tested restore | **Done** | CI loses a server and rebuilds it from the bucket and the recovery key, then compares the books. Every server also tests its own newest backup each week. | deploy/lightsail/restore.sh | test_backup.py test_a_restored_copy_has_the_same_books; CI: hosting | 1 |
 | Data: full company data export | *Missing* | None. | searched export | none | 3 |
 | Data: retention and deletion policy | *Missing* | None written. Only the demo company is ever deleted. | backend/helmos/provisioning.py:34 | none | 8 |
-| Deployment: separate dev, staging and production | *Missing* | Every push to main goes live on Vercel at once. Preview builds may share the live database: see risk 6. | DEPLOY.md:42; vercel.json | none | 1 |
-| Deployment: HTTPS required for real companies | *Missing* | Works with a domain, but setup without one serves plain HTTP and does not refuse. | deploy/lightsail/setup.sh:80-88; deploy/lightsail/Caddyfile | none | 1 |
-| Deployment: pinned dependencies | Partial | Web has a lock file. Python uses ranges, and the setup script takes the latest Docker Compose. | web/package-lock.json; backend/pyproject.toml; deploy/lightsail/setup.sh:40 | none | 1 |
-| Deployment: documented rollback | *Missing* | update.sh only goes forward and takes no backup first. | deploy/lightsail/update.sh; DEPLOY.md | none | 1 |
-| Deployment: demo data never mixed with real data | Partial | Demo is its own company behind row-level security, but it shares the database and server, and demo mode is on by default. | backend/helmos/bootstrap.py:155; deploy/lightsail/compose.yml:34 | test_hosting.py test_purge_removes_a_company_and_its_posted_books | 1 |
+| Deployment: separate dev, staging and production | Partial | Written down, and a preview build can no longer open the live database. No staging server exists yet, and `main` still goes live at once. | DEPLOY.md; backend/helmos/config.py | test_hosting.py | 1 |
+| Deployment: HTTPS required for real companies | **Done** | Setup, the API and the command that makes a company all refuse without it. Only the demo may use plain HTTP. | deploy/lightsail/setup.sh; backend/helmos/config.py | test_sessions.py test_only_the_demo_may_run_without_https; CI: hosting | 1 |
+| Deployment: pinned dependencies | **Done** | Python packages with hashes, and Docker Compose with a checksum. The base images are pinned to a release line, not to one build. | backend/requirements.lock; deploy/lightsail/setup.sh | test_pins.py | 1 |
+| Deployment: documented rollback | **Done** | By itself when an update fails, by hand with one command, and written down. | deploy/lightsail/update.sh; DEPLOY.md | CI: hosting | 1 |
+| Deployment: demo data never mixed with real data | **Done** | A server is a demo or a company, chosen at setup with no default, and the other kind is refused. | deploy/lightsail/setup.sh; backend/helmos/cli/main.py | CI: hosting | 1 |
 
 ### 8 Testing
 
-1 Done, 4 Partial, 7 Missing.
+5 Done, 1 Partial, 6 Missing.
 
 | Requirement | Status | What is there, what is missing | Proof | Test | Phase |
 | --- | --- | --- | --- | --- | ---: |
 | Unit tests: tax, rounding, valuation, payroll, dates | Partial | A good base: 275 backend tests pass. The bugs in this audit show missing cases: return rounding, GST set-off order, joiners' TDS, UTC dates. | backend/tests; CI run 51329868973 | n.a. | 5 |
-| Property tests for the rules in section 2 | Partial | One, on GST totals. None for ledger balance, stock equals ledger or numbering. | backend/tests/test_kernel.py:88 | n.a. | 1 |
-| Integration tests: permissions, isolation, approvals | Partial | Present for the main paths. Pay and bank leaks were not caught. | backend/tests/test_org.py; test_api.py; test_o2c_flow.py | n.a. | 1 |
-| Integration tests: retries and simultaneous users | *Missing* | None. | searched thread, concurrent in backend/tests | n.a. | 1 |
+| Property tests for the rules in section 2 | **Done** | Balanced postings, stock value against the ledger, and numbering, with random input. | backend/tests/test_rules.py | n.a. | 1 |
+| Integration tests: permissions, isolation, approvals | **Done** | The leaks have tests now, and isolation is tried on every table. | backend/tests/test_privacy.py; test_rules.py | n.a. | 1 |
+| Integration tests: retries and simultaneous users | **Done** | The same request twice, two people paying one invoice, many workers on one queue. | backend/tests/test_rules.py; test_jobs.py | n.a. | 1 |
 | Browser test: order to cash | **Done** | Two tests, desktop and phone, with and without the guided tour. | web/e2e/order-to-payment.spec.ts | CI job e2e, green | 2 |
 | Browser test: purchase to pay | *Missing* | None. | web/e2e has one file | n.a. | 4 |
 | Browser test: make to stock | *Missing* | None. | web/e2e has one file | n.a. | 6 |
@@ -559,7 +574,7 @@ The number after each row is the phase that finishes it.
 | Browser test: month-end close | *Missing* | None. | web/e2e has one file | n.a. | 5 |
 | Browser test: new company to first invoice | *Missing* | None. | web/e2e has one file | n.a. | 2 |
 | Simulated full year for each industry pack | *Missing* | The demo covers about four months of one pack. | backend/helmos/seed.py | n.a. | 5 |
-| Tests never skipped or weakened | Partial | One test is always skipped in CI: the hosted-database one that checks isolation the way Vercel runs it. It needs a variable CI does not set. | backend/tests/test_hosting.py:195; CI run 51329868973 | n.a. | 1 |
+| Tests never skipped or weakened | **Done** | The hosted-database test runs in CI, and CI fails when any test is skipped. | .github/workflows/ci.yml | n.a. | 1 |
 
 ## Section 10: production ready
 
@@ -571,7 +586,7 @@ None can be ticked today.
 | All flows in section 8 pass in CI | Open | 1 of 6 flows has a browser test |
 | No critical or high security issue; independent review done | Open, **yours** | Fix Phase 1 first, then someone outside the project reviews it |
 | Performance targets met and published | Open | Never measured |
-| Backup restored on a clean server | Open | Phase 1 |
+| Backup restored on a clean server | In CI, on every push | Do it once with a real bucket and a second server |
 | Chartered accountant signs off GST, TDS, payroll and statements | Open, **yours** | The list below |
 | One real company runs a full month beside its old system | Open, **yours** | Phases 1 to 5 for the parts it uses |
 | User guide, admin guide, runbook, incident steps | Open | Only DEPLOY.md and developer docs exist |

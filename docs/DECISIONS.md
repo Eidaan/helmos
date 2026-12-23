@@ -17,6 +17,24 @@ Each has a suggested answer. Say "go with your picks", or change any of them. Pr
 | 7 | Who is the chartered accountant, and when do they start? | Before Phase 5, or at the end | **Before Phase 5.** Late changes to tax rules are costly. The list for them is in ROADMAP.md. | Phase 5 |
 | 8 | Government e-invoice and e-way bill: when live? | **A.** For the first company, Helmos makes the file and a person uploads it to the government portal. **B.** Go live through a paid provider (a GSP) from the start. | **A.** No fee or contract, and it shows whether the data is right. Until live, the practice number will be hidden for real companies. | Phase 5 |
 
+## Made in Phase 1
+
+| Decision | Why |
+| --- | --- |
+| Encrypt bank numbers, PAN, UAN and ESIC in the app, not with a database add-on | It works the same on Lightsail, Neon and a laptop, and a copied database is useless without the key. |
+| Loosening a rule that guards payments or access needs a finance head too | Otherwise one admin could remove the check that stops payment fraud. Making a rule stricter needs nobody. |
+| The job queue is a table in Postgres | A job and the change that asked for it are saved together, and there is nothing new to run or back up. |
+| Errors are tracked in Helmos's own database, with alerts by webhook or email | No outside service sees them, and nobody has to open another account. |
+| Backups hold the server's keys, encrypted with a recovery key that you keep | A database without its keys would come back with unreadable bank numbers. |
+| The server's access key can add and read backups, but not delete them | Someone who gets into the server cannot wipe the backups. The bucket itself removes old ones. |
+| One backup a day and one before each update (option A of question 2) | You had not answered yet, and it costs the least. The bucket is a setting, so another provider works too. |
+| The server asks GitHub for new versions; GitHub cannot reach the server | No key that opens the server is stored anywhere else. |
+| Automatic updates are off until you turn them on, and wait for CI | With them on, putting something on `main` puts it live on AWS too. |
+| An update that fails puts back both the old version and a copy of the database | Going back to old code with a half-changed database is worse than being down for a minute. |
+| A server is a demo or a company from its first setup, with no default | Practice data and real books must never meet. |
+| The security scan does not stop an update | A hole found today in a package must not keep a fix from reaching the server. |
+| Going live needs everybody to sign in once more | Old sign-ins sat where a script on the page could read them, so they are not carried over. |
+
 ## Made in Phase 0
 
 | Decision | Why |

@@ -11,7 +11,31 @@ POST /api/auth/login
 ```
 
 returns `{token, company, companies}`. Send `Authorization: Bearer <token>`. A user in
-several companies passes `company` (the slug) at login. Login is rate-limited per IP.
+several companies passes `company` (the slug) at login. Login is limited per address and per account.
+
+A browser sends `X-Helmos-Client: web` instead and gets no token to keep: the session sits in an
+HttpOnly cookie. Every request that changes something must then carry the value of the readable CSRF
+cookie in `X-CSRF-Token`. The web app does both by itself.
+
+```http
+POST /api/auth/logout
+GET  /api/auth/sessions                    where this person is signed in
+POST /api/auth/sessions/{id}/end           sign one device out
+POST /api/auth/sessions/end-others
+```
+
+A password reset, removal from the company or `access.sign_out_member` ends sessions at once.
+
+## Versions
+
+`/api/v1/...` is the same API. Use it for anything you build: a change that would break callers
+gets a new number. `/api/...` without one follows the web app.
+
+## Sending again safely
+
+Add `Idempotency-Key: <any unique text>` to a request that changes something. If the answer is lost,
+send it again with the same key: the work is not done twice, and you get the first answer, for a
+week. The same key with a different body is refused with 422.
 
 ## Writes: commands
 
@@ -160,3 +184,13 @@ For Claude Desktop or Claude Code, add to the MCP config:
 company when you belong to several. Text inside records (bank narrations, emails, notes)
 is other people's writing; the server tells the assistant to treat it as data.
 
+## Background jobs and health
+
+```http
+GET /api/jobs?status=failed        the company's jobs (needs read:settings.jobs)
+GET /api/health                    the process is up
+GET /api/ready                     database, migrations and worker; 503 when it can't serve
+```
+
+A failed job is tried again with longer pauses. When it has failed for good, `jobs.retry` and
+`jobs.cancel` decide what happens to it. Every answer has an `X-Request-ID`, which the logs carry too.
