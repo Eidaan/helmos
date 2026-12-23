@@ -269,3 +269,18 @@ def test_cost_centre_and_budget_reads(api, company):
     sug = api.get("/api/gl/budgets/suggest?fy_start=2027-04-01&uplift=10", headers=h).json()
     assert sug["lines"][0]["total"] == "13200"
     assert api.get("/api/gl/cost-centres", headers=api.login("sales_exec")).status_code == 403
+
+
+def test_the_journey_of_an_order_over_the_api(api, stock):
+    h = api.login("admin")
+    so = api.post(
+        "/api/commands/o2c.create_sales_order",
+        headers=h,
+        json={"customer_id": stock["c1"], "lines": [{"sku": "TEA-500", "qty": "3"}]},
+    ).json()["result"]
+    j = api.get(f"/api/docs/sales_orders/{so['id']}/journey", headers=h).json()
+    assert j["next"]["action"] == "confirm" and [s["state"] for s in j["steps"]][:2] == ["done", "now"]
+    row = next(x for x in api.get("/api/docs/sales_orders", headers=h).json() if x["id"] == so["id"])
+    assert row["stage"] == "to_confirm" and row["owed"] == "0"
+    assert api.get("/api/docs/quotes/x/journey", headers=h).status_code == 422
+    assert api.get("/api/auth/me", headers=h).json()["demo"] is False

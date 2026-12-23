@@ -45,7 +45,7 @@ test("the guided tour takes one order from email to payment", async ({ page }) =
 
   await expect(tour(page)).toContainText("Step 2 of 7");
   await expect(page.getByRole("heading", { name: /Confirm order .* from Mansi Tea House/ })).toBeVisible();
-  await expect(page.getByText("₹2,520.00").first()).toBeVisible();
+  await expect(page.getByText("₹2,520.00").filter({ visible: true }).first()).toBeVisible();
   await picture(page, "approve-order");
   await fits(page);
   await page.getByRole("button", { name: "Approve", exact: true }).click();
@@ -82,7 +82,9 @@ test("the guided tour takes one order from email to payment", async ({ page }) =
   await expect(tour(page)).toContainText("Step 6 of 7");
   await expect(stands(page)).toContainText("Next: Wait for ₹2,520");
   await picture(page, "waiting");
-  await tour(page).getByRole("button", { name: /Put ₹2,520\.00 in the bank/ }).click();
+  await tour(page)
+    .getByRole("button", { name: /Put ₹2,520\.00 in the bank/ })
+    .click();
 
   await expect(tour(page)).toContainText("Step 7 of 7");
   await tour(page).getByRole("button", { name: "Take me there" }).click();
@@ -96,7 +98,9 @@ test("the guided tour takes one order from email to payment", async ({ page }) =
   await expect(tour(page)).toContainText("you earned ₹900.00");
   await picture(page, "done");
   await fits(page);
-  await tour(page).getByRole("button", { name: /See this month/ }).click();
+  await tour(page)
+    .getByRole("button", { name: /See this month/ })
+    .click();
   await expect(page).toHaveURL(/\/books\?tab=statements/);
   await expect(tour(page)).toHaveCount(0);
   await picture(page, "accounts");

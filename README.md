@@ -12,6 +12,9 @@ Modules so far, built for Indian businesses:
 
 - **Order-to-Cash**: customers, quotes, sales orders, deliveries, GST invoices (CGST + SGST
   or IGST), payments and receivables.
+- **One order, step by step**: every order says where it stands and the one thing to do next, from
+  the customer's email to money in the bank. The demo company has a guided tour that walks a new
+  person through it in 7 steps.
 - **Finance and GL**: chart of accounts from the industry pack, automatic postings from
   invoices and receipts, manual journals with approval rules, reversals, month-end close,
   GST payment with the statutory set-off of input credit, trial balance, P&L and balance
