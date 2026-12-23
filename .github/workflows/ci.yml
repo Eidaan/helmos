@@ -74,8 +74,8 @@ jobs:
         run: |
           files=($(ls -S tests/test_*.py)); mine=()
           for i in "${!files[@]}"; do [ $((i % 3)) != ${{ matrix.part }} ] || mine+=("${files[$i]}"); done
-          python -m pytest -q -rs "${mine[@]}" 2>&1 | tee tests.txt
-          if grep -qE '[0-9]+ skipped' tests.txt; then echo "::error::a test was skipped"; exit 1; fi
+          python -m pytest -rs "${mine[@]}" 2>&1 | tee tests.txt
+          if grep -qE "SKIPPED|[0-9]+ skipped" tests.txt; then echo "::error::a test was skipped"; exit 1; fi
       - name: Agent eval gate (fails below 80% on any suite)
         if: matrix.part == 0
         run: helmos eval --gate 0.8
