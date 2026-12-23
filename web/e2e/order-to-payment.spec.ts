@@ -67,6 +67,8 @@ test("the guided tour takes one order from email to payment", async ({ page }) =
   await expect(tour(page)).toContainText("Step 4 of 7");
   await expect(stands(page)).toContainText("₹1,500.00");
   await expect(stands(page)).toContainText("Loss so far");
+  await expect(page.getByRole("heading", { name: /^SO\/.* Invoice to be made$/ })).toBeVisible();
+  await expect(page.getByText(/^Delivery DN\//)).toBeVisible(); // the linked papers follow without a reload
   await picture(page, "sent");
   await stands(page).getByRole("button", { name: "Make the invoice" }).click();
   await expect(page.getByRole("dialog")).toContainText("₹2,520.00");

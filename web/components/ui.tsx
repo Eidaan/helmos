@@ -118,8 +118,8 @@ const STATUS_LABEL: Record<string, string> = {
   executed: "Done",
   to_confirm: "Your approval",
   to_send: "Goods to be sent",
-  to_bill: "Invoice",
-  to_collect: "Payment",
+  to_bill: "Invoice to be made",
+  to_collect: "Payment to come",
 };
 
 export function statusLabel(status: string): string {

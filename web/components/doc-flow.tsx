@@ -4,7 +4,7 @@ import clsx from "clsx";
 import Link from "next/link";
 import { getDocFlow, getDocJournals, getInventoryDocJournals, getPurchaseDocFlow, getPurchaseDocJournals } from "@/lib/api";
 import { date, money, toNumber } from "@/lib/format";
-import { type ApiState, useApi } from "@/lib/hooks";
+import { type ApiState, useApi, useReloadOnSave } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
 import type { DocKind, FlowKind, FlowNode, JournalDetail, PurchaseFlowKind } from "@/lib/types";
 import { Card, ErrorState, LoadingRows, StatusBadge } from "./ui";
@@ -64,6 +64,7 @@ type FlowProps = { kind: FlowKind; id: string; area?: "sales" } | { kind: Purcha
 export function DocFlowCard(props: FlowProps) {
   const { kind, id } = props;
   const flow = useApi(() => (props.area === "buy" ? getPurchaseDocFlow(props.kind, id) : getDocFlow(props.kind, id)), [kind, id]);
+  useReloadOnSave(flow.reload);
   const { can } = useSession();
   const journals = can("read:gl.journals");
   return (
@@ -122,6 +123,7 @@ export function DocJournalsCard(props: { kind: DocKind; id: string; area?: "sale
   const { can } = useSession();
   const allowed = can("read:gl.journals");
   const js = useApi(allowed ? () => (props.area === "buy" ? getPurchaseDocJournals(props.kind, id) : getDocJournals(props.kind, id)) : null, [kind, id, allowed]);
+  useReloadOnSave(js.reload, allowed);
   if (!allowed) return null;
   return <JournalsCard js={js} />;
 }

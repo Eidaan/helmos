@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type DependencyList, type Dispatch, type SetStateAction } from "react";
-import { ApiError } from "./api";
+import { ApiError, SAVED_EVENT } from "./api";
 
 export interface ApiState<T> {
   data: T | undefined;
@@ -52,6 +52,15 @@ export function useApi<T>(fetcher: (() => Promise<T>) | null, deps: DependencyLi
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
   return { data, error, loading, reload, setData };
+}
+
+/** Look something up again whenever anything is saved, so a page never shows what was true before. */
+export function useReloadOnSave(reload: () => void, enabled = true): void {
+  useEffect(() => {
+    if (!enabled) return;
+    window.addEventListener(SAVED_EVENT, reload);
+    return () => window.removeEventListener(SAVED_EVENT, reload);
+  }, [enabled, reload]);
 }
 
 /** Shared between the shell's "g then letter" navigation and page shortcuts. */
