@@ -88,6 +88,14 @@ elif grep -q '^HELMOS_SITE=:80$' "$ENV_FILE"; then
 fi
 chmod 600 "$ENV_FILE"
 
+echo "==> Starting the database"
+"${COMPOSE[@]}" up -d --wait db
+# Make the app role and its password match .env on every run. The init scripts only run when
+# the data volume is new, so this also mends a database whose first start was cut short.
+"${COMPOSE[@]}" exec -T db sh -c 'psql -q -v ON_ERROR_STOP=1 -U postgres -d helmos -f /docker-entrypoint-initdb.d/01-helmos.sql && psql -q -v ON_ERROR_STOP=1 -U postgres -d helmos -v pw="$HELMOS_DB_PASSWORD"' <<'SQL'
+ALTER ROLE helmos PASSWORD :'pw';
+SQL
+
 echo "==> Building and starting Helmos (the first build takes a few minutes)"
 "${COMPOSE[@]}" up -d --build --remove-orphans
 docker image prune -f >/dev/null || true
