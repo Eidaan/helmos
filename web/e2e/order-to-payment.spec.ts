@@ -52,6 +52,10 @@ test("the guided tour takes one order from email to payment", async ({ page }) =
 
   await expect(tour(page)).toContainText("Step 3 of 7");
   await picture(page, "approved");
+  // The message says what happened without covering the next item's buttons.
+  await expect(page.getByText(/^Order SO\/.* confirmed$/)).toBeVisible();
+  const approveNext = page.getByRole("button", { name: "Approve", exact: true });
+  if (await approveNext.isVisible()) await approveNext.click({ trial: true });
   await tour(page).getByRole("button", { name: "Take me there" }).click();
   await expect(stands(page)).toContainText("Next: Send the goods");
   await picture(page, "order");

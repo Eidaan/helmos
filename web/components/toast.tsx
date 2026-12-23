@@ -51,7 +51,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={api}>
       {children}
-      <div className="pointer-events-none fixed right-4 bottom-4 z-[60] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2" aria-live="polite">
+      {/* Above the bar of buttons at the bottom of the Inbox and of every form, never over it. */}
+      <div className="pointer-events-none fixed right-4 bottom-20 z-[60] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className="pointer-events-auto flex items-start gap-2.5 rounded-lg border border-line bg-bg-elevated px-3.5 py-3 shadow-lg shadow-black/5 anim-pop">
             {t.tone === "ok" ? (
