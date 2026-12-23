@@ -6,7 +6,7 @@ Phase 0 of the production build: every requirement in the brief, checked against
 
 | | |
 | --- | --- |
-| Code checked | commit `1c36f94`, the same on `main` and `claude/project-thread-rk58ga` |
+| Code checked | commit `1c36f94`, which was `main` when the audit ran |
 | Date | 23 December 2026 |
 | CI at that commit | Green: 275 backend tests, 15 agent eval suites, web build, and the browser test on desktop and phone. One test is skipped, see section 8. |
 | Changed here | Documents only. No app code. |
