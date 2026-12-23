@@ -67,7 +67,11 @@ class Req:
 
 
 def current(creds: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> Iterator[Req]:
-    """Authenticate, open a session scoped to the token's company, commit or roll back."""
+    """Authenticate, open a session scoped to the token's company, commit or roll back.
+
+    Always used with ``scope="function"``, so the commit happens before the answer goes out. By
+    default FastAPI would answer first: the next request could miss what was just saved, and a
+    commit the database refuses would have been reported as done."""
     if creds is None or creds.scheme.lower() != "bearer":
         raise Unauthorized("sign in first")
     user_id, tenant_id = read_token(creds.credentials)

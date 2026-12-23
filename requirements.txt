@@ -1,6 +1,6 @@
 # Runtime dependencies of the Helmos API (backend/pyproject.toml without uvicorn and dev tools).
 # Keep in step with backend/pyproject.toml.
-fastapi>=0.115,<1
+fastapi>=0.121,<1
 sqlalchemy>=2.0.30,<3
 psycopg[binary]>=3.2
 alembic>=1.13

@@ -86,7 +86,7 @@ def login(body: LoginIn, request: Request) -> dict[str, Any]:
 
 
 @router.get("/auth/me", tags=["auth"])
-def me(r: Req = Depends(current)) -> dict[str, Any]:
+def me(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     a = r.ctx.actor
     return {
         "user": {"id": a.id, "name": a.label},
@@ -117,13 +117,13 @@ def packs() -> list[dict[str, Any]]:
 
 
 @router.get("/commands", tags=["commands"])
-def list_commands(r: Req = Depends(current)) -> list[dict[str, Any]]:
+def list_commands(r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     """Every command this user may run, with its input schema (the same schema agents get)."""
     return commands.catalog(r.ctx.actor.can)
 
 
 @router.post("/commands/{name}", tags=["commands"])
-def run_command(name: str, payload: dict[str, Any], r: Req = Depends(current)) -> dict[str, Any]:
+def run_command(name: str, payload: dict[str, Any], r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     return commands.execute(r.ctx, name, payload).to_dict()
 
 
@@ -138,19 +138,19 @@ def _uuid(v: str) -> uuid.UUID:
 
 
 @router.get("/customers", tags=["o2c"])
-def customers(q: str | None = None, r: Req = Depends(current)) -> list[dict[str, Any]]:
+def customers(q: str | None = None, r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     r.require("read:o2c.customers")
     return Q.list_customers(r.ctx, q)
 
 
 @router.get("/customers/{cid}", tags=["o2c"])
-def customer(cid: str, r: Req = Depends(current)) -> dict[str, Any]:
+def customer(cid: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     r.require("read:o2c.customers")
     return Q.get_customer(r.ctx, _uuid(cid))
 
 
 @router.get("/items", tags=["o2c"])
-def items(q: str | None = None, r: Req = Depends(current)) -> list[dict[str, Any]]:
+def items(q: str | None = None, r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     r.require("read:o2c.items")
     return Q.list_items(r.ctx, q)
 
@@ -162,14 +162,17 @@ _FLOW_READ = {"deliveries": "read:o2c.deliveries", "payments": "read:o2c.payment
 
 @router.get("/docs/{kind}", tags=["o2c"])
 def docs(
-    kind: DocKind, status: str | None = None, customer_id: str | None = None, r: Req = Depends(current)
+    kind: DocKind,
+    status: str | None = None,
+    customer_id: str | None = None,
+    r: Req = Depends(current, scope="function"),
 ) -> list[dict[str, Any]]:
     r.require(f"read:o2c.{kind}")
     return Q.list_docs(r.ctx, kind, status, _uuid(customer_id) if customer_id else None)
 
 
 @router.get("/docs/{kind}/{doc_id}", tags=["o2c"])
-def doc(kind: DocKind, doc_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def doc(kind: DocKind, doc_id: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     r.require(f"read:o2c.{kind}")
     d = Q.get_doc(r.ctx, kind, _uuid(doc_id))
     d["activity"] = _doc_activity(r, doc_id)
@@ -177,21 +180,23 @@ def doc(kind: DocKind, doc_id: str, r: Req = Depends(current)) -> dict[str, Any]
 
 
 @router.get("/docs/{kind}/{doc_id}/flow", tags=["o2c"])
-def doc_flow(kind: FlowKind, doc_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def doc_flow(kind: FlowKind, doc_id: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     """Every linked sales document, quote to receipt, with the journal entries each posted."""
     r.require(_FLOW_READ.get(kind, f"read:o2c.{kind}"))
     return Q.document_flow(r.ctx, kind, _uuid(doc_id))
 
 
 @router.get("/docs/{kind}/{doc_id}/journey", tags=["o2c"])
-def doc_journey(kind: Literal["sales_orders", "invoices"], doc_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def doc_journey(
+    kind: Literal["sales_orders", "invoices"], doc_id: str, r: Req = Depends(current, scope="function")
+) -> dict[str, Any]:
     """Where an order stands between the customer's request and the money, and what to do next."""
     r.require(f"read:o2c.{kind}")
     return journey(r.ctx, kind, _uuid(doc_id))
 
 
 @router.get("/docs/{kind}/{doc_id}/journals", tags=["o2c"])
-def doc_journals(kind: FlowKind, doc_id: str, r: Req = Depends(current)) -> list[dict[str, Any]]:
+def doc_journals(kind: FlowKind, doc_id: str, r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     """The journal entries a sales document posted, with their lines."""
     r.require(_FLOW_READ.get(kind, f"read:o2c.{kind}"))
     r.require("read:gl.journals")
@@ -234,19 +239,19 @@ def _doc_activity(r: Req, doc_id: str) -> list[dict[str, Any]]:
 
 
 @router.get("/payments", tags=["o2c"])
-def payments(r: Req = Depends(current)) -> list[dict[str, Any]]:
+def payments(r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     r.require("read:o2c.payments")
     return Q.list_payments(r.ctx)
 
 
 @router.get("/deliveries", tags=["o2c"])
-def deliveries(r: Req = Depends(current)) -> list[dict[str, Any]]:
+def deliveries(r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     r.require("read:o2c.deliveries")
     return Q.list_deliveries(r.ctx)
 
 
 @router.get("/outbox", tags=["o2c"])
-def outbox(r: Req = Depends(current)) -> list[dict[str, Any]]:
+def outbox(r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     r.require("read:o2c.outbox")
     return Q.outbox(r.ctx)
 
@@ -255,13 +260,15 @@ def outbox(r: Req = Depends(current)) -> list[dict[str, Any]]:
 
 
 @router.get("/reports/ageing", tags=["reports"])
-def ageing(r: Req = Depends(current)) -> dict[str, Any]:
+def ageing(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     r.require("read:reports.ageing")
     return Q.ageing(r.ctx)
 
 
 @router.get("/reports/sales", tags=["reports"])
-def sales(start: date | None = None, end: date | None = None, r: Req = Depends(current)) -> dict[str, Any]:
+def sales(
+    start: date | None = None, end: date | None = None, r: Req = Depends(current, scope="function")
+) -> dict[str, Any]:
     r.require("read:reports.sales")
     end = end or r.ctx.today
     start = start or end.replace(day=1)
@@ -269,13 +276,15 @@ def sales(start: date | None = None, end: date | None = None, r: Req = Depends(c
 
 
 @router.get("/reports/trial-balance", tags=["reports"])
-def trial_balance(as_of: date | None = None, r: Req = Depends(current)) -> dict[str, Any]:
+def trial_balance(as_of: date | None = None, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     r.require("read:reports.trial_balance")
     return gl.trial_balance(r.ctx, as_of)
 
 
 @router.get("/reports/profit-and-loss", tags=["reports"])
-def profit_and_loss(start: date | None = None, end: date | None = None, r: Req = Depends(current)) -> dict[str, Any]:
+def profit_and_loss(
+    start: date | None = None, end: date | None = None, r: Req = Depends(current, scope="function")
+) -> dict[str, Any]:
     r.require("read:reports.profit_and_loss")
     end = end or r.ctx.today
     start = start or end.replace(day=1)
@@ -285,19 +294,23 @@ def profit_and_loss(start: date | None = None, end: date | None = None, r: Req =
 
 
 @router.get("/reports/balance-sheet", tags=["reports"])
-def balance_sheet(as_of: date | None = None, r: Req = Depends(current)) -> dict[str, Any]:
+def balance_sheet(as_of: date | None = None, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     r.require("read:reports.balance_sheet")
     return GQ.balance_sheet(r.ctx, as_of or r.ctx.today)
 
 
 @router.get("/reports/dashboard", tags=["reports"])
-def dashboard(months: int = Query(default=6, ge=1, le=24), r: Req = Depends(current)) -> dict[str, Any]:
+def dashboard(
+    months: int = Query(default=6, ge=1, le=24), r: Req = Depends(current, scope="function")
+) -> dict[str, Any]:
     r.require("read:reports.dashboard")
     return GQ.dashboard(r.ctx, months)
 
 
 @router.get("/reports/gst-summary", tags=["reports"])
-def gst_summary(start: date | None = None, end: date | None = None, r: Req = Depends(current)) -> dict[str, Any]:
+def gst_summary(
+    start: date | None = None, end: date | None = None, r: Req = Depends(current, scope="function")
+) -> dict[str, Any]:
     r.require("read:reports.gst")
     if end is None:
         end = r.ctx.today.replace(day=1) - timedelta(days=1)
@@ -311,14 +324,14 @@ def gst_summary(start: date | None = None, end: date | None = None, r: Req = Dep
 
 
 @router.get("/gl/accounts", tags=["gl"])
-def gl_accounts(as_of: date | None = None, r: Req = Depends(current)) -> list[dict[str, Any]]:
+def gl_accounts(as_of: date | None = None, r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     r.require("read:gl.accounts")
     return GQ.list_accounts(r.ctx, as_of)
 
 
 @router.get("/gl/accounts/{code}/ledger", tags=["gl"])
 def gl_account_ledger(
-    code: str, start: date | None = None, end: date | None = None, r: Req = Depends(current)
+    code: str, start: date | None = None, end: date | None = None, r: Req = Depends(current, scope="function")
 ) -> dict[str, Any]:
     r.require("read:gl.ledger")
     end = end or r.ctx.today
@@ -334,14 +347,14 @@ def gl_journals(
     end: date | None = None,
     source: str | None = Query(default=None, max_length=40),
     limit: int = Query(default=200, ge=1, le=1000),
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> list[dict[str, Any]]:
     r.require("read:gl.journals")
     return GQ.list_journals(r.ctx, start, end, source, limit)
 
 
 @router.get("/gl/journals/{entry_id}", tags=["gl"])
-def gl_journal(entry_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def gl_journal(entry_id: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     r.require("read:gl.journals")
     d = GQ.get_journal(r.ctx, _uuid(entry_id))
     d["activity"] = _doc_activity(r, entry_id)
@@ -349,7 +362,7 @@ def gl_journal(entry_id: str, r: Req = Depends(current)) -> dict[str, Any]:
 
 
 @router.get("/gl/close", tags=["gl"])
-def gl_close(r: Req = Depends(current)) -> dict[str, Any]:
+def gl_close(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     """Where the books stand: the closing date and the checks a close depends on."""
     r.require("read:gl.close")
     return {
@@ -376,7 +389,8 @@ def _assets_on(r: Req) -> None:
 
 @router.get("/gl/assets", tags=["gl"])
 def gl_assets(
-    status: str | None = Query(default=None, pattern="^(draft|active|disposed)$"), r: Req = Depends(current)
+    status: str | None = Query(default=None, pattern="^(draft|active|disposed)$"),
+    r: Req = Depends(current, scope="function"),
 ) -> dict[str, Any]:
     r.require("read:gl.assets")
     _assets_on(r)
@@ -384,14 +398,14 @@ def gl_assets(
 
 
 @router.get("/gl/assets/preview", tags=["gl"])
-def gl_depreciation_preview(period_end: date, r: Req = Depends(current)) -> dict[str, Any]:
+def gl_depreciation_preview(period_end: date, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     r.require("read:gl.assets")
     _assets_on(r)
     return AQ.depreciation_preview(r.ctx, period_end)
 
 
 @router.get("/gl/assets/{asset_id}", tags=["gl"])
-def gl_asset(asset_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def gl_asset(asset_id: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     r.require("read:gl.assets")
     _assets_on(r)
     d = AQ.asset_detail(r.ctx, _uuid(asset_id))
@@ -400,13 +414,13 @@ def gl_asset(asset_id: str, r: Req = Depends(current)) -> dict[str, Any]:
 
 
 @router.get("/gl/recurring", tags=["gl"])
-def gl_recurring(r: Req = Depends(current)) -> dict[str, Any]:
+def gl_recurring(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     r.require("read:gl.journals")
     return AQ.list_recurring(r.ctx)
 
 
 @router.get("/gl/recurring/{rid}/entries", tags=["gl"])
-def gl_recurring_entries(rid: str, r: Req = Depends(current)) -> list[dict[str, Any]]:
+def gl_recurring_entries(rid: str, r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     r.require("read:gl.journals")
     return AQ.recurring_entries(r.ctx, _uuid(rid))
 
@@ -421,13 +435,15 @@ def _co(r: Req) -> None:
 
 
 @router.get("/gl/cost-centres", tags=["gl"])
-def gl_cost_centres(as_of: date | None = None, r: Req = Depends(current)) -> dict[str, Any]:
+def gl_cost_centres(as_of: date | None = None, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _co(r)
     return CO.list_cost_centres(r.ctx, as_of)
 
 
 @router.get("/gl/cost-centres/pnl", tags=["gl"])
-def gl_cost_centre_pnl(start: date | None = None, end: date | None = None, r: Req = Depends(current)) -> dict[str, Any]:
+def gl_cost_centre_pnl(
+    start: date | None = None, end: date | None = None, r: Req = Depends(current, scope="function")
+) -> dict[str, Any]:
     _co(r)
     end = end or r.ctx.today
     start = start or CO.fy_bounds(r.ctx, end)[0]
@@ -437,7 +453,7 @@ def gl_cost_centre_pnl(start: date | None = None, end: date | None = None, r: Re
 
 
 @router.get("/gl/budgets", tags=["gl"])
-def gl_budgets(r: Req = Depends(current)) -> list[dict[str, Any]]:
+def gl_budgets(r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     _co(r)
     return CO.list_budgets(r.ctx)
 
@@ -447,7 +463,7 @@ def gl_budget_actuals(
     fy_start: date | None = None,
     through: date | None = None,
     centre: str | None = Query(default=None, pattern="^[A-Z0-9]{2,12}$"),
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> dict[str, Any]:
     _co(r)
     return CO.budget_vs_actual(r.ctx, fy_start, through, centre)
@@ -455,14 +471,14 @@ def gl_budget_actuals(
 
 @router.get("/gl/budgets/suggest", tags=["gl"])
 def gl_budget_suggest(
-    fy_start: date, uplift: float = Query(default=0, ge=-50, le=200), r: Req = Depends(current)
+    fy_start: date, uplift: float = Query(default=0, ge=-50, le=200), r: Req = Depends(current, scope="function")
 ) -> dict[str, Any]:
     _co(r)
     return CO.suggest_budget(r.ctx, fy_start, Decimal(str(uplift)))
 
 
 @router.get("/gl/budgets/{budget_id}", tags=["gl"])
-def gl_budget(budget_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def gl_budget(budget_id: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _co(r)
     d = CO.budget_detail(r.ctx, _uuid(budget_id))
     d["activity"] = _doc_activity(r, budget_id)
@@ -478,7 +494,7 @@ def _inv(r: Req, permission: str) -> None:
 
 
 @router.get("/inventory/warehouses", tags=["inventory"])
-def inv_warehouses(r: Req = Depends(current)) -> list[dict[str, Any]]:
+def inv_warehouses(r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     _inv(r, "read:inventory.stock")
     return IQ.warehouses(r.ctx)
 
@@ -489,7 +505,7 @@ def inv_stock(
     warehouse: str | None = Query(default=None, max_length=20),
     q: str | None = Query(default=None, max_length=100),
     status: Literal["ok", "low", "out"] | None = None,
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> dict[str, Any]:
     _inv(r, "read:inventory.stock")
     return IQ.stock_summary(r.ctx, as_of=as_of, warehouse=warehouse, q=q, status=status)
@@ -501,7 +517,7 @@ def inv_item_ledger(
     warehouse: str | None = Query(default=None, max_length=20),
     start: date | None = None,
     end: date | None = None,
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> dict[str, Any]:
     _inv(r, "read:inventory.ledger")
     if start and end and start > end:
@@ -511,7 +527,7 @@ def inv_item_ledger(
 
 @router.get("/inventory/batches", tags=["inventory"])
 def inv_batches(
-    within_days: int | None = Query(default=None, ge=0, le=3650), r: Req = Depends(current)
+    within_days: int | None = Query(default=None, ge=0, le=3650), r: Req = Depends(current, scope="function")
 ) -> dict[str, Any]:
     _inv(r, "read:inventory.stock")
     return IQ.batch_list(r.ctx, within_days=within_days)
@@ -522,14 +538,14 @@ def inv_entries(
     kind: Literal["receipt", "transfer", "adjustment"] | None = None,
     status: Literal["draft", "submitted", "cancelled"] | None = None,
     limit: int = Query(default=100, ge=1, le=500),
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> list[dict[str, Any]]:
     _inv(r, "read:inventory.entries")
     return IQ.list_entries(r.ctx, kind=kind, status=status, limit=limit)
 
 
 @router.get("/inventory/entries/{entry_id}", tags=["inventory"])
-def inv_entry(entry_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def inv_entry(entry_id: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _inv(r, "read:inventory.entries")
     d = IQ.get_entry(r.ctx, _uuid(entry_id))
     d["activity"] = _doc_activity(r, entry_id)
@@ -539,14 +555,14 @@ def inv_entry(entry_id: str, r: Req = Depends(current)) -> dict[str, Any]:
 @router.get("/inventory/inspections", tags=["inventory"])
 def inv_inspections(
     status: Literal["open", "decided", "cancelled", "rejected"] | None = None,
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> dict[str, Any]:
     _inv(r, "read:inventory.quality")
     return {"summary": IQ.inspection_summary(r.ctx), "lots": IQ.inspection_lots(r.ctx, status=status)}
 
 
 @router.get("/inventory/inspections/{lot_id}", tags=["inventory"])
-def inv_inspection(lot_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def inv_inspection(lot_id: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _inv(r, "read:inventory.quality")
     d = IQ.inspection_lot(r.ctx, _uuid(lot_id))
     d["activity"] = _doc_activity(r, lot_id)
@@ -555,14 +571,14 @@ def inv_inspection(lot_id: str, r: Req = Depends(current)) -> dict[str, Any]:
 
 @router.get("/inventory/counts", tags=["inventory"])
 def inv_counts(
-    status: Literal["open", "counted", "posted", "cancelled"] | None = None, r: Req = Depends(current)
+    status: Literal["open", "counted", "posted", "cancelled"] | None = None, r: Req = Depends(current, scope="function")
 ) -> list[dict[str, Any]]:
     _inv(r, "read:inventory.counts")
     return IQ.stock_counts(r.ctx, status=status)
 
 
 @router.get("/inventory/counts/{count_id}", tags=["inventory"])
-def inv_count(count_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def inv_count(count_id: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _inv(r, "read:inventory.counts")
     d = IQ.stock_count(r.ctx, _uuid(count_id))
     d["activity"] = _doc_activity(r, count_id)
@@ -575,7 +591,7 @@ def inv_statement(
     end: date | None = None,
     warehouse: str | None = Query(default=None, max_length=20),
     q: str | None = Query(default=None, max_length=100),
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> dict[str, Any]:
     _inv(r, "read:inventory.ledger")
     end = end or r.ctx.today
@@ -586,14 +602,16 @@ def inv_statement(
 
 
 @router.get("/inventory/reports/ageing", tags=["inventory"])
-def inv_ageing(warehouse: str | None = Query(default=None, max_length=20), r: Req = Depends(current)) -> dict[str, Any]:
+def inv_ageing(
+    warehouse: str | None = Query(default=None, max_length=20), r: Req = Depends(current, scope="function")
+) -> dict[str, Any]:
     _inv(r, "read:inventory.stock")
     return IQ.stock_ageing(r.ctx, warehouse=warehouse)
 
 
 @router.get("/inventory/docs/{kind}/{doc_id}/journals", tags=["inventory"])
 def inv_doc_journals(
-    kind: Literal["entry", "inspection", "count"], doc_id: str, r: Req = Depends(current)
+    kind: Literal["entry", "inspection", "count"], doc_id: str, r: Req = Depends(current, scope="function")
 ) -> list[dict[str, Any]]:
     """The journal entries an inventory document posted, with their lines."""
     _inv(
@@ -607,7 +625,7 @@ def inv_doc_journals(
 
 
 @router.get("/inventory/valuation", tags=["inventory"])
-def inv_valuation(r: Req = Depends(current)) -> dict[str, Any]:
+def inv_valuation(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _inv(r, "read:inventory.stock")
     return IQ.valuation_check(r.ctx)
 
@@ -621,7 +639,7 @@ def _mfg(r: Req, permission: str) -> None:
 
 
 @router.get("/mfg/overview", tags=["manufacturing"])
-def mfg_overview(r: Req = Depends(current)) -> dict[str, Any]:
+def mfg_overview(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _mfg(r, "read:mfg.work_orders")
     return MQ.overview(r.ctx)
 
@@ -630,14 +648,14 @@ def mfg_overview(r: Req = Depends(current)) -> dict[str, Any]:
 def mfg_boms(
     item: str | None = Query(default=None, max_length=60),
     include_inactive: bool = False,
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> list[dict[str, Any]]:
     _mfg(r, "read:mfg.boms")
     return MQ.list_boms(r.ctx, item=item, include_inactive=include_inactive)
 
 
 @router.get("/mfg/boms/{code}", tags=["manufacturing"])
-def mfg_bom(code: str, r: Req = Depends(current)) -> dict[str, Any]:
+def mfg_bom(code: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _mfg(r, "read:mfg.boms")
     return MQ.bom_detail(r.ctx, code)
 
@@ -647,14 +665,14 @@ def mfg_work_orders(
     status: Literal["open", "draft", "released", "in_progress", "completed", "closed", "cancelled"] | None = None,
     item: str | None = Query(default=None, max_length=60),
     limit: int = Query(default=200, ge=1, le=500),
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> list[dict[str, Any]]:
     _mfg(r, "read:mfg.work_orders")
     return MQ.list_work_orders(r.ctx, status=status, item=item, limit=limit)
 
 
 @router.get("/mfg/work-orders/{wo_id}", tags=["manufacturing"])
-def mfg_work_order(wo_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def mfg_work_order(wo_id: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _mfg(r, "read:mfg.work_orders")
     d = MQ.get_work_order(r.ctx, _uuid(wo_id))
     d["activity"] = _doc_activity(r, wo_id)
@@ -662,31 +680,35 @@ def mfg_work_order(wo_id: str, r: Req = Depends(current)) -> dict[str, Any]:
 
 
 @router.get("/mfg/plan", tags=["manufacturing"])
-def mfg_plan(horizon_days: int = Query(default=30, ge=1, le=365), r: Req = Depends(current)) -> dict[str, Any]:
+def mfg_plan(
+    horizon_days: int = Query(default=30, ge=1, le=365), r: Req = Depends(current, scope="function")
+) -> dict[str, Any]:
     _mfg(r, "read:mfg.plan")
     return MQ.plan(r.ctx, horizon_days=horizon_days)
 
 
 @router.get("/mfg/work-centres", tags=["manufacturing"])
-def mfg_work_centres(r: Req = Depends(current)) -> dict[str, Any]:
+def mfg_work_centres(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _mfg(r, "read:mfg.work_orders")
     return MQ.list_work_centres(r.ctx)
 
 
 @router.get("/mfg/capacity", tags=["manufacturing"])
-def mfg_capacity(weeks: int = Query(default=6, ge=1, le=26), r: Req = Depends(current)) -> dict[str, Any]:
+def mfg_capacity(
+    weeks: int = Query(default=6, ge=1, le=26), r: Req = Depends(current, scope="function")
+) -> dict[str, Any]:
     _mfg(r, "read:mfg.work_orders")
     return MQ.capacity(r.ctx, weeks=weeks)
 
 
 @router.get("/mfg/work-centres/{code}/queue", tags=["manufacturing"])
-def mfg_dispatch(code: str, r: Req = Depends(current)) -> dict[str, Any]:
+def mfg_dispatch(code: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _mfg(r, "read:mfg.work_orders")
     return MQ.dispatch(r.ctx, code)
 
 
 @router.get("/mfg/wip", tags=["manufacturing"])
-def mfg_wip(r: Req = Depends(current)) -> dict[str, Any]:
+def mfg_wip(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _mfg(r, "read:mfg.work_orders")
     return MQ.wip_check(r.ctx)
 
@@ -701,7 +723,7 @@ def _hr(r: Req, permission: str) -> None:
 
 
 @router.get("/hr/overview", tags=["hr"])
-def hr_overview(r: Req = Depends(current)) -> dict[str, Any]:
+def hr_overview(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _hr(r, "read:hr.employees")
     return HQ.overview(r.ctx, pay=_sees_pay(r))
 
@@ -709,14 +731,14 @@ def hr_overview(r: Req = Depends(current)) -> dict[str, Any]:
 @router.get("/hr/employees", tags=["hr"])
 def hr_employees(
     status: Literal["active", "exited"] | None = None,
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> list[dict[str, Any]]:
     _hr(r, "read:hr.employees")
     return HQ.list_employees(r.ctx, status=status, pay=_sees_pay(r))
 
 
 @router.get("/hr/employees/{code}", tags=["hr"])
-def hr_employee(code: str, r: Req = Depends(current)) -> dict[str, Any]:
+def hr_employee(code: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _hr(r, "read:hr.employees")
     d = HQ.employee_detail(r.ctx, code, pay=_sees_pay(r))
     d["activity"] = _doc_activity(r, d["id"])
@@ -727,20 +749,20 @@ def hr_employee(code: str, r: Req = Depends(current)) -> dict[str, Any]:
 def hr_leave(
     status: Literal["requested", "approved", "rejected", "cancelled"] | None = None,
     employee: str | None = Query(default=None, max_length=20),
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> list[dict[str, Any]]:
     _hr(r, "read:hr.leave")
     return HQ.list_leave(r.ctx, status=status, employee=employee)
 
 
 @router.get("/hr/payroll-runs", tags=["hr"])
-def hr_runs(include_cancelled: bool = False, r: Req = Depends(current)) -> list[dict[str, Any]]:
+def hr_runs(include_cancelled: bool = False, r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     _hr(r, "read:pay.salaries")
     return HQ.list_runs(r.ctx, include_cancelled=include_cancelled)
 
 
 @router.get("/hr/payroll-runs/{run_id}", tags=["hr"])
-def hr_run(run_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def hr_run(run_id: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _hr(r, "read:pay.salaries")
     d = HQ.run_detail(r.ctx, _uuid(run_id))
     d["activity"] = _doc_activity(r, run_id)
@@ -750,7 +772,7 @@ def hr_run(run_id: str, r: Req = Depends(current)) -> dict[str, Any]:
 @router.get("/hr/advances", tags=["hr"])
 def hr_advances(
     status: Literal["open", "closed", "cancelled"] | None = None,
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> dict[str, Any]:
     _hr(r, "read:pay.salaries")
     return HQ.advances(r.ctx, status=status)
@@ -761,7 +783,7 @@ def hr_full_final_preview(
     code: str,
     carried_leave_days: Decimal = Query(default=Decimal("0"), ge=0, le=300),
     notice_short_days: int = Query(default=0, ge=0, le=180),
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> dict[str, Any]:
     _hr(r, "read:pay.salaries")
     e = hrs.employee(r.ctx, code)
@@ -769,27 +791,27 @@ def hr_full_final_preview(
 
 
 @router.get("/org/access", tags=["org"])
-def org_access(r: Req = Depends(current)) -> dict[str, Any]:
+def org_access(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     """Who has access, what they can do and the duties that clash (an access review)."""
     r.require("read:settings.access")
     return OQ.access_review(r.ctx)
 
 
 @router.get("/org/structure", tags=["org"])
-def org_structure(r: Req = Depends(current)) -> dict[str, Any]:
+def org_structure(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     r.require("read:settings.config")
     return OQ.structure(r.ctx)
 
 
 @router.get("/org/controls", tags=["org"])
-def org_controls(r: Req = Depends(current)) -> dict[str, Any]:
+def org_controls(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     """The key controls and where each stands now."""
     r.require("read:audit.events")
     return OQ.controls(r.ctx)
 
 
 @router.get("/hr/statutory", tags=["hr"])
-def hr_statutory(r: Req = Depends(current)) -> dict[str, Any]:
+def hr_statutory(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _hr(r, "read:pay.statutory")
     return HQ.statutory(r.ctx)
 
@@ -804,7 +826,7 @@ def _proj(r: Req, permission: str) -> None:
 
 
 @router.get("/proj/overview", tags=["projects"])
-def proj_overview(r: Req = Depends(current)) -> dict[str, Any]:
+def proj_overview(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     r.require("read:proj.projects")
     return PQ.overview(r.ctx, pay=_sees_pay(r))
 
@@ -812,14 +834,14 @@ def proj_overview(r: Req = Depends(current)) -> dict[str, Any]:
 @router.get("/proj/projects", tags=["projects"])
 def proj_projects(
     status: Literal["open", "active", "on_hold", "completed", "cancelled"] | None = None,
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> list[dict[str, Any]]:
     _proj(r, "read:proj.projects")
     return PQ.list_projects(r.ctx, status=status, pay=_sees_pay(r))
 
 
 @router.get("/proj/projects/{code}", tags=["projects"])
-def proj_project(code: str, r: Req = Depends(current)) -> dict[str, Any]:
+def proj_project(code: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _proj(r, "read:proj.projects")
     d = PQ.project_detail(r.ctx, code, pay=_sees_pay(r))
     d["activity"] = _doc_activity(r, d["id"])
@@ -832,7 +854,7 @@ def proj_time(
     project: str | None = Query(default=None, max_length=20),
     employee: str | None = Query(default=None, max_length=20),
     since: date | None = None,
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> list[dict[str, Any]]:
     _proj(r, "read:proj.time")
     return PQ.list_time(r.ctx, status=status, project=project, employee=employee, since=since, pay=_sees_pay(r))
@@ -849,14 +871,14 @@ def _buy(r: Req, permission: str) -> None:
 
 @router.get("/p2p/suppliers", tags=["purchasing"])
 def p2p_suppliers(
-    q: str | None = Query(default=None, max_length=80), r: Req = Depends(current)
+    q: str | None = Query(default=None, max_length=80), r: Req = Depends(current, scope="function")
 ) -> list[dict[str, Any]]:
     _buy(r, "read:p2p.suppliers")
     return BQ.list_suppliers(r.ctx, q=q)
 
 
 @router.get("/p2p/suppliers/{sid}", tags=["purchasing"])
-def p2p_supplier(sid: str, r: Req = Depends(current)) -> dict[str, Any]:
+def p2p_supplier(sid: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _buy(r, "read:p2p.suppliers")
     d = BQ.supplier_detail(r.ctx, _uuid(sid))
     d["activity"] = _doc_activity(r, sid)
@@ -867,14 +889,14 @@ def p2p_supplier(sid: str, r: Req = Depends(current)) -> dict[str, Any]:
 def p2p_orders(
     status: Literal["open", "draft", "partly_received", "received", "closed", "cancelled"] | None = None,
     supplier_id: str | None = None,
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> list[dict[str, Any]]:
     _buy(r, "read:p2p.orders")
     return BQ.list_orders(r.ctx, status=status, supplier_id=_uuid(supplier_id) if supplier_id else None)
 
 
 @router.get("/p2p/purchase-orders/{po_id}", tags=["purchasing"])
-def p2p_order(po_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def p2p_order(po_id: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _buy(r, "read:p2p.orders")
     d = BQ.order_detail(r.ctx, _uuid(po_id))
     d["activity"] = _doc_activity(r, po_id)
@@ -885,14 +907,14 @@ def p2p_order(po_id: str, r: Req = Depends(current)) -> dict[str, Any]:
 def p2p_bills(
     status: Literal["open", "draft", "unpaid", "partly_paid", "paid", "cancelled"] | None = None,
     supplier_id: str | None = None,
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> list[dict[str, Any]]:
     _buy(r, "read:p2p.bills")
     return BQ.list_bills(r.ctx, status=status, supplier_id=_uuid(supplier_id) if supplier_id else None)
 
 
 @router.get("/p2p/bills/{bill_id}", tags=["purchasing"])
-def p2p_bill(bill_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def p2p_bill(bill_id: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _buy(r, "read:p2p.bills")
     d = BQ.bill_detail(r.ctx, _uuid(bill_id))
     d["activity"] = _doc_activity(r, bill_id)
@@ -901,20 +923,22 @@ def p2p_bill(bill_id: str, r: Req = Depends(current)) -> dict[str, Any]:
 
 @router.get("/p2p/receipts", tags=["purchasing"])
 def p2p_receipts(
-    supplier_id: str | None = None, q: str | None = Query(default=None, max_length=40), r: Req = Depends(current)
+    supplier_id: str | None = None,
+    q: str | None = Query(default=None, max_length=40),
+    r: Req = Depends(current, scope="function"),
 ) -> list[dict[str, Any]]:
     _buy(r, "read:p2p.orders")
     return BQ.list_receipts(r.ctx, supplier_id=_uuid(supplier_id) if supplier_id else None, q=q)
 
 
 @router.get("/p2p/returns", tags=["purchasing"])
-def p2p_returns(supplier_id: str | None = None, r: Req = Depends(current)) -> list[dict[str, Any]]:
+def p2p_returns(supplier_id: str | None = None, r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     _buy(r, "read:p2p.orders")
     return BQ.list_returns(r.ctx, supplier_id=_uuid(supplier_id) if supplier_id else None)
 
 
 @router.get("/p2p/returns/{rid}", tags=["purchasing"])
-def p2p_return(rid: str, r: Req = Depends(current)) -> dict[str, Any]:
+def p2p_return(rid: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _buy(r, "read:p2p.orders")
     d = BQ.return_detail(r.ctx, _uuid(rid))
     d["activity"] = _doc_activity(r, rid)
@@ -923,14 +947,16 @@ def p2p_return(rid: str, r: Req = Depends(current)) -> dict[str, Any]:
 
 @router.get("/p2p/debit-notes", tags=["purchasing"])
 def p2p_debit_notes(
-    status: Literal["open", "applied"] | None = None, supplier_id: str | None = None, r: Req = Depends(current)
+    status: Literal["open", "applied"] | None = None,
+    supplier_id: str | None = None,
+    r: Req = Depends(current, scope="function"),
 ) -> list[dict[str, Any]]:
     _buy(r, "read:p2p.bills")
     return BQ.list_debit_notes(r.ctx, status=status, supplier_id=_uuid(supplier_id) if supplier_id else None)
 
 
 @router.get("/p2p/debit-notes/{nid}", tags=["purchasing"])
-def p2p_debit_note(nid: str, r: Req = Depends(current)) -> dict[str, Any]:
+def p2p_debit_note(nid: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _buy(r, "read:p2p.bills")
     d = BQ.debit_note_detail(r.ctx, _uuid(nid))
     d["activity"] = _doc_activity(r, nid)
@@ -956,14 +982,16 @@ _BUY_READ = {
 
 
 @router.get("/p2p/docs/{kind}/{doc_id}/flow", tags=["purchasing"])
-def p2p_doc_flow(kind: PurchaseFlowKind, doc_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def p2p_doc_flow(kind: PurchaseFlowKind, doc_id: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     """Every linked purchase document, order to payment, with the journal entries each posted."""
     _buy(r, _BUY_READ[kind])
     return BQ.document_flow(r.ctx, kind, _uuid(doc_id))
 
 
 @router.get("/p2p/docs/{kind}/{doc_id}/journals", tags=["purchasing"])
-def p2p_doc_journals(kind: PurchaseFlowKind, doc_id: str, r: Req = Depends(current)) -> list[dict[str, Any]]:
+def p2p_doc_journals(
+    kind: PurchaseFlowKind, doc_id: str, r: Req = Depends(current, scope="function")
+) -> list[dict[str, Any]]:
     """The journal entries a purchase document posted, with their lines."""
     _buy(r, _BUY_READ[kind])
     r.require("read:gl.journals")
@@ -987,19 +1015,21 @@ def p2p_doc_journals(kind: PurchaseFlowKind, doc_id: str, r: Req = Depends(curre
 
 
 @router.get("/p2p/payables", tags=["purchasing"])
-def p2p_payables(within_days: int = Query(default=7, ge=0, le=90), r: Req = Depends(current)) -> dict[str, Any]:
+def p2p_payables(
+    within_days: int = Query(default=7, ge=0, le=90), r: Req = Depends(current, scope="function")
+) -> dict[str, Any]:
     _buy(r, "read:p2p.bills")
     return BQ.payables(r.ctx, within_days=within_days)
 
 
 @router.get("/p2p/payments", tags=["purchasing"])
-def p2p_payments(supplier_id: str | None = None, r: Req = Depends(current)) -> list[dict[str, Any]]:
+def p2p_payments(supplier_id: str | None = None, r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     _buy(r, "read:p2p.payments")
     return BQ.list_payments(r.ctx, supplier_id=_uuid(supplier_id) if supplier_id else None)
 
 
 @router.get("/p2p/tds", tags=["purchasing"])
-def p2p_tds(r: Req = Depends(current)) -> dict[str, Any]:
+def p2p_tds(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _buy(r, "read:p2p.tds")
     return BQ.tds(r.ctx)
 
@@ -1008,21 +1038,21 @@ def p2p_tds(r: Req = Depends(current)) -> dict[str, Any]:
 
 
 @router.get("/conn/accounts", tags=["connectors"])
-def conn_accounts(r: Req = Depends(current)) -> list[dict[str, Any]]:
+def conn_accounts(r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     r.require("read:conn.bank")
     return CQ.accounts(r.ctx)
 
 
 @router.get("/conn/bank/statements", tags=["connectors"])
 def conn_statements(
-    account: str | None = Query(default=None, max_length=20), r: Req = Depends(current)
+    account: str | None = Query(default=None, max_length=20), r: Req = Depends(current, scope="function")
 ) -> list[dict[str, Any]]:
     r.require("read:conn.bank")
     return CQ.list_statements(r.ctx, account)
 
 
 @router.get("/conn/bank/statements/{sid}", tags=["connectors"])
-def conn_statement(sid: str, r: Req = Depends(current)) -> dict[str, Any]:
+def conn_statement(sid: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     r.require("read:conn.bank")
     d = CQ.statement_detail(r.ctx, _uuid(sid))
     d["activity"] = _doc_activity(r, sid)
@@ -1030,7 +1060,7 @@ def conn_statement(sid: str, r: Req = Depends(current)) -> dict[str, Any]:
 
 
 @router.get("/conn/imports", tags=["connectors"])
-def conn_imports(r: Req = Depends(current)) -> list[dict[str, Any]]:
+def conn_imports(r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     r.require("read:conn.imports")
     return CQ.imports(r.ctx)
 
@@ -1042,7 +1072,7 @@ class TallyPreviewIn(BaseModel):
 
 
 @router.post("/conn/tally/preview", tags=["connectors"])
-def conn_tally_preview(body: TallyPreviewIn, r: Req = Depends(current)) -> dict[str, Any]:
+def conn_tally_preview(body: TallyPreviewIn, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     """What a Tally import would create, without creating anything."""
     r.require("conn.import_tally")
     return CQ.tally_preview(r.ctx, body.content, body.accounts)
@@ -1061,7 +1091,7 @@ class ProposalIn(BaseModel):
 
 
 @router.post("/mcp/proposals", tags=["assistants"])
-def mcp_propose(body: ProposalIn, r: Req = Depends(current)) -> dict[str, Any]:
+def mcp_propose(body: ProposalIn, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     """Put a command an assistant suggests into the inbox for a person to approve. Nothing
     runs until someone approves it in Helmos."""
     item = mcp_proposals.propose(
@@ -1071,7 +1101,7 @@ def mcp_propose(body: ProposalIn, r: Req = Depends(current)) -> dict[str, Any]:
 
 
 @router.get("/today", tags=["reports"])
-def today(r: Req = Depends(current)) -> dict[str, Any]:
+def today(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     """The home screen numbers: what needs a person, what's late, what the agents did."""
     s, ctx = r.ctx.session, r.ctx
     start = datetime.combine(ctx.today, time.min, tzinfo=utcnow().tzinfo)
@@ -1150,7 +1180,7 @@ def list_inbox(
     status: Literal["open", "approved", "rejected", "dismissed", "all"] = "open",
     mine: bool = False,
     limit: int = Query(100, ge=1, le=500),
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> list[dict[str, Any]]:
     q = select(InboxItem).order_by(InboxItem.created_at.desc()).limit(limit)
     if status != "all":
@@ -1167,7 +1197,7 @@ def list_inbox(
 
 
 @router.get("/inbox/{item_id}", tags=["inbox"])
-def get_inbox(item_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def get_inbox(item_id: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     i = r.ctx.session.get(InboxItem, _uuid(item_id))
     if i is None:
         raise NotFound("inbox item not found")
@@ -1186,12 +1216,12 @@ class DecideIn(BaseModel):
 
 
 @router.post("/inbox/{item_id}/approve", tags=["inbox"])
-def approve(item_id: str, body: DecideIn, r: Req = Depends(current)) -> dict[str, Any]:
+def approve(item_id: str, body: DecideIn, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     return inbox.approve(r.ctx, _uuid(item_id), note=body.note, edited_payload=body.payload)
 
 
 @router.post("/inbox/{item_id}/reject", tags=["inbox"])
-def reject(item_id: str, body: DecideIn, r: Req = Depends(current)) -> dict[str, Any]:
+def reject(item_id: str, body: DecideIn, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     return inbox.reject(r.ctx, _uuid(item_id), note=body.note)
 
 
@@ -1199,7 +1229,7 @@ def reject(item_id: str, body: DecideIn, r: Req = Depends(current)) -> dict[str,
 
 
 @router.get("/agents", tags=["agents"])
-def list_agents(r: Req = Depends(current)) -> list[dict[str, Any]]:
+def list_agents(r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     r.require("read:agents.list")
     out = []
     for name, cfg in r.ctx.config.agents.items():
@@ -1218,7 +1248,7 @@ def list_agents(r: Req = Depends(current)) -> list[dict[str, Any]]:
 
 
 @router.get("/agents/{name}", tags=["agents"])
-def get_agent(name: str, r: Req = Depends(current)) -> dict[str, Any]:
+def get_agent(name: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     r.require("read:agents.list")
     cfg = r.ctx.config.agents.get(name)
     if cfg is None:
@@ -1251,7 +1281,7 @@ class RunIn(BaseModel):
 
 
 @router.post("/agents/{name}/run", tags=["agents"])
-def run(name: str, body: RunIn, r: Req = Depends(current)) -> dict[str, Any]:
+def run(name: str, body: RunIn, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     if name == "ask":
         r.require("read:agents.ask")
     else:
@@ -1261,7 +1291,9 @@ def run(name: str, body: RunIn, r: Req = Depends(current)) -> dict[str, Any]:
 
 
 @router.get("/agent-runs", tags=["agents"])
-def runs(agent: str | None = None, limit: int = Query(50, ge=1, le=200), r: Req = Depends(current)) -> list[Any]:
+def runs(
+    agent: str | None = None, limit: int = Query(50, ge=1, le=200), r: Req = Depends(current, scope="function")
+) -> list[Any]:
     r.require("read:agents.runs")
     q = select(AgentRun).order_by(AgentRun.started_at.desc()).limit(limit)
     if agent:
@@ -1289,7 +1321,7 @@ def _run(x: AgentRun) -> dict[str, Any]:
 
 
 @router.get("/agent-runs/{run_id}", tags=["agents"])
-def run_trace(run_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def run_trace(run_id: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     r.require("read:agents.runs")
     x = r.ctx.session.get(AgentRun, _uuid(run_id))
     if x is None:
@@ -1321,7 +1353,7 @@ def run_trace(run_id: str, r: Req = Depends(current)) -> dict[str, Any]:
 
 @router.get("/agents/{name}/promotion", tags=["agents"])
 def promotion_check(
-    name: str, action: str, level: Literal["L0", "L1", "L2", "L3", "L4"], r: Req = Depends(current)
+    name: str, action: str, level: Literal["L0", "L1", "L2", "L3", "L4"], r: Req = Depends(current, scope="function")
 ) -> dict[str, Any]:
     r.require("read:agents.list")
     return promotion.check(r.ctx, name, action, level)
@@ -1332,7 +1364,7 @@ class ShadowIn(RunIn):
 
 
 @router.post("/agents/{name}/shadow", tags=["agents"])
-def shadow_run(name: str, body: ShadowIn, r: Req = Depends(current)) -> dict[str, Any]:
+def shadow_run(name: str, body: ShadowIn, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     """Run an agent in shadow mode: it plans as usual and the answer says what governance would do (at the
     current autonomy, or at ``levels``), but nothing runs and nothing reaches the Inbox."""
     r.require("agents.run")
@@ -1342,7 +1374,7 @@ def shadow_run(name: str, body: ShadowIn, r: Req = Depends(current)) -> dict[str
 
 
 @router.get("/agents/{name}/evals", tags=["agents"])
-def agent_evals(name: str, r: Req = Depends(current)) -> dict[str, Any]:
+def agent_evals(name: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     """The golden cases this agent is scored on, and its latest failures."""
     r.require("read:agents.list")
     if name not in r.ctx.config.agents:
@@ -1386,7 +1418,7 @@ def agent_evals(name: str, r: Req = Depends(current)) -> dict[str, Any]:
 
 
 @router.post("/agents/evals/run", tags=["agents"])
-def run_evals(r: Req = Depends(current)) -> list[dict[str, Any]]:
+def run_evals(r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     r.require("agents.run_evals")
     results = ev.run_suites()
     ev.store(r.ctx, results)
@@ -1430,7 +1462,7 @@ def audit_list(
     before: int | None = None,
     actor_type: str | None = None,
     limit: int = Query(100, ge=1, le=500),
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
 ) -> list[dict[str, Any]]:
     r.require("read:audit.events")
     q = select(AuditEvent).order_by(AuditEvent.seq.desc()).limit(limit)
@@ -1443,13 +1475,13 @@ def audit_list(
 
 
 @router.get("/audit/verify", tags=["audit"])
-def audit_verify(r: Req = Depends(current)) -> dict[str, Any]:
+def audit_verify(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     r.require("read:audit.events")
     return audit.verify(r.ctx.session)
 
 
 @router.get("/config", tags=["settings"])
-def get_config(r: Req = Depends(current)) -> dict[str, Any]:
+def get_config(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     r.require("read:settings.config")
     return r.ctx.config.model_dump(mode="json")
 
@@ -1461,7 +1493,7 @@ class ConfigPatch(BaseModel):
 
 
 @router.patch("/config", tags=["settings"])
-def patch_config(body: ConfigPatch, r: Req = Depends(current)) -> dict[str, Any]:
+def patch_config(body: ConfigPatch, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     r.require("kernel.update_settings")
     if "agents" in body.patch and any(
         "actions" in (v or {}) for v in body.patch["agents"].values() if isinstance(v, dict)
@@ -1477,14 +1509,14 @@ _ = timedelta  # reserved for date-range helpers
 
 
 @router.get("/trust", tags=["trust"])
-def trust(r: Req = Depends(current)) -> dict[str, Any]:
+def trust(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     """Every agent's autonomy, this week's actions, approval and override rates, eval trend and cost."""
     r.require("read:agents.list")
     return trust_mod.overview(r.ctx)
 
 
 @router.get("/trust/{name}", tags=["trust"])
-def trust_agent(name: str, r: Req = Depends(current)) -> dict[str, Any]:
+def trust_agent(name: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     """One agent's record, with its last 20 decisions and the evidence behind each."""
     r.require("read:agents.list")
     return trust_mod.detail(r.ctx, name)
@@ -1505,7 +1537,7 @@ def _at(cfg: dict[str, Any], dotted: str) -> Any:
 
 
 @router.post("/setup/preview", tags=["settings"])
-def setup_preview(body: DescribeIn, r: Req = Depends(current)) -> dict[str, Any]:
+def setup_preview(body: DescribeIn, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     """Read a description of the company and return the setup it implies, next to today's settings.
     Nothing changes; apply the plan with the ``setup.apply`` command."""
     r.require("read:settings.config")
@@ -1536,14 +1568,14 @@ _PERIOD = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$", description="return period a
 
 
 @router.get("/gst/overview", tags=["gst"])
-def gst_overview(r: Req = Depends(current)) -> dict[str, Any]:
+def gst_overview(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _gst(r, "returns")
     return GSTQ.overview(r.ctx)
 
 
 @router.get("/gst/einvoices", tags=["gst"])
 def gst_einvoices(
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
     status: Literal["not_prepared", "ready", "invalid", "generated", "cancelled"] | None = None,
     days: int = Query(60, ge=1, le=400),
 ) -> dict[str, Any]:
@@ -1552,25 +1584,25 @@ def gst_einvoices(
 
 
 @router.get("/gst/einvoices/{invoice_id}", tags=["gst"])
-def gst_einvoice(invoice_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def gst_einvoice(invoice_id: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _gst(r, "einvoices")
     return GSTQ.einvoice_detail(r.ctx, _uuid(invoice_id))
 
 
 @router.get("/gst/eway-bills", tags=["gst"])
-def gst_eway_bills(r: Req = Depends(current), days: int = Query(60, ge=1, le=400)) -> dict[str, Any]:
+def gst_eway_bills(r: Req = Depends(current, scope="function"), days: int = Query(60, ge=1, le=400)) -> dict[str, Any]:
     _gst(r, "einvoices")
     return EWAY.eway_bills(r.ctx, days=days)
 
 
 @router.get("/gst/eway-bills/{eway_bill_id}", tags=["gst"])
-def gst_eway_bill(eway_bill_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+def gst_eway_bill(eway_bill_id: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _gst(r, "einvoices")
     return EWAY.eway_detail(r.ctx, _uuid(eway_bill_id))
 
 
 @router.get("/gst/gstr3b", tags=["gst"])
-def gst_gstr3b(r: Req = Depends(current), period: str = _PERIOD) -> dict[str, Any]:
+def gst_gstr3b(r: Req = Depends(current, scope="function"), period: str = _PERIOD) -> dict[str, Any]:
     _gst(r, "returns")
     out = GSTQ.gstr3b(r.ctx, period)
     out.pop("json")
@@ -1578,7 +1610,7 @@ def gst_gstr3b(r: Req = Depends(current), period: str = _PERIOD) -> dict[str, An
 
 
 @router.get("/gst/gstr3b/{period}.json", tags=["gst"])
-def gst_gstr3b_file(period: str, r: Req = Depends(current)) -> JSONResponse:
+def gst_gstr3b_file(period: str, r: Req = Depends(current, scope="function")) -> JSONResponse:
     """The GSTR-3B summary as JSON in the portal's layout, to check against the portal's draft."""
     _gst(r, "returns")
     if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period):
@@ -1591,7 +1623,7 @@ def gst_gstr3b_file(period: str, r: Req = Depends(current)) -> JSONResponse:
 
 
 @router.get("/gst/gstr1", tags=["gst"])
-def gst_gstr1(r: Req = Depends(current), period: str = _PERIOD) -> dict[str, Any]:
+def gst_gstr1(r: Req = Depends(current, scope="function"), period: str = _PERIOD) -> dict[str, Any]:
     _gst(r, "returns")
     out = GSTQ.gstr1(r.ctx, period)
     out.pop("json")
@@ -1599,7 +1631,7 @@ def gst_gstr1(r: Req = Depends(current), period: str = _PERIOD) -> dict[str, Any
 
 
 @router.get("/gst/gstr1/{period}.json", tags=["gst"])
-def gst_gstr1_file(period: str, r: Req = Depends(current)) -> JSONResponse:
+def gst_gstr1_file(period: str, r: Req = Depends(current, scope="function")) -> JSONResponse:
     """The GSTR-1 JSON in the portal's offline-tool shape, to upload on the GST portal."""
     _gst(r, "returns")
     if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period):
@@ -1613,7 +1645,7 @@ def gst_gstr1_file(period: str, r: Req = Depends(current)) -> JSONResponse:
 
 @router.get("/gst/inward", tags=["gst"])
 def gst_inward(
-    r: Req = Depends(current),
+    r: Req = Depends(current, scope="function"),
     period: str | None = Query(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
     q: str | None = Query(None, max_length=80),
 ) -> dict[str, Any]:
@@ -1622,24 +1654,28 @@ def gst_inward(
 
 
 @router.get("/gst/gstr2b", tags=["gst"])
-def gst_2b_periods(r: Req = Depends(current)) -> list[dict[str, Any]]:
+def gst_2b_periods(r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
     _gst(r, "purchases")
     return GSTQ.gstr2b_periods(r.ctx)
 
 
 @router.get("/gst/gstr2b/{period}", tags=["gst"])
-def gst_2b(period: str, r: Req = Depends(current)) -> dict[str, Any]:
+def gst_2b(period: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     _gst(r, "purchases")
     return GSTQ.gstr2b(r.ctx, period)
 
 
 @router.get("/gst/returns", tags=["gst"])
-def gst_returns(r: Req = Depends(current), months: int = Query(12, ge=1, le=36)) -> list[dict[str, Any]]:
+def gst_returns(
+    r: Req = Depends(current, scope="function"), months: int = Query(12, ge=1, le=36)
+) -> list[dict[str, Any]]:
     _gst(r, "returns")
     return GSTQ.returns(r.ctx, months=months)
 
 
 @router.get("/gst/tds", tags=["gst"])
-def gst_tds(r: Req = Depends(current), fy: str | None = Query(None, pattern=r"^\d{4}-\d{2}$")) -> dict[str, Any]:
+def gst_tds(
+    r: Req = Depends(current, scope="function"), fy: str | None = Query(None, pattern=r"^\d{4}-\d{2}$")
+) -> dict[str, Any]:
     _gst(r, "returns")
     return GSTQ.tds(r.ctx, fy)

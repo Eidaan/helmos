@@ -284,3 +284,19 @@ def test_the_journey_of_an_order_over_the_api(api, stock):
     assert row["stage"] == "to_confirm" and row["owed"] == "0"
     assert api.get("/api/docs/quotes/x/journey", headers=h).status_code == 422
     assert api.get("/api/auth/me", headers=h).json()["demo"] is False
+
+
+def test_a_save_is_committed_before_the_answer_goes_out():
+    from fastapi.routing import APIRoute
+
+    from helmos.api import routes
+    from helmos.api.deps import current
+
+    uses = [
+        (route.path, d.scope)
+        for route in routes.router.routes
+        if isinstance(route, APIRoute)
+        for d in route.dependant.dependencies
+        if d.call is current
+    ]
+    assert len(uses) > 100 and {scope for _, scope in uses} == {"function"}

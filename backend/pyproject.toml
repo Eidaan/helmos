@@ -17,7 +17,7 @@ classifiers = [
   "Topic :: Office/Business :: Financial :: Accounting",
 ]
 dependencies = [
-  "fastapi>=0.115,<1",
+  "fastapi>=0.121,<1",
   "uvicorn[standard]>=0.30",
   "sqlalchemy>=2.0.30,<3",
   "psycopg[binary]>=3.2",
