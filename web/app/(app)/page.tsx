@@ -98,6 +98,9 @@ export default function InboxPage() {
     setSelectedId((cur) => (cur === wanted ? cur : wanted));
     setShowDetail(true);
     if (!loaded.some((i) => i.id === wanted) && filter !== "all") list.reload();
+    loadLookups()
+      .then(setLookups)
+      .catch(() => undefined);
     // Only when the address asks for something new: the list changes after every decision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted]);

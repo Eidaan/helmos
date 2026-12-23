@@ -22,6 +22,9 @@ export interface Lookups {
 
 type Obj = Record<string, unknown>;
 
+/** Links the system keeps for itself. A person reads the bank narration instead. */
+const INTERNAL = new Set(["bank_line_id"]);
+
 interface Props {
   schema: JsonSchema;
   value: Obj;
@@ -35,7 +38,7 @@ interface Props {
 export function SchemaForm({ schema, value, editing = false, onChange, lookups = {}, errors = {} }: Props) {
   const props = schema.properties ?? {};
   const required = schema.required ?? [];
-  const keys = Object.keys(props).filter((k) => editing || value[k] !== undefined || required.includes(k));
+  const keys = Object.keys(props).filter((k) => !INTERNAL.has(k) && (editing || value[k] !== undefined || required.includes(k)));
   // Values the schema doesn't know about still get shown.
   const extra = editing ? [] : Object.keys(value).filter((k) => !(k in props));
 

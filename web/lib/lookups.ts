@@ -1,5 +1,5 @@
 import type { Lookups, RefLabel } from "@/components/schema-form";
-import { listCustomers, listDocs, listItems } from "./api";
+import { listCustomers, listDocs, listItems, SAVED_EVENT } from "./api";
 
 let cached: Promise<Lookups> | null = null;
 
@@ -39,3 +39,6 @@ export function loadLookups(force = false): Promise<Lookups> {
 export function invalidateLookups(): void {
   cached = null;
 }
+
+// A saved document may be one these names don't cover yet.
+if (typeof window !== "undefined") window.addEventListener(SAVED_EVENT, invalidateLookups);

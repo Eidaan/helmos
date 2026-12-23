@@ -96,6 +96,7 @@ test("the guided tour takes one order from email to payment", async ({ page }) =
   await tour(page).getByRole("button", { name: "Take me there" }).click();
   await expect(page.getByRole("heading", { name: /Record ₹2,520 received from Mansi Tea House/ })).toBeVisible();
   await expect(page.getByText(/The bank line names invoice SI\//)).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Invoice SI\// })).toBeVisible(); // a name, not an id
   await picture(page, "approve-payment");
   await page.getByRole("button", { name: "Approve", exact: true }).click();
 
