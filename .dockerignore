@@ -7,3 +7,5 @@
 **/.hypothesis
 .git
 .env
+**/.env
+**/.env.*

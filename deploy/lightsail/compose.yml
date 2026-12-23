@@ -1,13 +1,50 @@
-# Helmos on one server (for example AWS Lightsail): Postgres, the API, the web app and Caddy,
-# which serves both on one address and gets an HTTPS certificate when HELMOS_SITE is a domain.
-# setup.sh writes the .env next to this file; run from the repository root:
-#   docker compose -f deploy/lightsail/compose.yml --env-file deploy/lightsail/.env up -d --build
+# Helmos on one server (for example AWS Lightsail): Postgres, the API, a background worker, the web
+# app and Caddy, which serves both on one address and gets an HTTPS certificate when HELMOS_SITE is
+# a domain. setup.sh writes the .env next to this file and update.sh builds and starts it.
+# Every variable that is newer than the first release needs a default here: a server that updates
+# still has its old .env until setup.sh runs again.
 name: helmos
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "5"}
+
+x-app: &app
+  image: helmos-api:${HELMOS_TAG:-latest}
+  restart: unless-stopped
+  logging: *logging
+  security_opt: ["no-new-privileges:true"]
+
+x-app-env: &app-env
+  HELMOS_DATABASE_URL: postgresql+psycopg://helmos:${HELMOS_DB_PASSWORD}@db:5432/helmos
+  HELMOS_SECRET_KEY: ${HELMOS_SECRET_KEY:?run setup.sh to make deploy/lightsail/.env}
+  # Encrypts bank details and personal numbers. Empty: a key made from the one above.
+  HELMOS_DATA_KEY: ${HELMOS_DATA_KEY:-}
+  HELMOS_ENV: prod
+  HELMOS_AUTO_BOOTSTRAP: "true"
+  HELMOS_DEMO_MODE: ${HELMOS_DEMO_MODE:-false}
+  HELMOS_ALLOW_SIGNUP: ${HELMOS_ALLOW_SIGNUP:-false}
+  HELMOS_PUBLIC_URL: ${HELMOS_PUBLIC_URL:?run setup.sh to make deploy/lightsail/.env}
+  HELMOS_CORS_ORIGINS: '["${HELMOS_PUBLIC_URL}"]'
+  # The one proxy whose word on the visitor's address is believed.
+  HELMOS_TRUSTED_PROXIES: caddy
+  # More connections than on Vercel: one long-running server serves every request.
+  HELMOS_DB_POOL_SIZE: "5"
+  HELMOS_LLM_BASE_URL: ${HELMOS_LLM_BASE_URL:-}
+  HELMOS_LLM_API_KEY: ${HELMOS_LLM_API_KEY:-}
+  HELMOS_LLM_MODEL: ${HELMOS_LLM_MODEL:-gpt-4o-mini}
+  HELMOS_AGENTS_KILL_SWITCH: ${HELMOS_AGENTS_KILL_SWITCH:-false}
+  # Password reset emails, and who hears about errors and failed backups.
+  HELMOS_RESEND_API_KEY: ${HELMOS_RESEND_API_KEY:-}
+  HELMOS_MAIL_FROM: ${HELMOS_MAIL_FROM:-Helmos <onboarding@resend.dev>}
+  HELMOS_ALERT_EMAIL: ${HELMOS_ALERT_EMAIL:-}
+  HELMOS_ALERT_WEBHOOK_URL: ${HELMOS_ALERT_WEBHOOK_URL:-}
 
 services:
   db:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run setup.sh to make deploy/lightsail/.env}
@@ -22,42 +59,62 @@ services:
       retries: 30
 
   api:
+    <<: *app
     build:
       context: ../..
       dockerfile: backend/Dockerfile
-    restart: unless-stopped
-    environment:
-      HELMOS_DATABASE_URL: postgresql+psycopg://helmos:${HELMOS_DB_PASSWORD}@db:5432/helmos
-      HELMOS_SECRET_KEY: ${HELMOS_SECRET_KEY:?run setup.sh to make deploy/lightsail/.env}
-      HELMOS_ENV: prod
-      HELMOS_AUTO_BOOTSTRAP: "true"
-      HELMOS_DEMO_MODE: ${HELMOS_DEMO_MODE:-true}
-      HELMOS_ALLOW_SIGNUP: ${HELMOS_ALLOW_SIGNUP:-false}
-      HELMOS_PUBLIC_URL: ${HELMOS_PUBLIC_URL:?run setup.sh to make deploy/lightsail/.env}
-      HELMOS_CORS_ORIGINS: '["${HELMOS_PUBLIC_URL}"]'
-      # More connections than on Vercel: one long-running server serves every request.
-      HELMOS_DB_POOL_SIZE: "5"
-      HELMOS_LLM_BASE_URL: ${HELMOS_LLM_BASE_URL:-}
-      HELMOS_LLM_API_KEY: ${HELMOS_LLM_API_KEY:-}
-      HELMOS_LLM_MODEL: ${HELMOS_LLM_MODEL:-gpt-4o-mini}
-      HELMOS_AGENTS_KILL_SWITCH: ${HELMOS_AGENTS_KILL_SWITCH:-false}
+      args:
+        HELMOS_COMMIT: ${HELMOS_COMMIT:-}
+    environment: *app-env
     depends_on:
       db:
         condition: service_healthy
 
+  # Does background jobs and starts the daily round. Waits for the API, which migrates the database.
+  worker:
+    <<: *app
+    command: ["helmos", "worker"]
+    environment: *app-env
+    healthcheck:
+      disable: true
+    stop_grace_period: 60s
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Not running by itself: backup.sh and restore.sh use it. Only here are the backup keys known.
+  tools:
+    <<: *app
+    profiles: ["tools"]
+    restart: "no"
+    entrypoint: ["helmos"]
+    environment:
+      <<: *app-env
+      HELMOS_BACKUP_KEY: ${HELMOS_BACKUP_KEY:-}
+      HELMOS_BACKUP_S3_BUCKET: ${HELMOS_BACKUP_S3_BUCKET:-}
+      HELMOS_BACKUP_S3_REGION: ${HELMOS_BACKUP_S3_REGION:-ap-south-1}
+      HELMOS_BACKUP_S3_KEY_ID: ${HELMOS_BACKUP_S3_KEY_ID:-}
+      HELMOS_BACKUP_S3_SECRET: ${HELMOS_BACKUP_S3_SECRET:-}
+      # Empty: AWS. Else the address of an S3-compatible service.
+      HELMOS_BACKUP_S3_ENDPOINT: ${HELMOS_BACKUP_S3_ENDPOINT:-}
+
   web:
+    image: helmos-web:${HELMOS_TAG:-latest}
     build:
       context: ../../web
       args:
         # Empty: the browser calls /api on the same address, and Caddy sends it to the API.
         NEXT_PUBLIC_API_URL: ""
     restart: unless-stopped
+    logging: *logging
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       - api
 
   caddy:
     image: caddy:2
     restart: unless-stopped
+    logging: *logging
     environment:
       # A domain (helmos.example.com) gets HTTPS on its own; ":80" serves plain HTTP on the IP.
       HELMOS_SITE: ${HELMOS_SITE:-:80}
