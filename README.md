@@ -151,6 +151,9 @@ password `helmos-demo-2026`. The demo company, **Saffron Lane Traders**, is enti
 four months of orders, invoices and payments, plus one morning of agent work, including a
 prompt-injection email that the guard catches.
 
+To run it on a server of your own, for a demo or for a real company, with automatic updates and
+encrypted backups, see [DEPLOY.md](DEPLOY.md#on-one-server-instead-aws-lightsail).
+
 To host the demo on Vercel's free plan with a free Neon Postgres, see
 [DEPLOY.md](DEPLOY.md): two projects from this repository, no LLM key needed. The hosted
 demo seeds itself on its first visit and signs visitors in with **Try the demo**.

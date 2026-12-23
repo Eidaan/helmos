@@ -2,7 +2,7 @@
 
 The web front end for Helmos, the open-source (Apache-2.0) agent-native ERP.
 Next.js 15 (App Router), TypeScript strict, Tailwind CSS v4, lucide-react. Client-rendered;
-it talks to the FastAPI backend with a bearer token kept in `localStorage`.
+it talks to the FastAPI backend with a session in an HttpOnly cookie, so no script can read it.
 
 ## Run it
 

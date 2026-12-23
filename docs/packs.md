@@ -18,6 +18,10 @@ a production manager role and the production planner).
 | `fields.yaml` | custom fields per document as JSON Schema (validated on every write) |
 | `agents.yaml` | each agent's permissions, autonomy per action, limits and settings |
 
+A rule with `protected: true` guards payments or access. Making it looser, or removing it for one
+company, waits for a finance head as well. The three rules with `locked: true` are what makes it wait;
+no company can change those.
+
 ## Company overrides
 
 A company stores only its differences from the pack, as a versioned overrides document.
