@@ -13,7 +13,7 @@ git config --global user.name test; git config --global user.email test@example.
 NEW="$(git -C "$SRC" rev-parse HEAD)"
 W="$(mktemp -d)"; ORIGIN="$W/helmos.git"; APP="$W/server"; D="$APP/deploy/lightsail"
 export HELMOS_GITHUB_REPO=test/helmos HELMOS_GITHUB_API=http://127.0.0.1:8099 HELMOS_MIN_FREE_MB=1000
-S3=quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z  # stands in for AWS S3, and checks signatures like it
+S3=chrislusf/seaweedfs:3.97  # stands in for AWS S3, and checks signatures as it does
 STARTED=$SECONDS; NOW=""
 
 part() { NOW="$*"; echo; echo "=== [$((SECONDS - STARTED))s] $*"; }
@@ -83,23 +83,28 @@ fails bash "$D/setup.sh" --company erp.helmos.test; grep -q "never share a serve
 compose ps worker --format '{{.State}}' | grep -q running
 
 part "Send backups to a bucket"
-docker run -d --name minio --network helmos_default -e MINIO_ROOT_USER=backup-key -e MINIO_ROOT_PASSWORD=backup-secret-123 "$S3" server /data >/dev/null
-for _ in $(seq 30); do docker exec minio mc alias set me http://localhost:9000 backup-key backup-secret-123 >/dev/null 2>&1 && break; sleep 1; done
-docker exec minio mc mb me/helmos-backups >/dev/null
-set_env HELMOS_BACKUP_S3_ENDPOINT http://minio:9000
+cat > "$W/s3.json" <<'JSON'
+{"identities": [{"name": "backup", "credentials": [{"accessKey": "backup-key", "secretKey": "backup-secret-123"}],
+  "actions": ["Read:helmos-backups", "Write:helmos-backups", "List:helmos-backups"]}]}
+JSON
+docker run -d --name bucket --network helmos_default -v "$W/s3.json:/etc/s3.json:ro" "$S3" server -dir=/data -s3 -s3.port=9000 -s3.config=/etc/s3.json >/dev/null
+bucket_up() { for _ in $(seq 60); do docker exec bucket wget -q -O- http://localhost:9000/status >/dev/null 2>&1 && return; sleep 1; done; }
+bucket_up; sleep 5
+docker exec -i bucket weed shell <<< "s3.bucket.create -name helmos-backups"
+set_env HELMOS_BACKUP_S3_ENDPOINT http://bucket:9000
 fails bash "$D/backup.sh" --connect-s3 <<< $'helmos-backups\n\nbackup-key\nwrong-secret\n'
 expect "a wrong key changes nothing" "" "$(get_env HELMOS_BACKUP_S3_BUCKET)"
 bash "$D/backup.sh" --connect-s3 <<< $'helmos-backups\n\nbackup-key\nbackup-secret-123\n'
-docker exec minio mc ls me/helmos-backups/helmos/ | grep -q manual.hbk
+helmos backup list | grep -q manual.hbk
 F="$(ls "$BACKUPS"/*manual.hbk | tail -1)"
 if grep -qa -e "PGDMP" -e "$(get_env HELMOS_SECRET_KEY)" "$F"; then broken "the backup is not encrypted"; fi
 
 part "A failed backup tells, and leaves no half file"
-docker stop minio >/dev/null
+docker stop bucket >/dev/null
 fails bash "$D/backup.sh" daily
 expect "told once" 1 "$(q "SELECT count(*) FROM system_events WHERE kind = 'backup' AND level = 'error'")"
 expect "no half file" 0 "$(find "$BACKUPS" -name '.part-*' | wc -l)"
-docker start minio >/dev/null; sleep 3
+docker start bucket >/dev/null; bucket_up; sleep 5
 
 part "Test restores, from here and from the bucket"
 bash "$D/restore.sh" --test
@@ -185,7 +190,7 @@ part "The server is lost: a new one from the bucket and the recovery key"
 KEY="$(bash "$D/backup.sh" --show-recovery-key | tail -1)"
 bash "$D/backup.sh"
 WAS="$(helmos backup fingerprint)"; SECRET="$(get_env HELMOS_SECRET_KEY)"
-docker network disconnect helmos_default minio
+docker network disconnect helmos_default bucket
 compose down -v --remove-orphans >/dev/null 2>&1
 rm -rf "$D/.env" "$BACKUPS" "$STATE"
 fails bash "$D/setup.sh"; grep -q -- "--company" "$W/out"
@@ -205,8 +210,8 @@ else:
 PY
 curl -fsSk --resolve erp.helmos.test:443:127.0.0.1 -D "$W/headers" -o /dev/null https://erp.helmos.test/login
 grep -qi "strict-transport-security" "$W/headers"
-docker network connect helmos_default minio
-for kv in ENDPOINT=http://minio:9000 BUCKET=helmos-backups KEY_ID=backup-key SECRET=backup-secret-123; do set_env "HELMOS_BACKUP_S3_${kv%%=*}" "${kv#*=}"; done
+docker network connect helmos_default bucket
+for kv in ENDPOINT=http://bucket:9000 BUCKET=helmos-backups KEY_ID=backup-key SECRET=backup-secret-123; do set_env "HELMOS_BACKUP_S3_${kv%%=*}" "${kv#*=}"; done
 bash "$D/restore.sh" --key <<< "$KEY"
 FROM_BUCKET=1 HELMOS_YES=1 bash "$D/restore.sh" --replace
 expect "the same books" "$WAS" "$(helmos backup fingerprint)"
