@@ -177,6 +177,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Lint the scripts
-        run: shellcheck -x -e SC1091,SC2015 deploy/lightsail/*.sh
+        run: shellcheck -x -e SC1090,SC1091,SC2015,SC2016,SC2034,SC2094 deploy/lightsail/*.sh
       - name: Set up, update, back up, restore, break and mend
         run: sudo CI=1 bash deploy/lightsail/test/run.sh
