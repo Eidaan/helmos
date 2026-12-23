@@ -17,6 +17,7 @@ from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, NotFound
 from ..ledger import service as gl
 from ..ledger.models import Account, JournalEntry, JournalLine
+from ..o2c.models import Payment, PaymentAllocation, SalesInvoice
 from .models import BankLine, BankStatement
 
 Z = Decimal("0")
@@ -130,6 +131,42 @@ def best(cands: list[Candidate]) -> Candidate | None:
     return None
 
 
+def named_in(bl: BankLine, invoices: list[SalesInvoice]) -> SalesInvoice | None:
+    """The one invoice whose number is written in the bank line."""
+    text = f"{bl.narration} {bl.reference}".upper()
+    named = [i for i in invoices if re.search(rf"(?<![A-Z0-9]){re.escape(i.number.upper())}(?![0-9])", text)]
+    return named[0] if len(named) == 1 else None
+
+
+def for_another_invoice(ctx: Ctx, bl: BankLine, cands: list[Candidate]) -> list[Candidate]:
+    """The candidates that are receipts used up on other invoices, when the bank line names one
+    that is still unpaid. The same amount alone doesn't make them the same money."""
+    if not bl.money_in or not cands:
+        return []
+    unpaid = list(
+        ctx.session.execute(select(SalesInvoice).where(SalesInvoice.status.in_(("unpaid", "partly_paid")))).scalars()
+    )
+    invoice = named_in(bl, unpaid)
+    if invoice is None:
+        return []
+    others = set(
+        ctx.session.execute(
+            select(Payment.journal_entry_id).where(
+                Payment.journal_entry_id.in_([c.entry_id for c in cands]),
+                Payment.unallocated == 0,
+                ~exists().where(PaymentAllocation.payment_id == Payment.id, PaymentAllocation.invoice_id == invoice.id),
+            )
+        ).scalars()
+    )
+    return [c for c in cands if c.entry_id in others]
+
+
+def clear_match(ctx: Ctx, bl: BankLine) -> Candidate | None:
+    cands = candidates(ctx, bl)
+    others = for_another_invoice(ctx, bl, cands)
+    return best([c for c in cands if c not in others])
+
+
 def match(ctx: Ctx, bl: BankLine, jl_id: uuid.UUID, how: str, note: str = "") -> JournalLine:
     row = ctx.session.execute(
         select(JournalLine, JournalEntry).join(JournalEntry).where(JournalLine.id == jl_id)
@@ -171,7 +208,7 @@ def auto_match(ctx: Ctx, s: BankStatement) -> list[tuple[BankLine, Candidate]]:
     for bl in s.lines:
         if bl.status != "open":
             continue
-        c = best(candidates(ctx, bl))
+        c = clear_match(ctx, bl)
         if c is not None:
             match(ctx, bl, c.journal_line_id, "auto")
             done.append((bl, c))

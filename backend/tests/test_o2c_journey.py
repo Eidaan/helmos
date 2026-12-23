@@ -156,6 +156,30 @@ def _open(company):
     return list(company.session.execute(select(InboxItem).where(InboxItem.status == "open")).scalars())
 
 
+def test_a_deposit_naming_an_unpaid_invoice_is_not_matched_to_another_receipt(shop):
+    company, buyer = shop
+    first, _ = _bill(company, buyer, 10, date.today())
+    second, number = _bill(company, buyer, 10, date.today())
+    company.do(
+        "finance_head",
+        "o2c.record_payment",
+        {
+            "customer_id": buyer,
+            "amount": "2520",
+            "mode": "bank",
+            "allocations": [{"invoice_id": first, "amount": "2520"}],
+        },
+    )
+    st = deposit(company, f"NEFT CR-MANSI TEA HOUSE-{number}-UTR4412", "2520.00")
+
+    # Matching on the Bank page leaves the line alone too, and the proposal says what to check.
+    assert company.do("finance_head", "conn.auto_match_bank", {"statement_id": st["id"]})["matched"] == 0
+    item = next(i for i in _open(company) if i.command == "o2c.record_payment")
+    assert "check that this is not the same money" in item.summary
+    inbox.approve(company.ctx("finance_head"), item.id)
+    assert Q.get_doc(company.ctx(), "invoices", second)["outstanding"] == 0
+
+
 def test_an_order_billed_first_still_has_goods_to_send(company, stock):
     so = company.do(
         "admin", "o2c.create_sales_order", {"customer_id": stock["c1"], "lines": [{"sku": "TEA-500", "qty": "5"}]}

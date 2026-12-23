@@ -80,10 +80,9 @@ def invoice_paid(ctx: Ctx, c: Customer, ln: BankLine) -> tuple[SalesInvoice | No
             .order_by(SalesInvoice.due_date, SalesInvoice.number)
         ).scalars()
     )
-    text = f"{ln.narration} {ln.reference}".upper()
-    named = [i for i in unpaid if re.search(rf"(?<![A-Z0-9]){re.escape(i.number.upper())}(?![0-9])", text)]
-    if len(named) == 1:
-        return named[0], True
+    named = cs.named_in(ln, unpaid)
+    if named is not None:
+        return named, True
     return next((i for i in unpaid if i.outstanding == ln.money_in), None), False
 
 
@@ -138,7 +137,7 @@ class BankReco:
             open_lines = [ln for ln in st.lines if ln.status == "open"]
             matchable = []
             for ln in open_lines:
-                if cs.best(cs.candidates(ctx, ln)) is not None:
+                if cs.clear_match(ctx, ln) is not None:
                     matchable.append(ln)
             if matchable:
                 n_matchable += len(matchable)
@@ -160,7 +159,9 @@ class BankReco:
                 for ln in open_lines:
                     if ln.id in taken or not ln.money_in or str(ln.id) in pending:
                         continue
-                    if cs.candidates(ctx, ln):
+                    cands = cs.candidates(ctx, ln)
+                    lookalikes = cs.for_another_invoice(ctx, ln, cands)
+                    if len(cands) > len(lookalikes):
                         continue  # a book entry exists, a person picks which
                     c = customer_named(customers, f"{ln.narration} {ln.reference}")
                     if c is None:
@@ -173,7 +174,7 @@ class BankReco:
                     if owed <= 0:
                         continue
                     invoice, named = invoice_paid(ctx, c, ln)
-                    fits = invoice is not None or ln.money_in == owed
+                    fits = (invoice is not None or ln.money_in == owed) and not lookalikes
                     n_receipts += 1
                     taken.add(ln.id)
                     receipt: dict[str, Any] = {
@@ -203,6 +204,12 @@ class BankReco:
                                     else f"It equals everything {c.name} owes."
                                     if ln.money_in == owed
                                     else f"{c.name} owes {inr(owed)} in all, so check which invoices it pays."
+                                )
+                                + (
+                                    f" {lookalikes[0].number} already records the same amount against another "
+                                    "invoice and has no bank line yet, so check that this is not the same money."
+                                    if lookalikes
+                                    else ""
                                 )
                             ),
                             title=f"Record {inr(ln.money_in)} received from {c.name}",
