@@ -1,0 +1,44 @@
+# Known holes in what Helmos is built from, and secrets that slipped into the code. Apart from CI on
+# purpose: a hole found today in a package must not stop a fix from reaching a server.
+name: Security
+
+on:
+  push:
+  schedule:
+    - cron: "0 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Python packages
+        run: pipx run pip-audit==2.9.0 --require-hashes --disable-pip -r backend/requirements.lock
+      - name: Web packages
+        if: always()
+        working-directory: web
+        run: npm audit --omit=dev --audit-level=high
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Secrets, in every commit
+        run: |
+          curl -fsSL -o gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_checksums.txt | sed 's/gitleaks_8.28.0_linux_x64.tar.gz/gitleaks.tgz/' | grep ' gitleaks.tgz$' | sha256sum -c
+          tar xzf gitleaks.tgz gitleaks
+          ./gitleaks git --redact --no-banner .
