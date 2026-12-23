@@ -103,6 +103,10 @@ const STATUS_TONE: Record<string, Tone> = {
   inbox: "warn",
   flagged: "warn",
   skipped: "neutral",
+  to_confirm: "warn",
+  to_send: "info",
+  to_bill: "info",
+  to_collect: "warn",
 };
 
 /** Plain words for stored statuses. */
@@ -112,6 +116,10 @@ const STATUS_LABEL: Record<string, string> = {
   unpaid: "Unpaid",
   inbox: "Waiting",
   executed: "Done",
+  to_confirm: "Your approval",
+  to_send: "Goods to be sent",
+  to_bill: "Invoice",
+  to_collect: "Payment",
 };
 
 export function statusLabel(status: string): string {

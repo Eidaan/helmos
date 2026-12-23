@@ -65,6 +65,8 @@ export interface SignupIn {
 export interface AuthMe {
   user: { id: UUID; name: string };
   company: { id: UUID; slug: string; name: string; pack: string };
+  /** The made-up company, where the guided tour can place a practice order. */
+  demo?: boolean;
   roles: string[];
   permissions: string[];
   /** user:<id> -> full name of each colleague in this company. */
@@ -242,7 +244,12 @@ export interface Quote extends DocBase {
   valid_until: ISODate | null;
 }
 
+/** What an order is waiting for, in one word. */
+export type OrderStage = "to_confirm" | "to_send" | "to_bill" | "to_collect" | "done" | "cancelled";
+
 export interface SalesOrder extends DocBase {
+  stage?: OrderStage;
+  owed?: Money;
   source: string;
   customer_ref: string;
   delivery_date: ISODate | null;
@@ -357,6 +364,8 @@ export interface DocDetail {
   lines: DocLine[];
   activity: AuditEvent[];
   // kind-specific
+  stage?: OrderStage;
+  owed?: Money;
   valid_until?: ISODate | null;
   source?: string;
   customer_ref?: string;
@@ -382,6 +391,53 @@ export interface DocDetail {
   unapplied?: Money;
   invoice?: { id: UUID; number: string } | null;
   allocations?: { invoice_id: UUID; invoice_number: string; date: ISODate | null; amount: Money }[];
+}
+
+export type JourneyStepKey = "received" | "confirmed" | "sent" | "invoiced" | "einvoice" | "paid";
+export type JourneyAction = "approve" | "confirm" | "deliver" | "invoice" | "post_invoice" | "einvoice" | "fix_einvoice" | "approve_payment" | "collect";
+
+export interface JourneyStep {
+  key: JourneyStepKey;
+  label: string;
+  state: "done" | "now" | "todo" | "skipped";
+  detail: string;
+  on?: ISODate | null;
+}
+
+export interface JourneyNext {
+  step: JourneyStepKey;
+  action: JourneyAction;
+  title: string;
+  why: string;
+  inbox_item_id?: UUID;
+  invoice_id?: UUID;
+  number?: string;
+  report_by?: ISODate | null;
+  sandbox?: boolean;
+  due_date?: ISODate;
+  overdue?: boolean;
+  short?: { item: string; sku: string; need: Decimal; have: Decimal; warehouse: string }[];
+}
+
+/** Where one order stands between the customer's request and the money. */
+export interface Journey {
+  order: { id: UUID; number: string; status: string } | null;
+  customer: { id: UUID; name: string };
+  cancelled: boolean;
+  steps: JourneyStep[];
+  next: JourneyNext | null;
+  finished: boolean;
+  invoices: { id: UUID; number: string; status: string; date: ISODate; grand_total: Money; outstanding: Money }[];
+  money: {
+    goods_cost: Money;
+    sales: Money;
+    gst: Money;
+    billed: Money;
+    received: Money;
+    owed: Money;
+    profit: Money;
+    cost_before_sale: boolean;
+  };
 }
 
 export interface Payment {

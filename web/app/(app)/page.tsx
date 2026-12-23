@@ -3,6 +3,7 @@
 import clsx from "clsx";
 import { ArrowLeft, Bot, CheckCircle2, MessageSquareText, CircleDot, Flag, Pencil, ScrollText, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EvidenceView, WhyWaiting } from "@/components/evidence";
 import { SchemaForm, type Lookups } from "@/components/schema-form";
@@ -58,6 +59,7 @@ export default function InboxPage() {
   const [showDetail, setShowDetail] = useState(false); // phone layout
   const [lookups, setLookups] = useState<Lookups>({});
   const initial = useRef<string | null>(null);
+  const wanted = useSearchParams().get("item");
 
   const list = useApi(() => listInbox({ status: filter === "all" ? "all" : "open", mine: filter === "mine" }), [filter]);
   // Decisions first, then heads-ups; the list keeps the server's order inside each group.
@@ -88,6 +90,17 @@ export default function InboxPage() {
     setSelectedId(wide ? (list.data[0]?.id ?? null) : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [list.data]);
+
+  // A link to another item while the Inbox is open (from a message, or the guided tour).
+  const loaded = list.data;
+  useEffect(() => {
+    if (!wanted || !loaded || initial.current) return;
+    setSelectedId((cur) => (cur === wanted ? cur : wanted));
+    setShowDetail(true);
+    if (!loaded.some((i) => i.id === wanted) && filter !== "all") list.reload();
+    // Only when the address asks for something new: the list changes after every decision.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted]);
 
   const select = useCallback((id: string | null) => {
     setSelectedId(id);
@@ -158,7 +171,7 @@ export default function InboxPage() {
   const counts = { open: filter === "open" && list.data ? items.length : undefined };
 
   return (
-    <div className="flex h-[calc(100dvh-3.5rem)] min-h-0">
+    <div className="flex h-[calc(100dvh-3.5rem-var(--tour-h,0px))] min-h-0">
       {/* List */}
       <section className={clsx("flex w-full min-w-0 flex-col border-r border-line md:w-[380px] md:shrink-0 lg:w-[420px]", showDetail && "hidden md:flex")}>
         <div className="flex items-end justify-between gap-2 px-4 pt-6 pb-4">
@@ -237,10 +250,7 @@ export default function InboxPage() {
               // accepts them, so field errors can be shown against the edited form.
               const restore = opts.payload ? null : removeLocal(item.id);
               try {
-                const res =
-                  kind === "reject"
-                    ? await rejectInboxItem(item.id, opts.note)
-                    : await approveInboxItem(item.id, { note: opts.note || null, payload: opts.payload ?? null });
+                const res = kind === "reject" ? await rejectInboxItem(item.id, opts.note) : await approveInboxItem(item.id, { note: opts.note || null, payload: opts.payload ?? null });
                 if (res.status === "awaiting_more_approvals") {
                   toast.ok("Approval recorded", `Needs ${res.required} approvals; ${res.approvals} so far.`);
                 } else if (res.outcome?.status === "pending_approval") {
@@ -251,6 +261,9 @@ export default function InboxPage() {
                     href: res.outcome.inbox_item_id ? `/?item=${res.outcome.inbox_item_id}` : undefined,
                     hrefLabel: "Open the new item",
                   });
+                } else if (kind === "approve" && item.command && AFTER[item.command] && res.outcome?.status === "done") {
+                  const next = AFTER[item.command](item, res.outcome.result);
+                  toast.show({ tone: "ok", title: next.title, body: next.body, href: next.href, hrefLabel: next.label });
                 } else {
                   const verb = res.status === "dismissed" ? "Dismissed" : res.status === "rejected" ? "Rejected" : opts.payload ? "Approved with changes" : "Approved";
                   toast.ok(verb, item.title);
@@ -291,19 +304,16 @@ function InboxRow({ item: i, active, onClick }: { item: InboxItem; active: boole
   return (
     <li data-item={i.id} className="relative">
       {active ? <span aria-hidden className="absolute inset-y-0 left-0 w-[5px] border-x-2 border-rule" /> : null}
-      <button
-        onClick={onClick}
-        className={clsx(
-          "flex min-h-[68px] w-full items-start gap-3 border-b border-line py-3 pr-4 pl-5 text-left transition-colors duration-150",
-          active ? "bg-bg-muted" : "hover:bg-bg-hover",
-        )}
-        aria-current={active}
-      >
+      <button onClick={onClick} className={clsx("flex min-h-[68px] w-full items-start gap-3 border-b border-line py-3 pr-4 pl-5 text-left transition-colors duration-150", active ? "bg-bg-muted" : "hover:bg-bg-hover")} aria-current={active}>
         <Icon strokeWidth={1.5} className={clsx("mt-0.5 size-4 shrink-0", injection ? "text-danger" : i.kind === "flag" ? "text-warn" : "text-fg-subtle")} />
         <div className="min-w-0 flex-1">
           <div className={clsx("truncate text-[14px]", i.status === "open" ? "text-fg" : "text-fg-muted")}>{i.title}</div>
           <div className="mt-1 flex items-center gap-1.5 text-[12px] text-fg-subtle">
-            {injection ? <span className="shrink-0 text-danger">Possible injection</span> : <span className="truncate">{i.source_type === "rule" ? `Rule, ${humanize(i.source)}` : isAssistant(i) ? assistantLabel(i) : humanize(i.source)}</span>}
+            {injection ? (
+              <span className="shrink-0 text-danger">Possible injection</span>
+            ) : (
+              <span className="truncate">{i.source_type === "rule" ? `Rule, ${humanize(i.source)}` : isAssistant(i) ? assistantLabel(i) : humanize(i.source)}</span>
+            )}
             <span aria-hidden>·</span>
             <span className="shrink-0">{ago(i.created_at)}</span>
             {i.status !== "open" ? (
@@ -329,21 +339,7 @@ function InboxRow({ item: i, active, onClick }: { item: InboxItem; active: boole
 
 type DecideFn = (kind: "approve" | "reject", item: InboxItem, opts: { note?: string; payload?: Record<string, unknown> }) => Promise<ApiError | null>;
 
-function Detail({
-  id,
-  listItem,
-  lookups,
-  userKey,
-  onClose,
-  onDecide,
-}: {
-  id: string;
-  listItem?: InboxItem;
-  lookups: Lookups;
-  userKey: string;
-  onClose: () => void;
-  onDecide: DecideFn;
-}) {
+function Detail({ id, listItem, lookups, userKey, onClose, onDecide }: { id: string; listItem?: InboxItem; lookups: Lookups; userKey: string; onClose: () => void; onDecide: DecideFn }) {
   const detail = useApi(() => getInboxItem(id), [id]);
   const item: InboxItemDetail | undefined = detail.data ?? listItem;
   const [mode, setMode] = useState<Mode>("view");
@@ -479,81 +475,71 @@ function Detail({
 
       <div className="scroll-thin flex-1 overflow-y-auto px-4 py-6 md:px-8">
         <div className="mx-auto max-w-[760px]">
-        {injection ? (
-          <div className="mb-4 flex items-start gap-3 rounded-xl border border-danger/30 bg-danger-soft px-4 py-3">
-            <ShieldAlert strokeWidth={1.5} className="mt-0.5 size-5 shrink-0 text-danger" />
-            <div>
-              <div className="text-[14px] font-medium text-danger">Possible prompt injection</div>
-              <div className="mt-0.5 text-[13px] text-fg-muted">
-                An incoming message tried to give the agent instructions. The agent did not follow them. Nothing was changed; dismiss once you&apos;ve had a look.
+          {injection ? (
+            <div className="mb-4 flex items-start gap-3 rounded-xl border border-danger/30 bg-danger-soft px-4 py-3">
+              <ShieldAlert strokeWidth={1.5} className="mt-0.5 size-5 shrink-0 text-danger" />
+              <div>
+                <div className="text-[14px] font-medium text-danger">Possible prompt injection</div>
+                <div className="mt-0.5 text-[13px] text-fg-muted">An incoming message tried to give the agent instructions. The agent did not follow them. Nothing was changed; dismiss once you&apos;ve had a look.</div>
               </div>
             </div>
-          </div>
-        ) : null}
+          ) : null}
 
-        <Voucher
-          item={item}
-          conf={conf}
-          injection={injection}
-          checker={item.status === "open" ? (stamp ? me.user.name : null) : null}
-          stamp={stamp ?? (item.status !== "open" ? (item.status as Stamp) : null)}
-        />
+          <Voucher item={item} conf={conf} injection={injection} checker={item.status === "open" ? (stamp ? me.user.name : null) : null} stamp={stamp ?? (item.status !== "open" ? (item.status as Stamp) : null)} />
 
-        {item.status === "open" ? <WhyWaiting text={why} /> : null}
+          {item.status === "open" ? <WhyWaiting text={why} /> : null}
 
-        {item.status !== "open" && item.decision_note ? (
-          <Section title="Decision">
-            <div className="text-[14px]">
-              {humanize(item.status)} {item.decided_at ? `on ${dateTime(item.decided_at)}` : ""}
-              {item.decision_note ? <span className="text-fg-muted"> · &ldquo;{item.decision_note}&rdquo;</span> : null}
-            </div>
-          </Section>
-        ) : null}
-
-        {item.approvals.length ? (
-          <Section title="Approvals so far">
-            <ul className="space-y-1 text-[13px]">
-              {item.approvals.map((a) => (
-                <li key={a.user_id}>
-                  {a.label} <span className="text-fg-subtle">({a.roles.join(", ")})</span>
-                  {a.note ? <span className="text-fg-muted"> · {a.note}</span> : null}
-                </li>
-              ))}
-            </ul>
-          </Section>
-        ) : null}
-
-        <Section title="Evidence">
-          <EvidenceView evidence={item.evidence} />
-        </Section>
-
-        {item.command ? (
-          <Section
-            title={mode === "edit" ? "Change the details" : mode === "review" ? "Your changes" : "Details"}
-            aside={
-              mode === "view" && canEdit ? (
-                <button onClick={startEdit} className="inline-flex items-center gap-1 text-[13px] text-fg-muted hover:text-fg">
-                  <Pencil className="size-3" /> Edit
-                </button>
-              ) : null
-            }
-          >
-            {!schema && detail.loading ? (
-              <LoadingRows rows={3} />
-            ) : mode === "review" ? (
-              <DiffView changes={changes} lookups={lookups} />
-            ) : schema ? (
-              <div className={clsx(mode === "edit" && "rounded-lg border border-accent/30 p-4")}>
-                <SchemaForm schema={schema} value={mode === "edit" ? draft : item.payload} editing={mode === "edit"} onChange={setDraft} lookups={lookups} errors={errors} />
+          {item.status !== "open" && item.decision_note ? (
+            <Section title="Decision">
+              <div className="text-[14px]">
+                {humanize(item.status)} {item.decided_at ? `on ${dateTime(item.decided_at)}` : ""}
+                {item.decision_note ? <span className="text-fg-muted"> · &ldquo;{item.decision_note}&rdquo;</span> : null}
               </div>
-            ) : (
-              <pre className="overflow-x-auto rounded-md border border-line bg-bg-subtle p-3 text-[12px]">{JSON.stringify(item.payload, null, 2)}</pre>
-            )}
-            {mode === "edit" ? (
-              <p className="mt-2 text-[12px] text-fg-subtle">The agent learns from your edits; they also count toward its override rate on the Trust page.</p>
-            ) : null}
+            </Section>
+          ) : null}
+
+          {item.approvals.length ? (
+            <Section title="Approvals so far">
+              <ul className="space-y-1 text-[13px]">
+                {item.approvals.map((a) => (
+                  <li key={a.user_id}>
+                    {a.label} <span className="text-fg-subtle">({a.roles.join(", ")})</span>
+                    {a.note ? <span className="text-fg-muted"> · {a.note}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          ) : null}
+
+          <Section title="What it is based on">
+            <EvidenceView evidence={item.evidence} />
           </Section>
-        ) : null}
+
+          {item.command ? (
+            <Section
+              title={mode === "edit" ? "Change the details" : mode === "review" ? "Your changes" : "Details"}
+              aside={
+                mode === "view" && canEdit ? (
+                  <button onClick={startEdit} className="inline-flex items-center gap-1 text-[13px] text-fg-muted hover:text-fg">
+                    <Pencil className="size-3" /> Edit
+                  </button>
+                ) : null
+              }
+            >
+              {!schema && detail.loading ? (
+                <LoadingRows rows={3} />
+              ) : mode === "review" ? (
+                <DiffView changes={changes} lookups={lookups} />
+              ) : schema ? (
+                <div className={clsx(mode === "edit" && "rounded-lg border border-accent/30 p-4")}>
+                  <SchemaForm schema={schema} value={mode === "edit" ? draft : item.payload} editing={mode === "edit"} onChange={setDraft} lookups={lookups} errors={errors} />
+                </div>
+              ) : (
+                <pre className="overflow-x-auto rounded-md border border-line bg-bg-subtle p-3 text-[12px]">{JSON.stringify(item.payload, null, 2)}</pre>
+              )}
+              {mode === "edit" ? <p className="mt-2 text-[12px] text-fg-subtle">The agent learns from your edits; they also count toward its override rate on the Trust page.</p> : null}
+            </Section>
+          ) : null}
         </div>
       </div>
 
@@ -634,9 +620,15 @@ function Detail({
                     Reject
                   </Button>
                   <Button onClick={startEdit} disabled={!canEdit} kbd="E" title={item.source_type === "rule" ? "Rule approvals approve exactly what was requested" : undefined}>
-                    Edit &amp; approve
+                    Change it first
                   </Button>
-                  <Button variant="primary" loading={busy} onClick={() => decide("approve")} kbd="A">
+                  <Button
+                    variant="primary"
+                    loading={busy}
+                    onClick={() => decide("approve")}
+                    kbd="A"
+                    data-tour-for={item.command === "o2c.record_payment" ? "approve_payment" : item.command === "o2c.submit_sales_order" ? "approve" : undefined}
+                  >
                     Approve
                   </Button>
                 </>
@@ -663,19 +655,7 @@ const STAMP_TONE: Record<string, string> = {
 };
 
 /** The proposal, set like a voucher slip: who prepared it, what it commits, who checks it. */
-function Voucher({
-  item,
-  conf,
-  injection,
-  checker,
-  stamp,
-}: {
-  item: InboxItemDetail;
-  conf: number | null;
-  injection: boolean;
-  checker: string | null;
-  stamp: Stamp | null;
-}) {
+function Voucher({ item, conf, injection, checker, stamp }: { item: InboxItemDetail; conf: number | null; injection: boolean; checker: string | null; stamp: Stamp | null }) {
   const preparer = item.source_type === "agent" ? `${humanize(item.source)} agent` : isAssistant(item) ? assistantLabel(item) : `Rule: ${humanize(item.source)}`;
   const lines: [string, ReactNode, string?][] = [];
   if (item.command) lines.push(["If you approve", actionText(item.command)]);
@@ -729,11 +709,25 @@ function Voucher({
   );
 }
 
+/** After an approval that moves an order on: what happened, and the way to the next step. */
+const AFTER: Record<string, (item: InboxItem, result: Record<string, unknown>) => { title: string; body: string; href: string; label: string }> = {
+  "o2c.submit_sales_order": (_, r) => ({ title: `Order ${String(r.number ?? "")} confirmed`, body: "Next, send the goods.", href: `/sales/sales_orders/${String(r.id)}`, label: "Open the order" }),
+  "o2c.record_payment": (item, r) => {
+    const paid = (item.payload.allocations as { invoice_id: string }[] | undefined)?.[0]?.invoice_id;
+    return {
+      title: `Payment ${String(r.number ?? "")} recorded`,
+      body: r.bank_line_matched ? "The invoice is settled and the bank line is ticked off." : "It is set against what the customer owes.",
+      href: paid ? `/sales/invoices/${paid}` : `/sales/customers/${String(item.payload.customer_id)}`,
+      label: paid ? "Open the invoice" : "Open the customer",
+    };
+  },
+};
+
 /** What a command does, in a few plain words, for the person deciding. */
 const ACTIONS: Record<string, string> = {
   "o2c.record_payment": "Records the money received against the customer's invoices",
   "o2c.create_sales_order": "Creates the sales order",
-  "o2c.submit_sales_order": "Confirms the sales order",
+  "o2c.submit_sales_order": "Confirms the order, so the goods can be sent",
   "o2c.send_quote": "Emails the quote to the customer",
   "o2c.send_reminder": "Emails a payment reminder to the customer",
   "o2c.set_credit_hold": "Puts the customer on credit hold",
@@ -741,7 +735,7 @@ const ACTIONS: Record<string, string> = {
   "p2p.submit_bill": "Books the supplier bill",
   "p2p.pay_bills": "Records the supplier payments made at the bank",
   "p2p.record_payment": "Records the supplier payment made at the bank",
-  "gst.generate_irn": "Sends the invoice to the e-invoice portal for an IRN",
+  "gst.generate_irn": "Sends the invoice to the government's e-invoice portal, which returns its number",
   "gst.prepare_einvoice": "Prepares the e-invoice",
   "gst.resolve_2b_line": "Matches the bill with the supplier's GSTR-2B entry",
   "gl.lock_period": "Locks the month so no one can post into it",
@@ -773,7 +767,10 @@ function show(v: unknown, lookups: Lookups): string {
   if (typeof v === "string") return lookups.refs?.[v]?.label ?? v;
   if (typeof v === "object") {
     const o = v as Record<string, unknown>;
-    if ("qty" in o) return Object.entries(o).map(([k, x]) => `${k} ${String(x)}`).join(", ");
+    if ("qty" in o)
+      return Object.entries(o)
+        .map(([k, x]) => `${k} ${String(x)}`)
+        .join(", ");
     return JSON.stringify(v);
   }
   return String(v);

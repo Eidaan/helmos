@@ -359,7 +359,15 @@ def journey(ctx: Ctx, kind: str, ident: uuid.UUID) -> dict[str, Any]:
         "next": None if cancelled else nxt,
         "finished": not cancelled and bool(posted) and nxt is None,
         "invoices": [
-            {"id": str(i.id), "number": i.number, "status": i.status, "outstanding": i.outstanding} for i in invoices
+            {
+                "id": str(i.id),
+                "number": i.number,
+                "status": i.status,
+                "date": i.date,
+                "grand_total": i.grand_total,
+                "outstanding": i.outstanding,
+            }
+            for i in invoices
         ],
         "money": {
             "goods_cost": effect["cost"],

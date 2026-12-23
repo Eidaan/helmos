@@ -12,12 +12,14 @@ import { DocFlowCard, DocJournalsCard } from "@/components/doc-flow";
 import { GenerateEWaySheet } from "@/components/eway-actions";
 import { EWayBadge, ewayNumber } from "@/components/gst";
 import { RefundSheet, RefundsCard, type RefundSource } from "@/components/refund-actions";
-import { announce, ApplyCreditSheet, CreateDeliverySheet, CreateInvoiceSheet, CreditNoteSheet, DebitNoteSheet } from "@/components/sales-actions";
+import { announce, ApplyCreditSheet, CreateInvoiceSheet, CreditNoteSheet, DebitNoteSheet } from "@/components/sales-actions";
+import { MoreMenu } from "@/components/more-menu";
 import { NewSalesOrderSheet } from "@/components/new-sales-order";
+import { OrderJourneyCard } from "@/components/order-journey";
 import { RecordPaymentSheet } from "@/components/record-payment";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, EmptyState, ErrorState, KV, LoadingRows, PageHeader, Section, Stat, StatusBadge, UsageBar } from "@/components/ui";
-import { ApiError, cancelCreditNote, getCustomer, getDoc, listDocs, submitCreditNote, submitInvoice, submitSalesOrder } from "@/lib/api";
+import { ApiError, cancelCreditNote, getCustomer, getDoc, listDocs, submitCreditNote, submitInvoice } from "@/lib/api";
 import { date, dateTime, humanize, money, qty, rate, stateName, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
@@ -40,26 +42,11 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [paying, setPaying] = useState(false);
-  const [sheet, setSheet] = useState<null | "delivery" | "invoice" | "credit" | "debit" | "eway">(null);
+  const [sheet, setSheet] = useState<null | "invoice" | "credit" | "debit" | "eway">(null);
   const d = doc.data;
 
   if (doc.loading && !d) return <LoadingRows rows={12} />;
   if (doc.error || !d) return <ErrorState error={doc.error} onRetry={doc.reload} />;
-
-  const confirmOrder = async () => {
-    setBusy(true);
-    try {
-      const out = await submitSalesOrder(d.id);
-      if (out.status === "pending_approval") {
-        toast.show({ tone: "info", title: "Waiting for approval", body: out.rules.join(" ") || undefined, href: out.inbox_item_id ? `/?item=${out.inbox_item_id}` : undefined, hrefLabel: "Open the inbox item" });
-      } else toast.ok(`Sales order ${String(out.result.number ?? d.number)} confirmed`);
-      doc.reload();
-    } catch (e) {
-      toast.error("Couldn't confirm the order", e instanceof ApiError ? e.friendly : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const act = async (what: string, fn: () => Promise<Parameters<typeof announce>[1]>, done: (n: string) => string) => {
     setBusy(true);
@@ -90,7 +77,7 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
         title={
           <span className="flex items-center gap-2">
             {d.number}
-            <StatusBadge status={d.status} overdue={overdue} />
+            <StatusBadge status={d.stage ?? d.status} overdue={overdue} />
           </span>
         }
         subtitle={
@@ -103,36 +90,60 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
         }
         actions={
           <>
-            {kind === "sales_orders" && d.status === "draft" && can("o2c.submit_sales_order") ? (
-              <Button variant="primary" loading={busy} onClick={confirmOrder}>
-                Confirm order
-              </Button>
-            ) : null}
-            {toDeliver && can("o2c.create_delivery") ? <Button onClick={() => setSheet("delivery")}>Deliver</Button> : null}
-            {toBill && can("o2c.create_invoice") ? (
-              <Button variant={toDeliver ? "secondary" : "primary"} onClick={() => setSheet("invoice")}>
-                Create invoice
-              </Button>
-            ) : null}
-            {kind === "invoices" && d.status === "draft" && can("o2c.submit_invoice") ? (
-              <Button variant="primary" loading={busy} onClick={() => act("post the invoice", () => submitInvoice(d.id), (n) => `${label} ${n} posted`)}>
-                Post to books
-              </Button>
-            ) : null}
             {kind === "credit_notes" && d.status === "draft" && can("o2c.submit_credit_note") ? (
               <>
-                <Button variant="danger" loading={busy} onClick={() => act("cancel the draft", () => cancelCreditNote(d.id, "Draft not needed"), () => "Draft credit note cancelled")}>
+                <Button
+                  variant="danger"
+                  loading={busy}
+                  onClick={() =>
+                    act(
+                      "cancel the draft",
+                      () => cancelCreditNote(d.id, "Draft not needed"),
+                      () => "Draft credit note cancelled",
+                    )
+                  }
+                >
                   Cancel draft
                 </Button>
-                <Button variant="primary" loading={busy} onClick={() => act("post the credit note", () => submitCreditNote(d.id), (n) => `Credit note ${n} posted`)}>
+                <Button
+                  variant="primary"
+                  loading={busy}
+                  onClick={() =>
+                    act(
+                      "post the credit note",
+                      () => submitCreditNote(d.id),
+                      (n) => `Credit note ${n} posted`,
+                    )
+                  }
+                >
                   Post to books
                 </Button>
               </>
             ) : null}
-            {posted && !isDebit && !deadlinePassed && can("o2c.create_credit_note") ? <Button onClick={() => setSheet("credit")}>Credit note</Button> : null}
-            {posted && !isDebit && !deadlinePassed && can("o2c.create_debit_note") ? <Button onClick={() => setSheet("debit")}>Debit note</Button> : null}
-            {needsEway && can("gst.generate_eway_bill") ? <Button onClick={() => setSheet("eway")}>E-way bill</Button> : null}
-            {kind === "invoices" && toNumber(d.outstanding) > 0 && can("o2c.record_payment") ? <Button onClick={() => setPaying(true)}>Record payment</Button> : null}
+            {isDebit && d.status === "draft" && can("o2c.submit_invoice") ? (
+              <Button
+                variant="primary"
+                loading={busy}
+                onClick={() =>
+                  act(
+                    "finish the debit note",
+                    () => submitInvoice(d.id),
+                    (n) => `Debit note ${n} finished`,
+                  )
+                }
+              >
+                Finish the debit note
+              </Button>
+            ) : null}
+            <MoreMenu
+              items={[
+                toBill && toDeliver && can("o2c.create_invoice") ? { label: "Bill before sending", hint: "When the customer pays first", onClick: () => setSheet("invoice") } : null,
+                kind === "invoices" && toNumber(d.outstanding) > 0 && can("o2c.record_payment") ? { label: "Record a payment", hint: "Money that has already come", onClick: () => setPaying(true) } : null,
+                needsEway && can("gst.generate_eway_bill") ? { label: "Make the e-way bill", hint: "Needed before the goods move", onClick: () => setSheet("eway") } : null,
+                posted && !isDebit && !deadlinePassed && can("o2c.create_credit_note") ? { label: "Reduce this invoice", hint: "Goods came back or the price was too high (credit note)", onClick: () => setSheet("credit") } : null,
+                posted && !isDebit && !deadlinePassed && can("o2c.create_debit_note") ? { label: "Add to this invoice", hint: "You billed too little (debit note)", onClick: () => setSheet("debit") } : null,
+              ]}
+            />
           </>
         }
         back={{ href: `/sales?tab=${kind}`, label: `All ${KIND_LABEL[kind].toLowerCase()}s` }}
@@ -140,6 +151,7 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
 
       <div className="grid gap-6 px-5 py-6 md:px-8 xl:grid-cols-[1fr_320px]">
         <div className="min-w-0 space-y-6">
+          {kind === "sales_orders" || (kind === "invoices" && !isDebit) ? <OrderJourneyCard kind={kind} id={d.id} doc={d} onDone={doc.reload} /> : null}
           <Card>
             <div className="p-4">
               <KV
@@ -150,7 +162,7 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
                     ? ([
                         ["Deliver by", date(d.delivery_date)],
                         ["Their reference", d.customer_ref || "—"],
-                        ["Source", d.source ? humanize(d.source) : "—"],
+                        ["Came in by", d.source === "email" ? "Email" : d.source === "manual" ? "Typed in" : d.source ? humanize(d.source) : "—"],
                       ] as [string, string][])
                     : []),
                   ...(isDebit && d.against_invoice
@@ -178,13 +190,28 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
                         ],
                         ["Reason", humanize(d.reason ?? "")],
                         ["Goods back in stock", d.restock ? "Yes, at their original cost" : "No"],
-                        ["Not yet applied", <span key="un" className="tabular-nums">{money(d.unapplied)}</span>],
+                        [
+                          "Not yet applied",
+                          <span key="un" className="tabular-nums">
+                            {money(d.unapplied)}
+                          </span>,
+                        ],
                       ] as [string, React.ReactNode][])
                     : []),
                   ...(kind === "invoices"
                     ? ([
-                        ["Due", <span key="due" className={clsx(overdue && "text-danger")}>{date(d.due_date)}</span>],
-                        ["Outstanding", <span key="out" className="tabular-nums">{money(d.outstanding)}</span>],
+                        [
+                          "Due",
+                          <span key="due" className={clsx(overdue && "text-danger")}>
+                            {date(d.due_date)}
+                          </span>,
+                        ],
+                        [
+                          "Still owed",
+                          <span key="out" className="tabular-nums">
+                            {money(d.outstanding)}
+                          </span>,
+                        ],
                         ["Last reminder", d.last_reminder_on ? date(d.last_reminder_on) : "None sent"],
                         ...(posted && !isDebit && d.note_deadline ? ([["Credit and debit notes until", date(d.note_deadline)]] as [string, string][]) : []),
                         ...(d.eway_bill
@@ -201,11 +228,18 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
                               ],
                             ] as [string, React.ReactNode][])
                           : needsEway
-                            ? ([["E-way bill", <span key="ewb" className="text-warn">Needed before the goods move</span>]] as [string, React.ReactNode][])
+                            ? ([
+                                [
+                                  "E-way bill",
+                                  <span key="ewb" className="text-warn">
+                                    Needed before the goods move
+                                  </span>,
+                                ],
+                              ] as [string, React.ReactNode][])
                             : []),
                       ] as [string, React.ReactNode][])
                     : []),
-                  ["Place of supply", stateName(d.place_of_supply)],
+                  ["Goods go to", stateName(d.place_of_supply)],
                   [
                     "Created by",
                     agent ? (
@@ -236,13 +270,8 @@ function DocView({ kind, id }: { kind: DocKind; id: string }) {
           </Section>
         </aside>
       </div>
-      <RecordPaymentSheet open={paying} onClose={() => setPaying(false)} onRecorded={doc.reload} customerId={d.customer_id} />
-      {kind === "sales_orders" ? (
-        <>
-          <CreateDeliverySheet open={sheet === "delivery"} onClose={() => setSheet(null)} order={d} onDone={doc.reload} />
-          <CreateInvoiceSheet open={sheet === "invoice"} onClose={() => setSheet(null)} order={d} />
-        </>
-      ) : null}
+      <RecordPaymentSheet open={paying} onClose={() => setPaying(false)} onRecorded={doc.reload} customerId={d.customer_id} invoiceId={kind === "invoices" ? d.id : undefined} amountDue={d.outstanding} />
+      {kind === "sales_orders" ? <CreateInvoiceSheet open={sheet === "invoice"} onClose={() => setSheet(null)} order={d} /> : null}
       {kind === "invoices" ? (
         <>
           <CreditNoteSheet open={sheet === "credit"} onClose={() => setSheet(null)} invoice={d} onDone={doc.reload} />
@@ -315,7 +344,7 @@ function Allocations({ doc }: { doc: DocDetail }) {
 function Lines({ doc, kind }: { doc: DocDetail; kind: DocKind }) {
   const igst = toNumber(doc.igst) > 0;
   return (
-    <Card title={`Lines (${doc.lines.length})`}>
+    <Card title="Products">
       <div className="overflow-x-auto">
         <table className="table">
           <thead>
@@ -324,13 +353,13 @@ function Lines({ doc, kind }: { doc: DocDetail; kind: DocKind }) {
               <th>Item</th>
               <th>HSN</th>
               <th className="num">Qty</th>
-              {kind === "sales_orders" ? <th className="num">Delivered</th> : null}
+              {kind === "sales_orders" ? <th className="num">Sent</th> : null}
               {kind === "invoices" && doc.lines.some((l) => toNumber(l.returned_qty) > 0) ? <th className="num">Credited</th> : null}
               <th className="num">Rate</th>
               <th className="num">Disc</th>
-              <th className="num">Taxable</th>
+              <th className="num">Before GST</th>
+              <th className="num">GST rate</th>
               <th className="num">GST</th>
-              <th className="num">{igst ? "IGST" : "CGST + SGST"}</th>
             </tr>
           </thead>
           <tbody>
@@ -377,13 +406,13 @@ function Totals({ doc, kind }: { doc: DocDetail; kind: DocKind }) {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
-      <Card title={`GST breakup · ${igst ? "inter-state (IGST)" : "intra-state (CGST + SGST)"}`}>
+      <Card title={igst ? "GST: another state, so IGST" : "GST: same state, so half CGST and half SGST"}>
         <div className="overflow-x-auto">
           <table className="table">
             <thead>
               <tr>
                 <th>Rate</th>
-                <th className="num">Taxable value</th>
+                <th className="num">Before GST</th>
                 {igst ? (
                   <th className="num">IGST</th>
                 ) : (
@@ -399,7 +428,13 @@ function Totals({ doc, kind }: { doc: DocDetail; kind: DocKind }) {
               {byRate.map(([r, v]) => (
                 <tr key={r}>
                   <td>
-                    {r}%{!igst ? <span className="text-fg-subtle"> ({Number(r) / 2}% + {Number(r) / 2}%)</span> : null}
+                    {r}%
+                    {!igst ? (
+                      <span className="text-fg-subtle">
+                        {" "}
+                        ({Number(r) / 2}% + {Number(r) / 2}%)
+                      </span>
+                    ) : null}
                   </td>
                   <td className="num">{money(v.taxable)}</td>
                   {igst ? (
@@ -419,7 +454,7 @@ function Totals({ doc, kind }: { doc: DocDetail; kind: DocKind }) {
       </Card>
       <Card>
         <div className="space-y-1.5 p-4 text-[13px]">
-          <TotalRow label="Taxable value" value={money(doc.subtotal)} />
+          <TotalRow label="Price before GST" value={money(doc.subtotal)} />
           {igst ? (
             <TotalRow label="IGST" value={money(doc.igst)} />
           ) : (
@@ -430,12 +465,12 @@ function Totals({ doc, kind }: { doc: DocDetail; kind: DocKind }) {
           )}
           <TotalRow label="Round off" value={money(doc.round_off)} muted />
           <div className="border-t border-line pt-2">
-            <TotalRow label="Grand total" value={money(doc.grand_total)} strong />
+            <TotalRow label="Total" value={money(doc.grand_total)} strong />
           </div>
           {kind === "invoices" ? (
             <>
               <TotalRow label="Paid or credited" value={money(toNumber(doc.grand_total) - toNumber(doc.outstanding))} muted />
-              <TotalRow label="Outstanding" value={money(doc.outstanding)} strong={toNumber(doc.outstanding) > 0} />
+              <TotalRow label="Still owed" value={money(doc.outstanding)} strong={toNumber(doc.outstanding) > 0} />
             </>
           ) : null}
         </div>
@@ -506,7 +541,7 @@ function CustomerView({ id }: { id: string }) {
 
       <div className="space-y-6 px-5 py-6 md:px-8">
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label="Exposure" value={money(x.exposure)} hint={`${x.open_invoices.length} open invoice${x.open_invoices.length === 1 ? "" : "s"}`} />
+          <Stat label="Owes you" value={money(x.exposure)} hint={`${x.open_invoices.length} open invoice${x.open_invoices.length === 1 ? "" : "s"}`} />
           <Stat label="Overdue" value={money(overdueAmt)} tone={overdueAmt > 0 ? "danger" : undefined} hint={`${overdue.length} past due`} />
           <Stat label="Credit used" value={limit > 0 ? `${Math.round((exposure / limit) * 100)}%` : "No limit"} hint={limit > 0 ? <UsageBar ratio={exposure / limit} wide /> : undefined} />
           <Stat
@@ -562,7 +597,12 @@ function CustomerView({ id }: { id: string }) {
             <div className="p-4">
               <KV
                 rows={[
-                  ["GSTIN", <span key="g" className="font-mono text-[13px]">{x.gstin || "—"}</span>],
+                  [
+                    "GSTIN",
+                    <span key="g" className="font-mono text-[13px]">
+                      {x.gstin || "—"}
+                    </span>,
+                  ],
                   ["State", stateName(x.state_code)],
                   ["Email", x.email || "—"],
                   ["Phone", x.phone || "—"],

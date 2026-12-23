@@ -218,17 +218,17 @@ export function NewSalesOrderSheet({ open, onClose, onCreated, customerId }: { o
           </Field>
           {cust ? (
             <div className="-mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-fg-subtle">
-              <span>Exposure {money(cust.exposure)}</span>
-              <span>Limit {toNumber(cust.credit_limit) > 0 ? money(cust.credit_limit) : "none"}</span>
-              <span>{cust.payment_terms_days} day terms</span>
-              {companyState ? <span>{interState ? "Inter-state: IGST" : "Intra-state: CGST + SGST"}</span> : null}
+              <span>Owes you {money(cust.exposure)}</span>
+              <span>Credit limit {toNumber(cust.credit_limit) > 0 ? money(cust.credit_limit) : "none"}</span>
+              <span>Pays in {cust.payment_terms_days} days</span>
+              {companyState ? <span>{interState ? "Another state, so IGST" : "Same state, so CGST and SGST"}</span> : null}
             </div>
           ) : null}
 
           <div>
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-[13px] font-medium text-fg-muted">
-                Lines<span className="text-accent"> *</span>
+                Products<span className="text-accent"> *</span>
               </span>
               {errors.lines ? <span className="text-[12px] text-danger">{errors.lines}</span> : null}
             </div>
@@ -307,21 +307,20 @@ export function NewSalesOrderSheet({ open, onClose, onCreated, customerId }: { o
           </div>
 
           <div className="ml-auto w-full max-w-xs space-y-1 text-[13px]">
-            <Row label="Taxable value" value={money(totals.taxable)} />
+            <Row label="Price before GST" value={money(totals.taxable)} />
             {interState ? (
-              <Row label="IGST (estimate)" value={money(totals.gst)} />
+              <Row label="IGST" value={money(totals.gst)} />
             ) : companyState ? (
               <>
-                <Row label="CGST (estimate)" value={money(totals.gst / 2)} />
-                <Row label="SGST (estimate)" value={money(totals.gst / 2)} />
+                <Row label="CGST" value={money(totals.gst / 2)} />
+                <Row label="SGST" value={money(totals.gst / 2)} />
               </>
             ) : (
-              <Row label="GST (estimate)" value={money(totals.gst)} />
+              <Row label="GST" value={money(totals.gst)} />
             )}
             <div className="border-t border-line pt-1">
               <Row label="Total" value={money(totals.total)} strong />
             </div>
-            <p className="text-[12px] text-fg-subtle">Final tax and rounding are computed by Helmos when the order is created.</p>
           </div>
 
           {cust?.credit_hold ? (
@@ -369,7 +368,7 @@ function Warn({ children }: { children: React.ReactNode }) {
 function ResultView({ result }: { result: Result }) {
   if (result.kind === "confirmed") {
     return (
-      <Outcome icon={<CheckCircle2 className="size-5 text-ok" />} title={`Sales order ${result.so.number ?? ""} confirmed`} body="It went straight through: no approval rule applied.">
+      <Outcome icon={<CheckCircle2 className="size-5 text-ok" />} title={`Sales order ${result.so.number ?? ""} confirmed`} body="The next step is to send the goods. The order page shows you how.">
         <Link className="font-medium text-accent hover:underline" href={`/sales/sales_orders/${result.so.id}`}>
           Open the order
         </Link>

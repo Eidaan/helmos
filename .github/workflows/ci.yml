@@ -80,3 +80,80 @@ jobs:
       - run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: "1"
+
+  # One order from a customer's email to the money, clicked through in a real browser on the demo
+  # company, at desktop and phone size.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PGPASSWORD: postgres
+      HELMOS_DATABASE_URL: postgresql+psycopg://helmos:helmos@localhost:5432/helmos
+      HELMOS_SECRET_KEY: ci-only-secret-key-0123456789abcdef-xyz
+      HELMOS_DEMO_MODE: "true"
+      HELMOS_API_ORIGIN: http://localhost:8000
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Database
+        run: |
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE helmos LOGIN PASSWORD 'helmos' NOSUPERUSER NOBYPASSRLS;
+          CREATE DATABASE helmos OWNER helmos;
+          \c helmos
+          CREATE EXTENSION IF NOT EXISTS vector;
+          ALTER SCHEMA public OWNER TO helmos;
+          SQL
+      - name: API with the demo company
+        working-directory: backend
+        run: |
+          pip install -e .
+          helmos migrate
+          helmos seed-demo
+          nohup uvicorn helmos.api.app:app --port 8000 > api.log 2>&1 &
+      - name: Web app
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          nohup npm run start > web.log 2>&1 &
+      - name: Browser
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: One order, email to payment
+        working-directory: web
+        run: |
+          timeout 60 sh -c 'until curl -sf localhost:3000/api/health; do sleep 1; done'
+          npm run e2e
+      - name: Server logs
+        if: failure()
+        run: tail -n 80 backend/api.log web/web.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: |
+            web/e2e/shots
+            web/test-results
+          retention-days: 14

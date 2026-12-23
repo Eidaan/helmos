@@ -351,7 +351,10 @@ def get_doc(ctx: Ctx, kind: str, ident: uuid.UUID) -> dict[str, Any]:
     h = _head(d, _names(ctx))
     if kind == "sales_orders":
         h["lines"] = _lines(d, ("delivered_qty", "invoiced_qty"))
+        owed = owed_by_order(ctx, [d.id]).get(d.id, ZERO)
         h.update(
+            owed=owed,
+            stage=order_stage(d.status, owed),
             source=d.source,
             customer_ref=d.customer_ref,
             delivery_date=d.delivery_date,

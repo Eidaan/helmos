@@ -344,3 +344,28 @@ textarea.input {
     padding-bottom: 4px;
   }
 }
+
+/* The guided tour rings the button to press now. */
+html[data-tour="approve"] [data-tour-for="approve"],
+html[data-tour="confirm"] [data-tour-for="confirm"],
+html[data-tour="deliver"] [data-tour-for="deliver"],
+html[data-tour="invoice"] [data-tour-for="invoice"],
+html[data-tour="post_invoice"] [data-tour-for="post_invoice"],
+html[data-tour="einvoice"] [data-tour-for="einvoice"],
+html[data-tour="approve_payment"] [data-tour-for="approve_payment"] {
+  animation: tour-ring 1.6s var(--ease) infinite;
+}
+@keyframes tour-ring {
+  0% {
+    box-shadow: 0 0 0 0 var(--ring);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 9px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-tour] [data-tour-for] {
+    animation: none;
+  }
+}

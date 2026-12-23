@@ -5,25 +5,13 @@ import { Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import {
-  ApiError,
-  applyCredit,
-  createCreditNote,
-  createDebitNote,
-  createDelivery,
-  createInvoice,
-  listWarehouses,
-  submitCreditNote,
-  submitDelivery,
-  submitInvoice,
-  type ChargeInput,
-  type NoteLineInput,
-} from "@/lib/api";
+import { ApiError, applyCredit, createCreditNote, createDebitNote, createDelivery, createInvoice, listWarehouses, submitCreditNote, submitDelivery, submitInvoice, type ChargeInput, type NoteLineInput } from "@/lib/api";
 import { date, money, qty as fmtQty, toNumber } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
 import { invalidateLookups } from "@/lib/lookups";
 import type { CommandOutcome, CustomerDetail, DocDetail, DocRef } from "@/lib/types";
 import { INBOX_CHANGED } from "./shell";
+import { MoreDetails } from "./master-actions";
 import { useToast } from "./toast";
 import { Button, Field, InlineError, Sheet } from "./ui";
 
@@ -94,13 +82,13 @@ function ChargesEditor({ rows, onChange }: { rows: ChargeInput[]; onChange: (r: 
   return (
     <div className="rounded-md border border-line">
       <div className="flex items-center justify-between border-b border-line px-3 py-2">
-        <span className="text-[12px] font-medium text-fg-subtle">Freight, packing and other charges</span>
+        <span className="text-[12px] font-medium text-fg-subtle">Add freight or packing</span>
         <Button size="sm" variant="ghost" onClick={() => onChange([...rows, { kind: "freight", amount: "", description: "" }])} disabled={rows.length >= 10}>
           <Plus className="size-3.5" /> Add charge
         </Button>
       </div>
       {rows.length === 0 ? (
-        <div className="px-3 py-3 text-[12px] text-fg-muted">None. Charges billed with the goods carry the goods&apos; GST rate, shared in proportion when rates differ.</div>
+        <div className="px-3 py-2.5 text-[12px] text-fg-muted">None. A charge takes the same GST rate as the goods.</div>
       ) : (
         <ul className="divide-y divide-line">
           {rows.map((r, i) => (
@@ -155,8 +143,8 @@ export function CreateDeliverySheet({ open, onClose, order, onDone }: { open: bo
     f.run(async () => {
       const lines = pending.map((p) => ({ so_line_id: p.line.id, qty: qtys[p.line.id] ?? "" })).filter((l) => toNumber(l.qty) > 0);
       const over = pending.find((p) => toNumber(qtys[p.line.id]) > p.left);
-      if (!lines.length) return f.setFormError("Enter a quantity to ship on at least one line.");
-      if (over) return f.setFormError(`Line ${over.line.line_no} has only ${fmtQty(over.left)} left to deliver.`);
+      if (!lines.length) return f.setFormError("Enter how many to send on at least one line.");
+      if (over) return f.setFormError(`Line ${over.line.line_no} has only ${fmtQty(over.left)} left to send.`);
       const dn = await createDelivery({
         sales_order_id: order.id,
         date: day || null,
@@ -168,7 +156,7 @@ export function CreateDeliverySheet({ open, onClose, order, onDone }: { open: bo
       const out = await submitDelivery(dn.result.id);
       invalidateLookups();
       onDone();
-      announce(toast, out, `Delivery ${String(out.result.number ?? dn.result.number ?? "")} shipped`, "Stock has left the warehouse at cost.");
+      announce(toast, out, `Goods sent on delivery ${String(out.result.number ?? dn.result.number ?? "")}`, "They have left your stock.");
       onClose();
     });
 
@@ -176,15 +164,15 @@ export function CreateDeliverySheet({ open, onClose, order, onDone }: { open: bo
     <Sheet
       open={open}
       onClose={onClose}
-      title={`Deliver against ${order.number}`}
+      title={`Send the goods for ${order.number}`}
       width="max-w-2xl"
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" loading={f.busy} onClick={submit} disabled={!pending.length}>
-            Ship goods
+          <Button variant="primary" loading={f.busy} onClick={submit} disabled={!pending.length} data-tour-for="deliver">
+            Send goods
           </Button>
         </>
       }
@@ -199,8 +187,8 @@ export function CreateDeliverySheet({ open, onClose, order, onDone }: { open: bo
                 <tr>
                   <th>Item</th>
                   <th className="num">Ordered</th>
-                  <th className="num">Delivered</th>
-                  <th className="num w-32">Ship now</th>
+                  <th className="num">Sent before</th>
+                  <th className="num w-32">Send now</th>
                 </tr>
               </thead>
               <tbody>
@@ -218,7 +206,7 @@ export function CreateDeliverySheet({ open, onClose, order, onDone }: { open: bo
                         inputMode="decimal"
                         value={qtys[line.id] ?? ""}
                         onChange={(e) => setQtys({ ...qtys, [line.id]: num(e.target.value) })}
-                        aria-label={`Quantity to ship for line ${line.line_no}`}
+                        aria-label={`Quantity to send for line ${line.line_no}`}
                       />
                     </td>
                   </tr>
@@ -226,29 +214,32 @@ export function CreateDeliverySheet({ open, onClose, order, onDone }: { open: bo
               </tbody>
             </table>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Delivery date" hint="Today if left empty" error={f.errors.date}>
-              <input className="input" type="date" value={day} onChange={(e) => setDay(e.target.value)} />
-            </Field>
-            {wh.on ? (
-              <Field label="Ship from" error={f.errors.warehouse}>
-                <select className="input" value={warehouse} onChange={(e) => setWarehouse(e.target.value)}>
-                  <option value="">Default warehouse</option>
-                  {wh.list.map((w) => (
-                    <option key={w.id} value={w.code}>
-                      {w.name} ({w.code})
-                    </option>
-                  ))}
-                </select>
+          <p className="text-[13px] text-fg-muted">Everything left on the order is filled in. Change a number only if you send less today.</p>
+          <MoreDetails label="Date, warehouse and transport" open={!!(f.errors.date || f.errors.warehouse || f.errors.transporter || f.errors.vehicle_no)}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Date" hint="Today if left empty" error={f.errors.date}>
+                <input className="input" type="date" value={day} onChange={(e) => setDay(e.target.value)} />
               </Field>
-            ) : null}
-            <Field label="Transporter" error={f.errors.transporter}>
-              <input className="input" maxLength={120} value={transporter} onChange={(e) => setTransporter(e.target.value)} />
-            </Field>
-            <Field label="Vehicle number" hint="Needed later for the e-way bill" error={f.errors.vehicle_no}>
-              <input className="input font-mono uppercase" maxLength={20} value={vehicle} onChange={(e) => setVehicle(e.target.value.toUpperCase())} spellCheck={false} />
-            </Field>
-          </div>
+              {wh.on ? (
+                <Field label="Ship from" error={f.errors.warehouse}>
+                  <select className="input" value={warehouse} onChange={(e) => setWarehouse(e.target.value)}>
+                    <option value="">Default warehouse</option>
+                    {wh.list.map((w) => (
+                      <option key={w.id} value={w.code}>
+                        {w.name} ({w.code})
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              ) : null}
+              <Field label="Transporter" error={f.errors.transporter}>
+                <input className="input" maxLength={120} value={transporter} onChange={(e) => setTransporter(e.target.value)} />
+              </Field>
+              <Field label="Vehicle number" hint="Needed later for the e-way bill" error={f.errors.vehicle_no}>
+                <input className="input font-mono uppercase" maxLength={20} value={vehicle} onChange={(e) => setVehicle(e.target.value.toUpperCase())} spellCheck={false} />
+              </Field>
+            </div>
+          </MoreDetails>
           <InlineError>{f.formError}</InlineError>
         </div>
       )}
@@ -280,22 +271,22 @@ export function CreateInvoiceSheet({ open, onClose, order }: { open: boolean; on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const billable = order.lines
-    .map((l) => ({ l, q: Math.max(0, (basis === "delivered" ? toNumber(l.delivered_qty) : toNumber(l.qty)) - toNumber(l.invoiced_qty)) }))
-    .filter((x) => x.q > 0);
+  const billable = order.lines.map((l) => ({ l, q: Math.max(0, (basis === "delivered" ? toNumber(l.delivered_qty) : toNumber(l.qty)) - toNumber(l.invoiced_qty)) })).filter((x) => x.q > 0);
   const goods = billable.reduce((s, x) => s + (toNumber(x.l.taxable) / Math.max(toNumber(x.l.qty), 1e-9)) * x.q, 0);
+  const gst = billable.reduce((s, x) => s + ((toNumber(x.l.taxable) / Math.max(toNumber(x.l.qty), 1e-9)) * x.q * toNumber(x.l.gst_rate)) / 100, 0);
   const extra = cleanCharges(charges).reduce((s, c) => s + toNumber(c.amount), 0);
+  const extraGst = goods > 0 ? (gst / goods) * extra : 0;
 
   const submit = () =>
     f.run(async () => {
-      if (!billable.length) return f.setFormError(basis === "delivered" ? "Nothing delivered is waiting to be billed. Ship the goods first, or bill on ordered quantities." : "Everything on this order is billed.");
+      if (!billable.length) return f.setFormError(basis === "delivered" ? "Nothing delivered is waiting to be billed. Send the goods first, or choose the whole order under Date, notes and draft." : "Everything on this order is billed.");
       const inv = await createInvoice({ sales_order_id: order.id, basis, charges: cleanCharges(charges), date: day || null, notes: notes.trim() });
       let label = "Draft invoice created";
       if (post) {
         const out = await submitInvoice(inv.result.id);
-        if (announce(toast, out, `Invoice ${String(out.result.number ?? "")} posted`, "Sales, GST and the receivable are in the books.")) label = "";
+        if (announce(toast, out, `Invoice ${String(out.result.number ?? "")} made`, "The sale, its GST and what the customer owes are in your accounts.")) label = "";
       }
-      if (label) toast.ok(label, post ? undefined : "Check it, then post it to the books.");
+      if (label) toast.ok(label, post ? undefined : "Check it, then finish it from its page.");
       invalidateLookups();
       onClose();
       router.push(`/sales/invoices/${inv.result.id}`);
@@ -305,35 +296,24 @@ export function CreateInvoiceSheet({ open, onClose, order }: { open: boolean; on
     <Sheet
       open={open}
       onClose={onClose}
-      title={`Invoice ${order.number}`}
+      title={`Invoice for ${order.number}`}
       width="max-w-2xl"
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" loading={f.busy} onClick={submit}>
-            {post ? "Create and post" : "Create draft"}
+          <Button variant="primary" loading={f.busy} onClick={submit} data-tour-for="invoice">
+            {post ? "Make the invoice" : "Save a draft"}
           </Button>
         </>
       }
     >
       <div className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Bill on" error={f.errors.basis}>
-            <select className="input" value={basis} onChange={(e) => setBasis(e.target.value as "delivered" | "ordered")}>
-              <option value="delivered">Delivered quantities</option>
-              <option value="ordered">Ordered quantities (bill before shipping)</option>
-            </select>
-          </Field>
-          <Field label="Invoice date" hint="Today if left empty" error={f.errors.date}>
-            <input className="input" type="date" value={day} onChange={(e) => setDay(e.target.value)} />
-          </Field>
-        </div>
         <div className="rounded-md border border-line">
-          <div className="border-b border-line px-3 py-2 text-[12px] font-medium text-fg-subtle">To be billed</div>
+          <div className="border-b border-line px-3 py-2 text-[12px] font-medium text-fg-subtle">On this invoice</div>
           {billable.length === 0 ? (
-            <div className="px-3 py-3 text-[13px] text-fg-muted">Nothing to bill on this basis.</div>
+            <div className="px-3 py-3 text-[13px] text-fg-muted">Nothing sent is waiting to be billed.</div>
           ) : (
             <ul className="divide-y divide-line text-[13px]">
               {billable.map(({ l, q }) => (
@@ -346,20 +326,45 @@ export function CreateInvoiceSheet({ open, onClose, order }: { open: boolean; on
             </ul>
           )}
         </div>
-        <ChargesEditor rows={charges} onChange={setCharges} />
-        <div className="flex items-center justify-between text-[13px]">
-          <span className="text-fg-muted">Taxable value before GST</span>
-          <span className="font-medium tabular-nums">{money(goods + extra)}</span>
+        <div className="space-y-1.5 text-[13px]">
+          <SumRow label="Price before GST" value={money(goods + extra)} />
+          <SumRow label="GST" value={money(gst + extraGst)} />
+          <div className="border-t border-line pt-1.5">
+            <SumRow label={`${order.customer_name} pays`} value={money(Math.round(goods + extra + gst + extraGst))} strong />
+          </div>
         </div>
-        <Field label="Notes" error={f.errors.notes}>
-          <textarea className="input min-h-16" maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </Field>
-        <label className="flex items-center gap-2 text-[13px]">
-          <input type="checkbox" checked={post} onChange={(e) => setPost(e.target.checked)} /> Post to the books now
-        </label>
+        <ChargesEditor rows={charges} onChange={setCharges} />
+        <MoreDetails label="Date, notes and draft" open={!!(f.errors.basis || f.errors.date || f.errors.notes)}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Bill for" error={f.errors.basis}>
+              <select className="input" value={basis} onChange={(e) => setBasis(e.target.value as "delivered" | "ordered")}>
+                <option value="delivered">What was sent</option>
+                <option value="ordered">The whole order, before sending</option>
+              </select>
+            </Field>
+            <Field label="Invoice date" hint="Today if left empty" error={f.errors.date}>
+              <input className="input" type="date" value={day} onChange={(e) => setDay(e.target.value)} />
+            </Field>
+          </div>
+          <Field label="Notes" error={f.errors.notes}>
+            <textarea className="input min-h-16" maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
+          </Field>
+          <label className="flex items-center gap-2 text-[13px]">
+            <input type="checkbox" checked={!post} onChange={(e) => setPost(!e.target.checked)} /> Only save a draft for now
+          </label>
+        </MoreDetails>
         <InlineError>{f.formError}</InlineError>
       </div>
     </Sheet>
+  );
+}
+
+function SumRow({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <span className={strong ? "font-medium" : "text-fg-muted"}>{label}</span>
+      <span className={clsx("tabular-nums", strong && "text-[15px] font-medium")}>{value}</span>
+    </div>
   );
 }
 
@@ -504,7 +509,13 @@ export function CreditNoteSheet({ open, onClose, invoice, onDone }: { open: bool
                   </td>
                   {isReturn ? null : (
                     <td className="num">
-                      <input className="input text-right tabular-nums" inputMode="decimal" value={rates[l.id] ?? ""} onChange={(e) => setRates({ ...rates, [l.id]: num(e.target.value) })} aria-label={`Credit per unit for line ${l.line_no}`} />
+                      <input
+                        className="input text-right tabular-nums"
+                        inputMode="decimal"
+                        value={rates[l.id] ?? ""}
+                        onChange={(e) => setRates({ ...rates, [l.id]: num(e.target.value) })}
+                        aria-label={`Credit per unit for line ${l.line_no}`}
+                      />
                     </td>
                   )}
                   <td className="num">{value ? money(value) : "—"}</td>
@@ -591,9 +602,7 @@ export function DebitNoteSheet({ open, onClose, invoice, onDone }: { open: boole
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const lines = invoice.lines
-    .map((l) => ({ l, q: toNumber(qtys[l.id] ?? String(toNumber(l.qty))), r: toNumber(rates[l.id]) }))
-    .filter((x) => x.r > 0 && x.q > 0);
+  const lines = invoice.lines.map((l) => ({ l, q: toNumber(qtys[l.id] ?? String(toNumber(l.qty))), r: toNumber(rates[l.id]) })).filter((x) => x.r > 0 && x.q > 0);
   const extra = lines.reduce((s, x) => s + x.q * x.r, 0) + cleanCharges(charges).reduce((s, c) => s + toNumber(c.amount), 0);
 
   const submit = () =>
@@ -670,7 +679,13 @@ export function DebitNoteSheet({ open, onClose, invoice, onDone }: { open: boole
                   </td>
                   <td className="num">{fmtQty(l.qty)}</td>
                   <td className="num">
-                    <input className="input text-right tabular-nums" inputMode="decimal" value={qtys[l.id] ?? String(toNumber(l.qty))} onChange={(e) => setQtys({ ...qtys, [l.id]: num(e.target.value) })} aria-label={`Quantity for line ${l.line_no}`} />
+                    <input
+                      className="input text-right tabular-nums"
+                      inputMode="decimal"
+                      value={qtys[l.id] ?? String(toNumber(l.qty))}
+                      onChange={(e) => setQtys({ ...qtys, [l.id]: num(e.target.value) })}
+                      aria-label={`Quantity for line ${l.line_no}`}
+                    />
                   </td>
                   <td className="num">
                     <input className="input text-right tabular-nums" inputMode="decimal" value={rates[l.id] ?? ""} onChange={(e) => setRates({ ...rates, [l.id]: num(e.target.value) })} aria-label={`Extra per unit for line ${l.line_no}`} />
@@ -772,7 +787,14 @@ export function ApplyCreditSheet({ open, onClose, customer, onDone }: { open: bo
                     <span className="ml-2 text-fg-subtle">due {date(i.due_date)}</span>
                   </span>
                   <span className="tabular-nums text-fg-muted">{money(i.outstanding)}</span>
-                  <input className="input text-right tabular-nums" inputMode="decimal" placeholder="Amount" value={amounts[i.id] ?? ""} onChange={(e) => setAmounts({ ...amounts, [i.id]: num(e.target.value) })} aria-label={`Amount to clear on ${i.number}`} />
+                  <input
+                    className="input text-right tabular-nums"
+                    inputMode="decimal"
+                    placeholder="Amount"
+                    value={amounts[i.id] ?? ""}
+                    onChange={(e) => setAmounts({ ...amounts, [i.id]: num(e.target.value) })}
+                    aria-label={`Amount to clear on ${i.number}`}
+                  />
                 </li>
               ))}
             </ul>

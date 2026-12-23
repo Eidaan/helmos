@@ -117,9 +117,9 @@ export function ReportIrnSheet({
       const out = isNote ? await generateCreditNoteIrn(invoice.invoice_id) : await generateIrn(invoice.invoice_id);
       onDone?.();
       reportOutcome(toast, out, {
-        title: `${invoice.number} reported to the IRP`,
+        title: `${invoice.number} has its e-invoice number`,
         body: out.result?.irn
-          ? `IRN received${out.result.mode === "sandbox" ? " from the sandbox" : ""}${out.result.ack_no ? `, acknowledgement ${out.result.ack_no}` : ""}.`
+          ? `Received${out.result.mode === "sandbox" ? " from the test portal, for practice" : ""}${out.result.ack_no ? `, acknowledgement ${out.result.ack_no}` : ""}.`
           : undefined,
         href: `/gst/einvoices/${invoice.invoice_id}`,
         hrefLabel: "Open the e-invoice",
@@ -131,21 +131,21 @@ export function ReportIrnSheet({
     <Sheet
       open={open}
       onClose={onClose}
-      title={`Report ${invoice.number} to the IRP`}
+      title={`E-invoice number for ${invoice.number}`}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" loading={s.busy} onClick={submit} data-autofocus>
-            Report to IRP
+          <Button variant="primary" loading={s.busy} onClick={submit} data-autofocus data-tour-for="einvoice">
+            Get the number
           </Button>
         </>
       }
     >
       <div className="space-y-4">
         <p className="text-[13px] text-fg-muted">
-          Helmos checks the e-invoice again and sends it to the Invoice Registration Portal, which returns an IRN and a signed QR code for the {isNote ? "credit note" : "invoice"}.
+          Helmos checks the {isNote ? "credit note" : "invoice"} and sends it to the government&apos;s e-invoice portal. The portal sends back a number, called an IRN, and a QR code to print on it.
         </p>
         <KV
           rows={[
@@ -155,11 +155,11 @@ export function ReportIrnSheet({
             ...(invoice.report_by ? ([["Report by", date(invoice.report_by)]] as [string, string][]) : []),
           ]}
         />
-        {mode === "sandbox" ? <Note tone="neutral">E-invoicing runs in sandbox mode. The IRN is simulated and nothing reaches the real portal.</Note> : null}
+        {mode === "sandbox" ? <Note tone="neutral">This is a test portal. The number is for practice, and nothing reaches the government.</Note> : null}
         {isNote ? (
           <Note>A posted credit note is not cancelled, so its IRN stays. A wrong note is corrected with a debit note.</Note>
         ) : (
-          <Note>An IRN can be cancelled only within 24 hours of reporting. After that, correct the invoice with a credit note.</Note>
+          <Note>You can cancel the number within 24 hours. After that, a mistake is put right with a credit note.</Note>
         )}
         <InlineError>{s.formError}</InlineError>
       </div>

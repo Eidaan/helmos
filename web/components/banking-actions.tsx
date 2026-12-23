@@ -3,13 +3,14 @@
 import { FileText, Link2, ListChecks } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ApiError, autoMatchBank, ignoreBankLine, importBankStatement, matchBankLine, unmatchBankLine } from "@/lib/api";
+import { ApiError, autoMatchBank, ignoreBankLine, importBankStatement, matchBankLine, runAgent, unmatchBankLine } from "@/lib/api";
 import { date, money } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import type { BankAccount, BankCandidate, BankLine, DateOrder } from "@/lib/types";
 import { reportOutcome } from "./books";
 import { CAN_AUTO_MATCH, CAN_IMPORT_STATEMENT, CAN_MATCH, DATE_ORDER_LABEL, nonZero, statementHref } from "./banking";
 import { Footer, useSubmit } from "./make-actions";
+import { INBOX_CHANGED } from "./shell";
 import { useToast } from "./toast";
 import { Button, Field, InlineError, KV, Sheet, Spinner } from "./ui";
 
@@ -104,6 +105,7 @@ export function ImportStatementSheet({
               .join(" ")
           : undefined,
       });
+      if (ran && can("agents.run") && can("o2c.record_payment")) await findPayments(toast).catch(() => undefined);
       onDone?.();
       onClose();
       if (ran && r?.id) router.push(statementHref(r.id));
@@ -167,6 +169,23 @@ export function ImportStatementSheet({
       </div>
     </Sheet>
   );
+}
+
+/** Look through the imported lines for customers' payments, and say what now waits for a person. */
+export async function findPayments(toast: ReturnType<typeof useToast>): Promise<string[]> {
+  const out = await runAgent("bank_reco", { type: "manual" });
+  const items = out.decisions.filter((d) => d.command === "o2c.record_payment" && d.decision === "inbox").map((d) => String(d.inbox_item_id));
+  if (items.length) {
+    window.dispatchEvent(new Event(INBOX_CHANGED));
+    toast.show({
+      tone: "info",
+      title: items.length === 1 ? "Found a customer's payment" : `Found ${items.length} customer payments`,
+      body: "Check it in your Inbox, then approve it to settle the invoice.",
+      href: `/?item=${items[0]}`,
+      hrefLabel: "Open it",
+    });
+  }
+  return items;
 }
 
 /* ------------------------------------------------------------------ match all clear ones */

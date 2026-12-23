@@ -1,9 +1,10 @@
 "use client";
 
 import clsx from "clsx";
-import { Bot, Plus, Search } from "lucide-react";
+import { Bot, Mail, Plus, Search } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { EmailOrderSheet } from "@/components/email-order";
 import { CustomerSheet, ProductSheet, unitLabel } from "@/components/master-actions";
 import { NewSalesOrderSheet } from "@/components/new-sales-order";
 import { RecordPaymentSheet } from "@/components/record-payment";
@@ -40,6 +41,7 @@ function Sales() {
   const { can } = useSession();
   const tab = (TABS.some((t) => t.value === params.get("tab")) ? params.get("tab") : "sales_orders") as Tab;
   const [newOrder, setNewOrder] = useState(params.get("new") === "1");
+  const [fromEmail, setFromEmail] = useState(false);
   const [newPayment, setNewPayment] = useState(false);
   const [newCustomer, setNewCustomer] = useState(false);
   const [product, setProduct] = useState<Item | null | "new">(null);
@@ -81,9 +83,16 @@ function Sales() {
                 <Plus className="size-3.5" /> New product
               </Button>
             ) : (
-              <Button variant="primary" onClick={() => setNewOrder(true)} disabled={!canCreateSO} kbd="N" title={canCreateSO ? undefined : "Your role can't create sales orders"}>
-                <Plus className="size-3.5" /> New sales order
-              </Button>
+              <>
+                {canCreateSO && can("agents.run") ? (
+                  <Button onClick={() => setFromEmail(true)}>
+                    <Mail className="size-3.5" /> From an email
+                  </Button>
+                ) : null}
+                <Button variant="primary" onClick={() => setNewOrder(true)} disabled={!canCreateSO} kbd="N" title={canCreateSO ? undefined : "Your role can't create sales orders"}>
+                  <Plus className="size-3.5" /> New sales order
+                </Button>
+              </>
             )}
           </>
         }
@@ -105,6 +114,7 @@ function Sales() {
         }}
         onCreated={() => setVersion((v) => v + 1)}
       />
+      <EmailOrderSheet open={fromEmail} onClose={() => setFromEmail(false)} onDone={() => setVersion((v) => v + 1)} />
       <RecordPaymentSheet open={newPayment} onClose={() => setNewPayment(false)} onRecorded={() => setVersion((v) => v + 1)} />
     </div>
   );
@@ -112,7 +122,23 @@ function Sales() {
 
 /* ------------------------------------------------------------------ shared toolbar */
 
-function Toolbar({ statuses, status, setStatus, query, setQuery, total, placeholder = "Search" }: { statuses: [string, number][]; status: string; setStatus: (s: string) => void; query: string; setQuery: (q: string) => void; total: number; placeholder?: string }) {
+function Toolbar({
+  statuses,
+  status,
+  setStatus,
+  query,
+  setQuery,
+  total,
+  placeholder = "Search",
+}: {
+  statuses: [string, number][];
+  status: string;
+  setStatus: (s: string) => void;
+  query: string;
+  setQuery: (q: string) => void;
+  total: number;
+  placeholder?: string;
+}) {
   return (
     <div className="flex flex-wrap items-center gap-2 px-5 py-3 md:px-8">
       <Tabs
@@ -159,7 +185,7 @@ function TableWrap({ children }: { children: ReactNode }) {
 
 const KIND_EMPTY: Record<DocKind, string> = {
   quotes: "No quotes yet. The quote drafter turns enquiries into drafts for you to send.",
-  sales_orders: "No sales orders yet. Create one, or let the order intake agent read your order emails.",
+  sales_orders: "No sales orders yet. Add one, or paste a customer's email and Helmos prepares it.",
   invoices: "No invoices yet. Invoices are raised from delivered sales orders.",
   credit_notes: "No credit notes yet. Raise one from a posted invoice when goods come back or a price is reduced.",
 };
@@ -167,7 +193,12 @@ const KIND_EMPTY: Record<DocKind, string> = {
 function DocsList({ kind }: { kind: DocKind }) {
   const router = useRouter();
   const docs = useApi(() => listDocs(kind), [kind]);
-  const f = useFiltered(docs.data as (Quote | SalesOrder | Invoice | CreditNote)[] | undefined, (d) => `${d.number} ${d.customer_name} ${"customer_ref" in d ? d.customer_ref : ""}`);
+  // Orders are listed by what they wait for: "completed" would hide that the money is still due.
+  const rows = useMemo(() => {
+    const all = docs.data as (Quote | SalesOrder | Invoice | CreditNote)[] | undefined;
+    return kind === "sales_orders" ? all?.map((d) => ({ ...d, status: (d as SalesOrder).stage ?? d.status })) : all;
+  }, [docs.data, kind]);
+  const f = useFiltered(rows, (d) => `${d.number} ${d.customer_name} ${"customer_ref" in d ? d.customer_ref : ""}`);
 
   if (docs.loading && !docs.data) return <LoadingRows rows={10} />;
   if (docs.error) return <ErrorState error={docs.error} onRetry={docs.reload} />;
@@ -188,7 +219,7 @@ function DocsList({ kind }: { kind: DocKind }) {
               {kind === "sales_orders" ? <th>Deliver by</th> : null}
               {kind === "invoices" ? <th>Due</th> : null}
               {kind === "credit_notes" ? <th>Reason</th> : null}
-              <th>Status</th>
+              <th>{kind === "sales_orders" ? "Waiting for" : "Status"}</th>
               {kind === "invoices" ? <th className="num">Outstanding</th> : null}
               {kind === "credit_notes" ? <th className="num">Not applied</th> : null}
               <th className="num pr-5 md:pr-8">Total</th>
@@ -312,7 +343,7 @@ function CustomersList() {
               <th>GSTIN</th>
               <th className="num">Terms</th>
               <th>Credit used</th>
-              <th className="num">Exposure</th>
+              <th className="num">Owes you</th>
               <th className="num pr-5 md:pr-8">Credit limit</th>
             </tr>
           </thead>

@@ -135,6 +135,7 @@ import type {
   Item,
   ItemLedger,
   JournalDetail,
+  Journey,
   JournalSummary,
   Level,
   LoginResponse,
@@ -228,6 +229,10 @@ export const API_URL = (
 
 const TOKEN_KEY = "helmos.token";
 export const UNAUTHORIZED_EVENT = "helmos:unauthorized";
+/** Fired when an item was added to the Inbox or decided, so the count in the menu is read again. */
+export const INBOX_CHANGED = "helmos:inbox-changed";
+/** Fired after anything is saved, so views that follow an order can look again. */
+export const SAVED_EVENT = "helmos:saved";
 
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -338,6 +343,7 @@ async function request<T>(method: string, path: string, opts: { body?: unknown; 
     }
     throw err;
   }
+  if (method === "POST" && opts.auth !== false && typeof window !== "undefined") window.dispatchEvent(new Event(SAVED_EVENT));
   return data as T;
 }
 
@@ -553,6 +559,7 @@ export const listDocs = <K extends DocKind>(kind: K, opts: { status?: string; cu
   get<DocListMap[K][]>(`/docs/${kind}`, opts);
 export const getDoc = (kind: DocKind, id: string) => get<DocDetail>(`/docs/${kind}/${id}`);
 export const getDocFlow = (kind: FlowKind, id: string) => get<{ nodes: FlowNode[] }>(`/docs/${kind}/${id}/flow`);
+export const getJourney = (kind: "sales_orders" | "invoices", id: string) => get<Journey>(`/docs/${kind}/${id}/journey`);
 export const getDocJournals = (kind: DocKind, id: string) => get<JournalDetail[]>(`/docs/${kind}/${id}/journals`);
 export const listPayments = () => get<Payment[]>("/payments");
 export const listDeliveries = () => get<Delivery[]>("/deliveries");
@@ -604,6 +611,7 @@ export const recordPayment = (payload: {
   tds_amount?: string;
   tds_section?: string;
   on_account?: boolean;
+  allocations?: { invoice_id: string; amount: string }[];
 }) =>
   runCommand<DocRef>("o2c.record_payment", payload);
 
