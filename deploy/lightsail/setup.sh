@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Set up Helmos on a fresh Ubuntu 24.04 server (for example AWS Lightsail), or update it.
+# Set up Helmos on a fresh Ubuntu 24.04 or Amazon Linux 2023 server (for example AWS Lightsail).
 #   git clone https://github.com/Eidaan/helmos.git && sudo bash helmos/deploy/lightsail/setup.sh
+# (Amazon Linux has no git at first: sudo dnf install -y git)
 #   sudo bash helmos/deploy/lightsail/setup.sh helmos.example.com   # later, to add HTTPS on a domain
 # It installs Docker, makes the secrets on this server (nobody types them), starts the stack,
 # and adds two cron jobs: the daily agent run and a nightly database backup.
@@ -19,11 +20,38 @@ COMPOSE=(docker compose -f "$HERE/compose.yml" --env-file "$ENV_FILE")
 BACKUPS=/var/backups/helmos
 
 echo "==> Installing Docker"
-if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
-  apt-get update -q
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q docker.io docker-compose-v2 git cron curl openssl
+if command -v apt-get >/dev/null 2>&1; then
+  # Ubuntu or Debian
+  if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+    apt-get update -q
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -q docker.io docker-compose-v2 docker-buildx git cron curl openssl
+  fi
+  systemctl enable --now docker cron >/dev/null
+elif command -v dnf >/dev/null 2>&1; then
+  # Amazon Linux 2023: Docker is packaged, Compose and Buildx come from Docker's GitHub releases.
+  dnf install -y -q docker git cronie openssl tar >/dev/null
+  command -v curl >/dev/null 2>&1 || dnf install -y -q curl-minimal >/dev/null
+  systemctl enable --now docker crond >/dev/null
+  PLUGINS=/usr/local/lib/docker/cli-plugins
+  mkdir -p "$PLUGINS"
+  ARCH="$(uname -m)"
+  case "$ARCH" in x86_64) BX=amd64 ;; aarch64) BX=arm64 ;; *) echo "Unsupported CPU: $ARCH" >&2; exit 1 ;; esac
+  if ! docker compose version >/dev/null 2>&1; then
+    curl -fsSL -o "$PLUGINS/docker-compose" "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-$ARCH"
+    chmod +x "$PLUGINS/docker-compose"
+  fi
+  if ! docker buildx version >/dev/null 2>&1; then
+    # The latest release page redirects to .../releases/tag/vX.Y.Z; fall back to a known version.
+    TAG="$(basename "$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/docker/buildx/releases/latest || true)")"
+    case "$TAG" in v[0-9]*) ;; *) TAG=v0.19.3 ;; esac
+    curl -fsSL -o "$PLUGINS/docker-buildx" "https://github.com/docker/buildx/releases/download/$TAG/buildx-$TAG.linux-$BX"
+    chmod +x "$PLUGINS/docker-buildx"
+  fi
+else
+  echo "This script knows Ubuntu (apt) and Amazon Linux 2023 (dnf)." >&2
+  exit 1
 fi
-systemctl enable --now docker >/dev/null
+docker compose version
 
 echo "==> Adding 2 GB of swap for the web build"
 if ! swapon --show | grep -q .; then

@@ -125,16 +125,17 @@ agents only propose work to the Inbox, and never move money.
   exactly the web address plus `/api/auth/google/callback`, and `HELMOS_PUBLIC_URL` must be
   that same web address.
 
-## On one server instead (AWS Lightsail or any Ubuntu 24.04 machine)
+## On one server instead (AWS Lightsail, Ubuntu 24.04 or Amazon Linux 2023)
 
 `deploy/lightsail/` runs the whole app on one machine: Postgres, the API, the web app and
 Caddy, which serves both on one address. A 4 GB instance is enough.
 
-1. Create the instance (Ubuntu 24.04), attach a static IP, and in **Networking** keep port 80
+1. Create the instance (Ubuntu 24.04 or Amazon Linux 2023), attach a static IP before you run the setup, and in **Networking** keep port 80
    open and add 443.
 2. Open the browser SSH window and run:
 
    ```
+   sudo dnf install -y git        # Amazon Linux only; Ubuntu already has git
    git clone https://github.com/Eidaan/helmos.git
    sudo bash helmos/deploy/lightsail/setup.sh
    ```
