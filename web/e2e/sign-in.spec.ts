@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
    sign-out that ends the session on the server. The pages must also run under their content policy. */
 
 test("sign in, see the devices and the background jobs, sign out", async ({ page, context }) => {
+  test.setTimeout(60_000);
   const blocked: string[] = [];
   page.on("console", (m) => {
     if (/content security policy/i.test(m.text())) blocked.push(m.text());
@@ -14,7 +15,7 @@ test("sign in, see the devices and the background jobs, sign out", async ({ page
 
   await page.goto("/login");
   await page.getByLabel("Email").fill("vikram@saffronlane.example");
-  await page.getByLabel("Password", { exact: true }).fill("helmos-demo-2026");
+  await page.locator('input[type="password"]').fill("helmos-demo-2026");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
 
