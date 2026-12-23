@@ -14,7 +14,7 @@ concurrency:
 jobs:
   # Three machines share the test files, so an answer comes in minutes. Together they run them all.
   backend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # its Postgres tools are version 16, like the database
     timeout-minutes: 20
     strategy:
       fail-fast: false
