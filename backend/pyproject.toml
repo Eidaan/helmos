@@ -62,7 +62,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
 ignore = ["S101", "B008", "RUF012", "S311", "E501", "RUF001", "RUF002", "E741"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S105", "S106", "S108"]
+"tests/*" = ["S105", "S106", "S108", "S608"]
 "helmos/cli/*" = ["S105", "S106"]
 "helmos/seed.py" = ["S105", "S106"]
 

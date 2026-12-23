@@ -69,6 +69,14 @@ def create_company(
     from ..modules.setup.describe import plan_setup
     from ..provisioning import create_company as _create
 
+    st = get_settings()
+    if st.deployed and st.demo_mode:
+        raise typer.BadParameter(
+            "this server runs the public demo, which is wiped every day; keep a real company on its own server"
+        )
+    if st.deployed and not st.https:
+        raise typer.BadParameter("a real company needs HTTPS; set HELMOS_PUBLIC_URL to an https:// address first")
+
     overrides: dict[str, object] = {}
     if describe:
         plan = plan_setup(describe)
@@ -186,19 +194,87 @@ def run_agent_cli(
 
 @app.command("daily")
 def daily() -> None:
-    """The once-a-day job for a self-hosted server's cron: refresh the demo company when it is
-    older than today, then run every company's scheduled agents. It does what the Vercel cron
-    endpoint does, without needing a CRON_SECRET."""
-    from .. import bootstrap
-    from ..agents.scheduled import run_all
+    """The daily round, for a server's cron: queue the demo refresh, the clean-up and every company's
+    scheduled agents. Where the worker is running it does them; otherwise they are done here."""
+    from .. import bootstrap, ops, tasks
+    from ..kernel import jobs
 
-    did = bootstrap.run()
-    res = run_all()
-    typer.echo(json.dumps({"bootstrap": did, "agents": res}, indent=2, default=str))
+    bootstrap.ensure()
+    out: dict[str, object] = {"queued": tasks.queue_daily()}
+    if ops.worker_seen_s() is None:
+        out |= jobs.drain(budget_s=3000)
+    typer.echo(json.dumps(out, indent=2, default=str))
+    if out.get("failed"):
+        raise typer.Exit(1)
 
 
-if __name__ == "__main__":
-    app()
+@app.command("worker")
+def worker() -> None:
+    """Do background jobs until stopped, and start the daily round at 08:00 India time."""
+    from .. import bootstrap, logs, tasks
+
+    logs.configure()
+    bootstrap.ensure()
+    tasks.Worker().run()
+
+
+@app.command("status")
+def status(days: int = typer.Option(7, help="how far back to look")) -> None:
+    """How this installation is doing: database, worker, jobs, backups and recent errors."""
+    from .. import ops
+    from ..kernel import jobs
+
+    ok, state = ops.ready()
+    typer.echo(f"{'ready' if ok else 'NOT READY'}: version {state['version']} {str(state['commit'])[:7]}")
+    typer.echo(
+        f"  database {'ok' if state['database'] else 'NOT REACHABLE'}, migrations {'ok' if state['schema'] else 'BEHIND'}"
+    )
+    if not state["database"]:
+        raise typer.Exit(1)
+    typer.echo(f"  worker {'running' if state.get('worker') else 'not running'}, {jobs.waiting()} jobs waiting")
+    typer.echo(
+        f"  alerts {'are sent out' if ops.alerts_on() else 'are NOT sent: set HELMOS_ALERT_EMAIL or HELMOS_ALERT_WEBHOOK_URL'}"
+    )
+    for e in ops.events(days):
+        if e.kind == "worker":
+            continue
+        times = f" ({e.count} times)" if e.count > 1 else ""
+        typer.echo(f"  {e.last_at:%Y-%m-%d %H:%M} UTC  {e.level:<7} {e.title}{times}")
+    if not ok:
+        raise typer.Exit(1)
+
+
+@app.command("note")
+def note(
+    kind: str = typer.Argument(..., help="backup, restore or update"),
+    title: str = typer.Argument(...),
+    level: str = typer.Option("info", help="info, warning or error"),
+    detail: list[str] = typer.Option([], help="key=value, may be repeated"),
+) -> None:
+    """Record something a server script did, and send an alert when it went wrong."""
+    from .. import ops
+
+    if level not in ("info", "warning", "error"):
+        raise typer.BadParameter("level is info, warning or error")
+    ops.record(
+        kind, title, level=level, detail=dict(d.split("=", 1) for d in detail if "=" in d), key=f"{kind}:{level}"
+    )  # type: ignore[arg-type]
+
+
+@app.command("test-alert")
+def test_alert() -> None:
+    """Send a test alert to the address or webhook that is set."""
+    from .. import ops
+
+    if not ops.alerts_on():
+        typer.echo(
+            "no alert address is set: HELMOS_ALERT_EMAIL (with HELMOS_RESEND_API_KEY) or HELMOS_ALERT_WEBHOOK_URL"
+        )
+        raise typer.Exit(1)
+    if not ops.send_alert("this is a test", {"what_to_do": "nothing, alerts work"}):
+        typer.echo("the alert could not be sent")
+        raise typer.Exit(1)
+    typer.echo("sent")
 
 
 @app.command("mcp")
@@ -210,3 +286,7 @@ def mcp() -> None:
     from ..mcp.server import main
 
     main()
+
+
+if __name__ == "__main__":
+    app()

@@ -9,21 +9,24 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
 from .. import agents as agents_pkg
+from .. import ops
 from ..agents import Trigger, promotion, run_agent
 from ..agents import evals as ev
 from ..agents import trust as trust_mod
+from ..config import get_settings
 from ..db import global_session
 from ..kernel import audit, commands, inbox, privacy
 from ..kernel.base import utcnow
 from ..kernel.config import LEVELS, list_packs
 from ..kernel.errors import Forbidden, InvalidInput, NotFound, Unauthorized
+from ..kernel.idempotency import once
 from ..kernel.models import (
     AgentAction,
     AgentEvalResult,
@@ -51,6 +54,7 @@ from ..modules.mfg import service as mf
 from ..modules.o2c import queries as Q
 from ..modules.o2c.journey import journey
 from ..modules.o2c.models import SalesInvoice, SalesOrder
+from ..modules.org import jobs as company_jobs
 from ..modules.org import queries as OQ
 from ..modules.p2p import queries as BQ
 from ..modules.p2p import service as p2p
@@ -59,10 +63,14 @@ from ..modules.proj import service as prj
 from ..modules.setup.commands import has_books
 from ..modules.setup.describe import plan_setup
 from ..seed import DEMO_SLUG
-from .deps import RateLimiter, Req, client_ip, current, login_response
+from .deps import Req, companies_of, current, sign_in
+from .limits import RateLimiter, client_ip
 
 router = APIRouter()
-_login_limit = RateLimiter(limit=10, window_s=60)
+IDEMPOTENCY = Header(default=None, alias="Idempotency-Key", max_length=80)
+_login_limit = RateLimiter("login", limit=10, window_s=60)
+# One account from many addresses: slower guessing, without letting a stranger lock someone out quickly.
+_account_limit = RateLimiter("login_account", limit=100, window_s=3600)
 
 
 # ------------------------------------------------------------------ auth
@@ -76,13 +84,15 @@ class LoginIn(BaseModel):
 
 
 @router.post("/auth/login", tags=["auth"])
-def login(body: LoginIn, request: Request) -> dict[str, Any]:
-    _login_limit.check(f"{client_ip(request)}:{body.email.lower()}")
+def login(body: LoginIn, request: Request, response: Response) -> dict[str, Any]:
+    email = body.email.strip().lower()
+    _login_limit.check(f"{client_ip(request)}:{email}")
+    _account_limit.check(email)
     with global_session() as s:
-        user = s.execute(select(User).where(User.email == body.email.strip().lower())).scalar_one_or_none()
+        user = s.execute(select(User).where(User.email == email)).scalar_one_or_none()
         if user is None or not user.is_active or not verify_password(body.password, user.password_hash):
             raise Unauthorized("wrong email or password")
-        return login_response(s, user, body.company)
+        return sign_in(request, response, s, user, body.company)
 
 
 @router.get("/auth/me", tags=["auth"])
@@ -93,9 +103,15 @@ def me(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
         "company": {"id": str(r.tenant.id), "slug": r.tenant.slug, "name": r.tenant.name, "pack": r.tenant.pack},
         # The made-up company: the guided tour can place practice orders in it.
         "demo": r.tenant.slug == DEMO_SLUG,
+        # Any company on a server that also runs the public demo is for practice only.
+        "practice": get_settings().demo_mode,
         "roles": list(a.roles),
         "permissions": list(a.permissions),
         # Colleagues' names, so "prepared by user:…" reads as a name on every screen.
+        # The companies this person can sign in to.
+        "companies": [
+            {k: c[k] for k in ("slug", "name", "roles")} for c in companies_of(r.ctx.session, uuid.UUID(a.id))
+        ],
         "people": OQ.people_names(r.ctx),
         "modules": OQ.enabled_modules(r.ctx),
     }
@@ -106,6 +122,24 @@ def health() -> dict[str, str]:
     from .. import __version__
 
     return {"status": "ok", "version": __version__}
+
+
+@router.get("/ready", tags=["meta"])
+def ready() -> JSONResponse:
+    """Whether this server can serve people: the database answers and its migrations are in place."""
+    ok, state = ops.ready()
+    return JSONResponse({"status": "ready" if ok else "not_ready", **state}, status_code=200 if ok else 503)
+
+
+@router.get("/jobs", tags=["settings"])
+def list_jobs(
+    status: Literal["queued", "running", "done", "failed", "cancelled"] | None = None,
+    limit: int = Query(100, ge=1, le=500),
+    r: Req = Depends(current, scope="function"),
+) -> dict[str, Any]:
+    """This company's background jobs. Try one again or call it off with the ``jobs.*`` commands."""
+    r.require("read:settings.jobs")
+    return company_jobs.listing(r.ctx, status, limit)
 
 
 @router.get("/packs", tags=["meta"])
@@ -123,8 +157,20 @@ def list_commands(r: Req = Depends(current, scope="function")) -> list[dict[str,
 
 
 @router.post("/commands/{name}", tags=["commands"])
-def run_command(name: str, payload: dict[str, Any], r: Req = Depends(current, scope="function")) -> dict[str, Any]:
-    return commands.execute(r.ctx, name, payload).to_dict()
+def run_command(
+    name: str,
+    payload: dict[str, Any],
+    r: Req = Depends(current, scope="function"),
+    idempotency_key: str | None = IDEMPOTENCY,
+) -> dict[str, Any]:
+    """Run one command. Send an ``Idempotency-Key`` to be able to send it again safely when the
+    answer got lost: the same key gets the first answer, marked ``replayed``."""
+    return once(
+        r.ctx,
+        idempotency_key,
+        {"command": name, "payload": payload},
+        lambda: commands.execute(r.ctx, name, payload).to_dict(),
+    )
 
 
 # ------------------------------------------------------------------ order-to-cash reads
@@ -1090,13 +1136,19 @@ class ProposalIn(BaseModel):
 
 
 @router.post("/mcp/proposals", tags=["assistants"])
-def mcp_propose(body: ProposalIn, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
+def mcp_propose(
+    body: ProposalIn, r: Req = Depends(current, scope="function"), idempotency_key: str | None = IDEMPOTENCY
+) -> dict[str, Any]:
     """Put a command an assistant suggests into the inbox for a person to approve. Nothing
     runs until someone approves it in Helmos."""
-    item = mcp_proposals.propose(
-        r.ctx, body.command, body.payload, client=body.client, reason=body.reason, title=body.title
-    )
-    return {"status": "proposed", "inbox_item_id": str(item.id), "title": item.title}
+
+    def go() -> dict[str, Any]:
+        item = mcp_proposals.propose(
+            r.ctx, body.command, body.payload, client=body.client, reason=body.reason, title=body.title
+        )
+        return {"status": "proposed", "inbox_item_id": str(item.id), "title": item.title}
+
+    return once(r.ctx, idempotency_key, {"propose": body.model_dump(mode="json")}, go)
 
 
 @router.get("/today", tags=["reports"])
@@ -1233,15 +1285,35 @@ def _decidable(r: Req, item_id: str) -> None:
 
 
 @router.post("/inbox/{item_id}/approve", tags=["inbox"])
-def approve(item_id: str, body: DecideIn, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
+def approve(
+    item_id: str,
+    body: DecideIn,
+    r: Req = Depends(current, scope="function"),
+    idempotency_key: str | None = IDEMPOTENCY,
+) -> dict[str, Any]:
     _decidable(r, item_id)
-    return inbox.approve(r.ctx, _uuid(item_id), note=body.note, edited_payload=body.payload)
+    return once(
+        r.ctx,
+        idempotency_key,
+        {"approve": item_id, "body": body.model_dump(mode="json")},
+        lambda: inbox.approve(r.ctx, _uuid(item_id), note=body.note, edited_payload=body.payload),
+    )
 
 
 @router.post("/inbox/{item_id}/reject", tags=["inbox"])
-def reject(item_id: str, body: DecideIn, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
+def reject(
+    item_id: str,
+    body: DecideIn,
+    r: Req = Depends(current, scope="function"),
+    idempotency_key: str | None = IDEMPOTENCY,
+) -> dict[str, Any]:
     _decidable(r, item_id)
-    return inbox.reject(r.ctx, _uuid(item_id), note=body.note)
+    return once(
+        r.ctx,
+        idempotency_key,
+        {"reject": item_id, "note": body.note},
+        lambda: inbox.reject(r.ctx, _uuid(item_id), note=body.note),
+    )
 
 
 # ------------------------------------------------------------------ agents
@@ -1300,14 +1372,24 @@ class RunIn(BaseModel):
 
 
 @router.post("/agents/{name}/run", tags=["agents"])
-def run(name: str, body: RunIn, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
+def run(
+    name: str,
+    body: RunIn,
+    r: Req = Depends(current, scope="function"),
+    idempotency_key: str | None = IDEMPOTENCY,
+) -> dict[str, Any]:
     if name == "ask":
         r.require("read:agents.ask")
     else:
         r.require("agents.run")
         _open_agent(r, name)
-    res = run_agent(r.ctx, name, Trigger(body.type, text=body.text, sender=body.sender, subject=body.subject))
-    return res.__dict__
+    trig = Trigger(body.type, text=body.text, sender=body.sender, subject=body.subject)
+    return once(
+        r.ctx,
+        idempotency_key,
+        {"run": name, "body": body.model_dump(mode="json")},
+        lambda: run_agent(r.ctx, name, trig).__dict__,
+    )
 
 
 @router.get("/agent-runs", tags=["agents"])

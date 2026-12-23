@@ -22,6 +22,7 @@ const SETUP_SECTIONS: { value: string; label: string; perm: string; group?: stri
   { value: "/setup/rules", label: "Approval rules", perm: "read:settings.config", group: "Rules" },
   { value: "/setup/fields", label: "Extra fields", perm: "read:settings.config", group: "Rules" },
   { value: "/setup/access", label: "Users and access", perm: "read:settings.access" },
+  { value: "/setup/jobs", label: "Background jobs", perm: "read:settings.jobs" },
 ];
 
 export function SetupTabs({ className }: { className?: string }) {

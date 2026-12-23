@@ -2,3 +2,4 @@
 and the key controls in one place."""
 
 from . import commands as commands
+from . import jobs as jobs

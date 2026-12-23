@@ -300,8 +300,8 @@ def _status(ok: bool, warn: bool = False) -> str:
     return "ok" if ok else ("attention" if warn else "fail")
 
 
-def controls(ctx: Ctx) -> dict[str, Any]:
-    """The key controls a reviewer or an auditor asks about, each with where it stands now."""
+def key_controls_of_the_books(ctx: Ctx) -> list[dict[str, Any]]:
+    """Each control account against the documents behind it. All of them should always agree."""
     from ..gl import queries as GQ
     from ..hr import queries as HQ
     from ..hr import service as hrs
@@ -309,6 +309,35 @@ def controls(ctx: Ctx) -> dict[str, Any]:
     from ..inv import service as stock
     from ..mfg import queries as MQ
     from ..mfg import service as mf
+
+    out = []
+    checks: list[tuple[str, str, dict[str, Any]]] = [
+        ("receivables", "Customer ledger agrees with receivables", GQ.receivables_check(ctx)),
+        ("output_gst", "Output GST agrees with invoices less GST paid", GQ.output_gst_check(ctx)),
+    ]
+    if ctx.config.purchasing.enabled:
+        checks.append(("payables", "Supplier ledger agrees with payables", GQ.payables_check(ctx)))
+    if stock.enabled(ctx):
+        checks.append(("inventory", "Stock ledger agrees with inventory in the books", IQ.valuation_check(ctx)))
+    if mf.enabled(ctx):
+        checks.append(("wip", "Open work orders agree with work in progress", MQ.wip_check(ctx)))
+    if hrs.enabled(ctx):
+        checks.append(("payroll", "Payroll dues and advances agree with their accounts", HQ.payroll_check(ctx)))
+    for key, name, c in checks:
+        if "ok" in c:
+            ok = bool(c["ok"])
+            diff = sum((Decimal(str(r["difference"])) for r in c.get("rows", [])), Z)
+        else:
+            diff = Decimal(str(c["difference"]))
+            ok = diff == 0
+        detail = "agrees to the paisa" if ok else f"differs by {diff:,.2f}"
+        out.append({"id": key, "name": name, "ok": ok, "detail": detail})
+    return out
+
+
+def controls(ctx: Ctx) -> dict[str, Any]:
+    """The key controls a reviewer or an auditor asks about, each with where it stands now."""
+    from ..gl import queries as GQ
 
     rows: list[dict[str, Any]] = []
     chain = audit.verify(ctx.session)
@@ -337,32 +366,14 @@ def controls(ctx: Ctx) -> dict[str, Any]:
             "href": "/books?tab=close",
         }
     )
-    checks: list[tuple[str, str, dict[str, Any]]] = [
-        ("receivables", "Customer ledger agrees with receivables", GQ.receivables_check(ctx)),
-        ("output_gst", "Output GST agrees with invoices less GST paid", GQ.output_gst_check(ctx)),
-    ]
-    if ctx.config.purchasing.enabled:
-        checks.append(("payables", "Supplier ledger agrees with payables", GQ.payables_check(ctx)))
-    if stock.enabled(ctx):
-        checks.append(("inventory", "Stock ledger agrees with inventory in the books", IQ.valuation_check(ctx)))
-    if mf.enabled(ctx):
-        checks.append(("wip", "Open work orders agree with work in progress", MQ.wip_check(ctx)))
-    if hrs.enabled(ctx):
-        checks.append(("payroll", "Payroll dues and advances agree with their accounts", HQ.payroll_check(ctx)))
-    for key, name, c in checks:
-        if "ok" in c:
-            ok = bool(c["ok"])
-            diff = sum((Decimal(str(r["difference"])) for r in c.get("rows", [])), Z)
-        else:
-            diff = Decimal(str(c["difference"]))
-            ok = diff == 0
+    for c in key_controls_of_the_books(ctx):
         rows.append(
             {
-                "id": key,
+                "id": c["id"],
                 "area": "Reconciliation",
-                "name": name,
-                "status": _status(ok),
-                "detail": "agrees to the paisa" if ok else f"differs by {diff:,.2f}",
+                "name": c["name"],
+                "status": _status(c["ok"]),
+                "detail": c["detail"],
                 "href": "/books?tab=close",
             }
         )
