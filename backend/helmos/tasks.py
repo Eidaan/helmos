@@ -91,6 +91,7 @@ def _cleanup(run: jobs.Run) -> dict[str, Any]:
     """Remove what is only useful for a while: ended sessions, old sign-in counts, answered keys,
     finished jobs. Business records and the audit log are never touched."""
     old = utcnow() - timedelta(days=KEEP_DAYS)
+    ops.check_backups()
     gone = {"limits": clear_old()}
     gone["sessions"] = int(run.session.execute(delete(SignIn).where(SignIn.expires_at < old)).rowcount or 0)
     gone["jobs"] = int(

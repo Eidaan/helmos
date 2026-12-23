@@ -144,6 +144,21 @@ def ready() -> tuple[bool, dict[str, Any]]:
     return bool(out["database"] and out["schema"]), out
 
 
+BACKUP_LATE = timedelta(hours=30)
+
+
+def check_backups() -> bool:
+    """Say so when this server used to make backups and the last good one is more than a day old.
+    A backup that fails tells about itself; this catches one that never started."""
+    with global_session() as s:
+        q = select(SystemEvent.last_at).where(SystemEvent.kind == "backup", SystemEvent.level == "info")
+        at = s.execute(q.order_by(SystemEvent.last_at.desc()).limit(1)).scalar_one_or_none()
+    if at is None or utcnow() - at < BACKUP_LATE:
+        return True
+    record("backup", "No backup has been made since " + f"{at:%d %b %Y %H:%M} UTC", key="late")
+    return False
+
+
 def events(days: int = 7) -> list[SystemEvent]:
     with global_session() as s:
         q = select(SystemEvent).where(SystemEvent.last_at > utcnow() - timedelta(days=days))

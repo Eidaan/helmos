@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
-from pathlib import Path
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
+import httpx
 import typer
-from alembic import command as alembic_command
-from alembic.config import Config
 
 from .. import models_all  # noqa: F401
 from ..agents import AGENTS, Trigger, run_agent
@@ -20,15 +23,10 @@ from ..kernel.context import SYSTEM, Ctx
 from ..kernel.settings import load_config
 from ..modules import conn, gl, gst, hr, inv, mfg, o2c, org, p2p, proj, setup  # noqa: F401
 
+if TYPE_CHECKING:
+    from ..backup import Bucket
+
 app = typer.Typer(help="Helmos: governance-first, agent-native ERP.", no_args_is_help=True)
-BACKEND = Path(__file__).resolve().parents[2]
-
-
-def _alembic() -> Config:
-    cfg = Config(str(BACKEND / "alembic.ini"))
-    cfg.set_main_option("script_location", str(BACKEND / "migrations"))
-    cfg.set_main_option("sqlalchemy.url", get_settings().database_url)
-    return cfg
 
 
 @app.callback()
@@ -43,7 +41,7 @@ def migrate() -> None:
     """Apply database migrations."""
     from .. import bootstrap
 
-    alembic_command.upgrade(_alembic(), "head")
+    bootstrap.migrate()
     s = get_settings()
     if s.secret_is_default and s.auto_bootstrap:
         return  # the key lives in the database and is loaded at the first start, which also encrypts
@@ -275,6 +273,139 @@ def test_alert() -> None:
         typer.echo("the alert could not be sent")
         raise typer.Exit(1)
     typer.echo("sent")
+
+
+@app.command("check")
+def check(
+    backup: str | None = typer.Option(None, help="what `helmos backup verify` printed: compare with that backup"),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Do the books of every company add up, is each audit trail unbroken, and can the encrypted numbers be
+    read? With --backup, also whether everything that was in the backup is here."""
+    from .. import integrity
+
+    out = integrity.everything()
+    if backup:
+        was = json.loads(backup)
+        out["compared"] = bool(was.get("fingerprint")) and was.get("schema") == out["schema"]
+        if out["compared"] and was["fingerprint"] != out["fingerprint"]:
+            out["ok"] = False
+            out["difference"] = "this copy does not hold exactly what was backed up"
+    if as_json:
+        typer.echo(json.dumps(out))
+    else:
+        for c in out["companies"]:
+            typer.echo(f"{'ok ' if not c['problems'] else 'BAD'} {c['company']}: {c['rows']} rows")
+            for p in c["problems"]:
+                typer.echo(f"      - {p}")
+        if out.get("difference"):
+            typer.echo(f"BAD {out['difference']}")
+        elif backup:
+            typer.echo("same as the backup" if out["compared"] else "the backup had nothing to compare with")
+    if not out["ok"]:
+        raise typer.Exit(1)
+
+
+backup_app = typer.Typer(help="Steps of deploy/lightsail/backup.sh and restore.sh.", no_args_is_help=True)
+app.add_typer(backup_app, name="backup")
+
+
+@contextmanager
+def _said_plainly() -> Iterator[str]:
+    """The backup key, with problems told in one line instead of a stack trace."""
+    from ..backup import BackupError
+
+    try:
+        yield os.environ.get("HELMOS_BACKUP_KEY", "").strip()
+    except (BackupError, httpx.HTTPError) as exc:
+        typer.echo(f"{exc or type(exc).__name__}", err=True)
+        raise typer.Exit(1) from exc
+
+
+@backup_app.command("seal")
+def backup_seal(before: str = typer.Option("", help="the fingerprint taken just before the dump started")) -> None:
+    """Encrypt the pg_dump on standard input, with this server's keys, to standard output."""
+    from .. import backup, integrity
+
+    s = get_settings()
+    keys = {"HELMOS_SECRET_KEY": s.secret_key, "HELMOS_DATA_KEY": s.data_key or ""}
+    head = {"made_at": datetime.now(UTC).isoformat(timespec="seconds"), "commit": s.commit, "keys": keys}
+
+    def after() -> dict[str, object]:
+        try:
+            now = integrity.everything()
+        except Exception as exc:  # a backup is still worth having; only the comparison is lost
+            typer.echo(f"no fingerprint: {type(exc).__name__}", err=True)
+            return {}
+        # Somebody working during the dump makes the two differ: then there is nothing exact to compare with.
+        return {"schema": now["schema"], "fingerprint": now["fingerprint"] if now["fingerprint"] == before else ""}
+
+    with _said_plainly() as key:
+        backup.seal(sys.stdin.buffer, sys.stdout.buffer, key, head, after)
+
+
+@backup_app.command("fingerprint")
+def backup_fingerprint() -> None:
+    from .. import integrity
+
+    typer.echo(integrity.everything()["fingerprint"])
+
+
+@backup_app.command("open")
+def backup_open() -> None:
+    """Decrypt the backup on standard input to a pg_dump on standard output."""
+    from .. import backup
+
+    with _said_plainly() as key:
+        backup.unseal(sys.stdin.buffer, key, sys.stdout.buffer)
+
+
+@backup_app.command("verify")
+def backup_verify() -> None:
+    """Read the whole backup on standard input and print when it was made. Shows no keys."""
+    from .. import backup
+
+    with _said_plainly() as key:
+        typer.echo(json.dumps(backup.unseal(sys.stdin.buffer, key)))
+
+
+@backup_app.command("keys")
+def backup_keys() -> None:
+    """Print the server keys inside the backup on standard input, for restore.sh."""
+    from .. import backup
+
+    with _said_plainly() as key:
+        for k, v in backup.keys_in(sys.stdin.buffer, key).items():
+            typer.echo(f"{k}={v}")
+
+
+def _bucket() -> Bucket:
+    from ..backup import BackupError, Bucket
+
+    b = Bucket.from_env()
+    if b is None:
+        raise BackupError("no backup bucket is set; run backup.sh --connect-s3")
+    return b
+
+
+@backup_app.command("upload")
+def backup_upload(name: str, size: int = typer.Option(...), sha256: str = typer.Option(...)) -> None:
+    """Send the file on standard input to the backup bucket."""
+    with _said_plainly():
+        _bucket().put(name, sys.stdin.buffer, size, sha256)
+
+
+@backup_app.command("download")
+def backup_download(name: str) -> None:
+    with _said_plainly():
+        _bucket().get(name, sys.stdout.buffer)
+
+
+@backup_app.command("list")
+def backup_list() -> None:
+    with _said_plainly():
+        for n in _bucket().names():
+            typer.echo(n)
 
 
 @app.command("mcp")

@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy import func, select, text
 
 from .db import get_engine, global_session, tenant_session
-from .kernel import audit
+from .kernel import audit, reseal
 from .kernel.base import TENANT_TABLES
 from .kernel.context import SYSTEM, Ctx
 from .kernel.models import Tenant
@@ -41,6 +41,8 @@ def company(tid: uuid.UUID) -> dict[str, Any]:
         chain = audit.verify(s)
         if not chain["ok"]:
             problems.append(f"the audit chain is broken at entry {chain['broken_at']}")
+        if lost := reseal.unreadable(s.connection(), tid):
+            problems.append(f"{lost} encrypted bank or personal numbers cannot be opened with this server's keys")
         debits = s.execute(select(func.coalesce(func.sum(JournalLine.debit), 0))).scalar_one()
         counts = {
             table: int(s.execute(text(f"SELECT count(*) FROM {table}")).scalar_one())  # noqa: S608  (our own names)

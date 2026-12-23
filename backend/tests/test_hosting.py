@@ -117,7 +117,7 @@ def test_a_preview_build_touches_no_database():
         "HELMOS_DEMO_MODE": "true",
         "PYTHONPATH": "",
     }
-    out = subprocess.run(  # noqa: S603  (our own script)
+    out = subprocess.run(
         [sys.executable, "-c", BARE_PREVIEW], cwd=REPO, env=env, capture_output=True, text=True, timeout=120
     )
     assert out.returncode == 0, out.stdout + out.stderr
@@ -298,7 +298,7 @@ def test_neon_like_database_end_to_end():
         }
         # Two cold starts at once: one migrates and seeds, the other waits on the lock and finds it done.
         both = [
-            subprocess.Popen(  # noqa: S603  (our own script)
+            subprocess.Popen(
                 [sys.executable, "-c", COLD_START], cwd=REPO, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE
             )
             for _ in range(2)
@@ -308,7 +308,7 @@ def test_neon_like_database_end_to_end():
         assert all(p.returncode == 0 for p in both), logs
         said = " ".join(err.decode() for _, err in logs)
         assert said.count("seeded the demo company") == 1 and "demo company already there" in said
-        out = subprocess.run(  # noqa: S603  (our own script)
+        out = subprocess.run(
             [sys.executable, "-c", E2E], cwd=REPO, env=env, capture_output=True, text=True, timeout=600
         )
         assert out.returncode == 0, out.stdout[-3000:] + out.stderr[-6000:]

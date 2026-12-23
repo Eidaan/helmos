@@ -47,7 +47,15 @@ def refuse_on_bare_preview() -> None:
 
 
 def migrate() -> None:
+    """Bring the database up to this version. One that a later version already changed is left as it
+    is, so going back to the version before still starts: migrations only ever add."""
+    from . import ops
+
     refuse_on_bare_preview()
+    at = ops.schema_state()["at"]
+    if ops.is_newer(at):
+        log.warning("the database is from a later version (%s); leaving it as it is", at)
+        return
     alembic_command.upgrade(alembic_config(), "head")
 
 

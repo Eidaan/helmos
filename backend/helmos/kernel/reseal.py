@@ -17,6 +17,20 @@ def sealed_columns() -> list[tuple[str, str]]:
     ]
 
 
+def unreadable(conn: Connection, tid: uuid.UUID) -> int:
+    """How many of a company's encrypted values no key of this installation opens. Never shows them."""
+    bad = 0
+    conn.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": str(tid)})
+    for table, column in sealed_columns():
+        q = text(f"SELECT {column} FROM {table} WHERE {column} IS NOT NULL")  # noqa: S608  (our own names)
+        for (value,) in conn.execute(q).all():
+            try:
+                crypto.unseal(value)
+            except crypto.SealError:
+                bad += 1
+    return bad
+
+
 def run(conn: Connection) -> int:
     """Returns how many values were written again. Works company by company, because row-level
     security hides rows from a session with no company, even from the tables' owner."""
