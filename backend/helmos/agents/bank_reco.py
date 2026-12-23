@@ -16,10 +16,11 @@ from __future__ import annotations
 import re
 from datetime import timedelta
 from decimal import Decimal
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from sqlalchemy import func, select
 
+from ..kernel.context import Ctx
 from ..kernel.models import InboxItem
 from ..kernel.money import inr
 from ..kernel.text import count
@@ -67,6 +68,23 @@ def customer_named(customers: list[Customer], narration: str) -> Customer | None
         return None
     (cid,) = hits
     return next(c for c in customers if c.id == cid)
+
+
+def invoice_paid(ctx: Ctx, c: Customer, ln: BankLine) -> tuple[SalesInvoice | None, bool]:
+    """The invoice a deposit pays, and whether the bank line names it. A number written in the
+    narration wins, then an invoice that owes exactly this much, the oldest first."""
+    unpaid = list(
+        ctx.session.execute(
+            select(SalesInvoice)
+            .where(SalesInvoice.customer_id == c.id, SalesInvoice.status.in_(UNPAID))
+            .order_by(SalesInvoice.due_date, SalesInvoice.number)
+        ).scalars()
+    )
+    text = f"{ln.narration} {ln.reference}".upper()
+    named = [i for i in unpaid if re.search(rf"(?<![A-Z0-9]){re.escape(i.number.upper())}(?![0-9])", text)]
+    if len(named) == 1:
+        return named[0], True
+    return next((i for i in unpaid if i.outstanding == ln.money_in), None), False
 
 
 class BankReco:
@@ -154,32 +172,34 @@ class BankReco:
                     ).scalar_one()
                     if owed <= 0:
                         continue
-                    exact = ctx.session.execute(
-                        select(SalesInvoice.number).where(
-                            SalesInvoice.customer_id == c.id,
-                            SalesInvoice.status.in_(UNPAID),
-                            SalesInvoice.outstanding == ln.money_in,
-                        )
-                    ).first()
-                    fits = exact is not None or ln.money_in == owed
+                    invoice, named = invoice_paid(ctx, c, ln)
+                    fits = invoice is not None or ln.money_in == owed
                     n_receipts += 1
                     taken.add(ln.id)
+                    receipt: dict[str, Any] = {
+                        "customer_id": str(c.id),
+                        "amount": str(ln.money_in),
+                        "date": ln.date.isoformat(),
+                        "mode": "bank",
+                        "reference": (ln.reference or ln.narration)[:80],
+                        "bank_line_id": str(ln.id),
+                    }
+                    if invoice is not None:
+                        # Without this the money would settle the customer's oldest invoice first.
+                        paid = min(ln.money_in, invoice.outstanding)
+                        receipt["allocations"] = [{"invoice_id": str(invoice.id), "amount": str(paid)}]
                     plan.proposals.append(
                         Proposal(
                             "o2c.record_payment",
-                            {
-                                "customer_id": str(c.id),
-                                "amount": str(ln.money_in),
-                                "date": ln.date.isoformat(),
-                                "mode": "bank",
-                                "reference": (ln.reference or ln.narration)[:80],
-                            },
+                            receipt,
                             confidence=0.9 if fits else 0.8,
                             reason=(
                                 f"{inr(ln.money_in)} came in on {ln.date:%d %b} with {c.name} in the narration. "
                                 + (
-                                    f"It equals what {exact[0]} still owes."
-                                    if exact
+                                    f"The bank line names invoice {invoice.number}."
+                                    if invoice is not None and named
+                                    else f"It equals what {invoice.number} still owes."
+                                    if invoice is not None
                                     else f"It equals everything {c.name} owes."
                                     if ln.money_in == owed
                                     else f"{c.name} owes {inr(owed)} in all, so check which invoices it pays."

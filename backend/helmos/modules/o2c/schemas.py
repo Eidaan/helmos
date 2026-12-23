@@ -305,6 +305,8 @@ class RecordPayment(_In):
     # invoice is settled by the money received plus this amount.
     tds_amount: Decimal = Field(default=Decimal("0"), ge=0, max_digits=16, decimal_places=2)
     tds_section: str | None = Field(default=None, pattern=r"^[0-9]{3}[A-Z]{0,3}$")
+    # The bank statement line this money is. It is ticked off when the amounts agree.
+    bank_line_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _tds_section(self) -> RecordPayment:

@@ -119,6 +119,9 @@ class OrderIntake:
                 planner=planner,
             )
 
+        asked = matching.read_date(header, actx.ctx.today)
+        if asked and asked < actx.ctx.today:
+            evidence["delivery_date"] = f"{asked:%d %b %Y} has already passed, so it was left empty"
         confidence = round(min([cust.score, *[g.item.score for g in guesses if g.item]]), 3)
         payload = self.create_payload(actx, cust.id, lines, header)
         reason = f"{cust.label} matched by {cust.via}; " + ", ".join(
@@ -146,7 +149,7 @@ class OrderIntake:
             "customer_ref": matching.read_po(text),
         }
         due = matching.read_date(text, actx.ctx.today)
-        if due:
+        if due and due >= actx.ctx.today:
             payload["delivery_date"] = due.isoformat()
         return payload
 

@@ -14,6 +14,7 @@ from ...kernel.context import Ctx
 from ...kernel.errors import NotFound
 from ...kernel.models import OutboundMessage
 from .commands import UNPAID, exposure
+from .journey import order_stage, owed_by_order
 from .models import (
     CreditNote,
     CreditNoteAllocation,
@@ -314,8 +315,10 @@ def list_docs(
     if customer_id:
         stmt = stmt.where(model.customer_id == customer_id)
     names = _names(ctx)
+    docs = list(ctx.session.execute(stmt).scalars())
+    owed = owed_by_order(ctx, [d.id for d in docs]) if kind == "sales_orders" else {}
     out = []
-    for d in ctx.session.execute(stmt).scalars():
+    for d in docs:
         h = _head(d, names)
         if kind == "invoices":
             h.update(
@@ -329,7 +332,13 @@ def list_docs(
         if kind == "quotes":
             h["valid_until"] = d.valid_until
         if kind == "sales_orders":
-            h.update(source=d.source, customer_ref=d.customer_ref, delivery_date=d.delivery_date)
+            h.update(
+                source=d.source,
+                customer_ref=d.customer_ref,
+                delivery_date=d.delivery_date,
+                owed=owed.get(d.id, ZERO),
+                stage=order_stage(d.status, owed.get(d.id, ZERO)),
+            )
         out.append(h)
     return out
 

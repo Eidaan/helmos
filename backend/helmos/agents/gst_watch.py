@@ -129,7 +129,7 @@ class GstWatch:
                             {"invoice_id": iid},
                             confidence=0.9,
                             reason=f"The e-invoice for {row['number']} passed every check{when}",
-                            title=f"Report {row['number']} to the IRP",
+                            title=f"Get the e-invoice number for {row['number']}",
                             evidence={
                                 "invoice": row["number"],
                                 "customer": row["customer"],

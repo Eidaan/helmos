@@ -153,6 +153,19 @@ def match(ctx: Ctx, bl: BankLine, jl_id: uuid.UUID, how: str, note: str = "") ->
     return jl
 
 
+def settle(ctx: Ctx, line_id: uuid.UUID, je: JournalEntry) -> bool:
+    """Tick off the bank line a new receipt came from. A line that was handled meanwhile, or an
+    amount a person changed, leaves the line open for someone to look at."""
+    bl = line(ctx, line_id, lock=True)
+    if bl.status != "open":
+        return False
+    for jl in je.lines:
+        if jl.account_code == bl.account_code and jl.debit > 0 and jl.debit == bl.money_in:
+            match(ctx, bl, jl.id, "auto")
+            return True
+    return False
+
+
 def auto_match(ctx: Ctx, s: BankStatement) -> list[tuple[BankLine, Candidate]]:
     done = []
     for bl in s.lines:

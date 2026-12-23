@@ -49,6 +49,7 @@ from ..modules.ledger import service as gl
 from ..modules.mfg import queries as MQ
 from ..modules.mfg import service as mf
 from ..modules.o2c import queries as Q
+from ..modules.o2c.journey import journey
 from ..modules.o2c.models import SalesInvoice, SalesOrder
 from ..modules.org import queries as OQ
 from ..modules.p2p import queries as BQ
@@ -57,6 +58,7 @@ from ..modules.proj import queries as PQ
 from ..modules.proj import service as prj
 from ..modules.setup.commands import has_books
 from ..modules.setup.describe import plan_setup
+from ..seed import DEMO_SLUG
 from .deps import RateLimiter, Req, client_ip, current, login_response
 
 router = APIRouter()
@@ -89,6 +91,8 @@ def me(r: Req = Depends(current)) -> dict[str, Any]:
     return {
         "user": {"id": a.id, "name": a.label},
         "company": {"id": str(r.tenant.id), "slug": r.tenant.slug, "name": r.tenant.name, "pack": r.tenant.pack},
+        # The made-up company: the guided tour can place practice orders in it.
+        "demo": r.tenant.slug == DEMO_SLUG,
         "roles": list(a.roles),
         "permissions": list(a.permissions),
         # Colleagues' names, so "prepared by user:…" reads as a name on every screen.
@@ -177,6 +181,13 @@ def doc_flow(kind: FlowKind, doc_id: str, r: Req = Depends(current)) -> dict[str
     """Every linked sales document, quote to receipt, with the journal entries each posted."""
     r.require(_FLOW_READ.get(kind, f"read:o2c.{kind}"))
     return Q.document_flow(r.ctx, kind, _uuid(doc_id))
+
+
+@router.get("/docs/{kind}/{doc_id}/journey", tags=["o2c"])
+def doc_journey(kind: Literal["sales_orders", "invoices"], doc_id: str, r: Req = Depends(current)) -> dict[str, Any]:
+    """Where an order stands between the customer's request and the money, and what to do next."""
+    r.require(f"read:o2c.{kind}")
+    return journey(r.ctx, kind, _uuid(doc_id))
 
 
 @router.get("/docs/{kind}/{doc_id}/journals", tags=["o2c"])

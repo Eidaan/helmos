@@ -104,7 +104,7 @@ def _inv_total(ctx: Ctx, inp: S.InvoiceRef) -> Decimal | None:
     effect="external",
     doc_type="invoice",
     amount=_inv_total,
-    title=_inv_title("Report to the IRP:"),
+    title=_inv_title("Get the e-invoice number for"),
 )
 def generate_irn(ctx: Ctx, inp: S.InvoiceRef) -> dict[str, Any]:
     """Report an invoice to the Invoice Registration Portal and record its IRN (sandbox: simulated)."""
@@ -220,7 +220,7 @@ def prepare_credit_note_einvoice(ctx: Ctx, inp: S.CreditNoteRef) -> dict[str, An
 
 def _note_title(ctx: Ctx, inp: S.CreditNoteRef) -> str:
     cn = ctx.session.get(CreditNote, inp.credit_note_id)
-    return f"Report to the IRP: credit note {cn.number}" if cn else "Report a credit note to the IRP"
+    return f"Get the e-invoice number for credit note {cn.number}" if cn else "Get a credit note's e-invoice number"
 
 
 @command(

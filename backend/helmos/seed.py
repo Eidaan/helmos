@@ -140,6 +140,17 @@ CUSTOMERS: list[dict[str, Any]] = [
     },
 ]
 
+# The buyer in the guided tour. She has no history, so the tour's one order is easy to follow
+# from her email to her payment.
+PRACTICE_CUSTOMER: dict[str, Any] = {
+    "name": "Mansi Tea House",
+    "gstin_of": ("27", "ABCFM2468T"),
+    "billing_address": "Shop 3, Gokhale Road, Dadar, Mumbai 400028",
+    "email": "mansi@mansiteahouse.example",
+    "payment_terms_days": 15,
+    "extra": {"segment": "retail"},
+}
+
 ITEMS: list[dict[str, Any]] = [
     {
         "sku": "TEA-500",
@@ -231,7 +242,7 @@ EMAILS: list[dict[str, str]] = [
         "from": "purchase@konkanretail.example",
         "subject": "PO KR-2291",
         "text": "Hi Arjun,\nPlease supply:\n40 boxes Assam tea 500 g\n24 x Steel mug\n12 x FLASK-1L\n"
-        "Deliver by 18 Dec.\nThanks,\nRavi Patil, Konkan Retail\n+91 98200 12345",
+        "Deliver by {soon}.\nThanks,\nRavi Patil, Konkan Retail\n+91 98200 12345",
     },
     {
         "agent": "order_intake",
@@ -1569,7 +1580,8 @@ def _sales_depth(
         },
     )
     ship = today  # stock is posted in date order and the depot run went out yesterday
-    store.top_up(ship, {"FLASK-1L": Decimal(48), "KETTLE-2L": Decimal(12)})
+    # Enough 500 g tea as well for a day of practice orders from the guided tour.
+    store.top_up(ship, {"FLASK-1L": Decimal(48), "KETTLE-2L": Decimal(12), "TEA-500": Decimal(300)})
     festive = _do(
         acct,
         "o2c.create_invoice",
@@ -1924,6 +1936,9 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7, password:
     commands.execute(acct, "o2c.submit_invoice", {"invoice_id": rush["id"]})
     _sales_depth(acct, store, cust, billed_list, today)
 
+    practice = {k: v for k, v in PRACTICE_CUSTOMER.items() if k != "gstin_of"}
+    _do(admin, "o2c.create_customer", practice | {"gstin": _gstin(*PRACTICE_CUSTOMER["gstin_of"])})
+
     bought = _purchasing(s, p.tenant_id, uid, today)
     _books(s, p.tenant_id, uid, today)
     _gst(s, p.tenant_id, uid, today)
@@ -1935,8 +1950,13 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7, password:
 
     # Let the agents do a morning's work so the inbox has something real in it.
     ops = _ctx(s, p.tenant_id, uid["neha"])
+    soon = f"{today + timedelta(days=5):%d %b}"
     for e in EMAILS:
-        run_agent(ops, e["agent"], Trigger("email", text=e["text"], sender=e["from"], subject=e["subject"]))
+        run_agent(
+            ops,
+            e["agent"],
+            Trigger("email", text=e["text"].replace("{soon}", soon), sender=e["from"], subject=e["subject"]),
+        )
     e = _bill_email(bought["partial_order"], today)
     run_agent(ops, "bill_intake", Trigger("email", text=e["text"], sender=e["from"], subject=e["subject"]))
     run_agent(ops, "collections", Trigger("schedule"))

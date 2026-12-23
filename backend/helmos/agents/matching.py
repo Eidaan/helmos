@@ -212,13 +212,21 @@ def read_po(text: str) -> str:
     return m.group(1) if m else ""
 
 
+RECENT_DAYS = 90
+
+
 def read_date(text: str, today: date) -> date | None:
+    """The day an email asks for ("by 18 Dec"). A day that has only just gone is returned as it
+    is, in the past: the sender meant this December, not the next one."""
     m = _DATE.search(text)
     if not m or m.group("m")[:3].lower() not in _MONTHS:
         return None
     month, day = _MONTHS[m.group("m")[:3].lower()], int(m.group("d"))
-    try:
-        d = date(today.year, month, day)
-    except ValueError:
-        return None
-    return d if d >= today else date(today.year + 1, month, day)
+    for year in (today.year - 1, today.year, today.year + 1):
+        try:
+            d = date(year, month, day)
+        except ValueError:  # 29 Feb in another year, or no such day
+            continue
+        if (today - d).days <= RECENT_DAYS:
+            return d
+    return None

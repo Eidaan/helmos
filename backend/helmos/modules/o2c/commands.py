@@ -514,7 +514,7 @@ def _so_title(ctx: Ctx, inp: Any) -> str:
     if hasattr(inp, "sales_order_id"):
         so = ctx.session.get(SalesOrder, inp.sales_order_id)
         cust = ctx.session.get(Customer, so.customer_id) if so else None
-        return f"Submit sales order {so.number} for {cust.name}" if so and cust else "Submit sales order"
+        return f"Confirm order {so.number} from {cust.name}" if so and cust else "Confirm a sales order"
     cust = ctx.session.get(Customer, inp.customer_id)
     return f"New sales order for {cust.name}" if cust else "New sales order"
 
@@ -598,10 +598,17 @@ def cancel_sales_order(ctx: Ctx, inp: S.CancelSalesOrder) -> dict[str, Any]:
     return _doc_result(so)
 
 
-def _refresh_so_status(so: SalesOrder) -> None:
+def _refresh_so_status(ctx: Ctx, so: SalesOrder) -> None:
     if so.status == "cancelled":
         return
-    if all(ln.invoiced_qty >= ln.qty for ln in so.lines):
+    # An order billed before its goods left is not finished: they still have to be sent. A
+    # service has nothing to send, nor has a company that keeps no stock.
+    to_send = []
+    if ctx.config.inventory.enabled:
+        items = (ctx.session.get(Item, ln.item_id) for ln in so.lines)
+        to_send = [ln for ln, it in zip(so.lines, items, strict=True) if it is not None and it.is_stock_item]
+    billed = all(ln.invoiced_qty >= ln.qty for ln in so.lines)
+    if billed and all(ln.delivered_qty >= ln.qty for ln in to_send):
         so.status = "completed"
     elif all(ln.delivered_qty >= ln.qty for ln in so.lines):
         so.status = "delivered"
@@ -688,7 +695,7 @@ def submit_delivery(ctx: Ctx, inp: S.DeliveryRef) -> dict[str, Any]:
 
         cost = delivery_cost(ctx, dn)
     dn.status = "submitted"
-    _refresh_so_status(so)
+    _refresh_so_status(ctx, so)
     out: dict[str, Any] = {"id": str(dn.id), "number": dn.number, "status": dn.status, "sales_order_status": so.status}
     if cost is not None:
         out["cost"] = cost
@@ -835,7 +842,7 @@ def submit_invoice(ctx: Ctx, inp: S.InvoiceRef) -> dict[str, Any]:
         for il in inv.lines:
             if il.so_line_id:
                 by_id[il.so_line_id].invoiced_qty += il.qty
-        _refresh_so_status(so)
+        _refresh_so_status(ctx, so)
     out = {**_doc_result(inv), "journal_entry": je.number}
     if cost is not None:
         out["cost"] = cost
@@ -882,7 +889,7 @@ def cancel_invoice(ctx: Ctx, inp: S.CancelInvoice) -> dict[str, Any]:
             for il in inv.lines:
                 if il.so_line_id:
                     by_id[il.so_line_id].invoiced_qty -= il.qty
-            _refresh_so_status(so)
+            _refresh_so_status(ctx, so)
     inv.status = "cancelled"
     inv.outstanding = ZERO
     inv.notes = (inv.notes + "\n" if inv.notes else "") + f"Cancelled: {inp.reason}"
@@ -971,10 +978,16 @@ def record_payment(ctx: Ctx, inp: S.RecordPayment) -> dict[str, Any]:
     pay.journal_entry_id = je.id
     ctx.session.add(pay)
     ctx.session.flush()
+    ticked = False
+    if inp.bank_line_id is not None:
+        from ..conn import service as bank  # local: conn reads sales, not the other way round
+
+        ticked = bank.settle(ctx, inp.bank_line_id, je)
     return {
         "id": str(pay.id),
         "number": pay.number,
         "status": "posted",
+        "bank_line_matched": ticked,
         "allocated": str(allocated),
         "unallocated": str(pay.unallocated),
         "tds_amount": str(pay.tds_amount),
