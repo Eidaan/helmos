@@ -39,11 +39,28 @@ dates stay current and what visitors approved the day before is gone.
 4. In the project, open **Storage > Create Database > Neon (Serverless Postgres)**, keep
    the free plan, pick **Singapore** (the API functions run in `sin1`, set in
    `vercel.json`, so keep the database next to them), and
-   connect it to `helmos-api` for all environments. Vercel adds `DATABASE_URL` and the
-   related variables itself.
+   connect it to `helmos-api` for the **Production** environment only (untick Preview and
+   Development). Vercel adds `DATABASE_URL` and the related variables itself.
 5. **Deployments > the latest one > Redeploy.** Note the address, for example
    `https://helmos-api.vercel.app`. Opening `https://helmos-api.vercel.app/api/auth/providers`
    should show `{"password":true,...}` after the first visit has finished seeding.
+
+### Previews never touch the live database
+
+Vercel can build every branch. A branch may hold a newer database migration, so such a build
+must not open the live database. Three things see to that:
+
+- The code: outside Vercel's Production environment, Helmos ignores `DATABASE_URL` and the
+  other database variables. Without a database of its own, a preview answers 503 to everything
+  but `/api/health`. To give previews a database, set `HELMOS_PREVIEW_DATABASE_URL` for the
+  Preview environment.
+- `vercel.json` turns off builds for `claude/*` branches of the API project.
+- The setting in step 1.4. If the database was connected for all environments, change it:
+  **helmos-api > Storage > the database > Projects > helmos-api > Manage > Environments**, leave
+  only Production ticked. Vercel moves these labels now and then; what matters is that the
+  database's variables are not offered to Preview.
+
+Branches cut before this change don't have the guard, so the setting is still worth fixing.
 
 ## 2. The web project
 
@@ -103,6 +120,7 @@ agents only propose work to the Inbox, and never move money.
 | Name | Meaning | Default |
 | --- | --- | --- |
 | `HELMOS_DATABASE_URL` | Database URL; overrides the Neon variables | `DATABASE_URL_UNPOOLED`, then `POSTGRES_URL_NON_POOLING`, `DATABASE_URL`, `POSTGRES_URL` |
+| `HELMOS_PREVIEW_DATABASE_URL` | The only database a Vercel preview build may use | unset (previews answer 503) |
 | `HELMOS_SECRET_KEY` | Key that signs sign-in tokens | made on first start and kept in the database |
 | `HELMOS_DB_APP_ROLE` | Role without BYPASSRLS that every request switches to | unset |
 | `HELMOS_AUTO_BOOTSTRAP` | Migrate, set up the role and seed on the first request | `false` |

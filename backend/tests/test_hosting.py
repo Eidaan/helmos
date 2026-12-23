@@ -31,6 +31,9 @@ PLATFORM_VARS = (
     "HELMOS_PUBLIC_URL",
     "VERCEL_PROJECT_PRODUCTION_URL",
     "VERCEL",
+    "VERCEL_ENV",
+    "VERCEL_TARGET_ENV",
+    "HELMOS_PREVIEW_DATABASE_URL",
     "CRON_SECRET",
     "HELMOS_CRON_SECRET",
     "HELMOS_DB_APP_ROLE",
@@ -52,6 +55,74 @@ def test_database_url_falls_back_to_the_platform_variables(clean_env):
     assert Settings().database_url == "postgresql+psycopg://direct:pw@ep-x.neon.example/db?sslmode=require"
     clean_env.setenv("HELMOS_DATABASE_URL", "postgresql+psycopg://mine:pw@localhost/helmos")
     assert Settings().database_url == "postgresql+psycopg://mine:pw@localhost/helmos"
+
+
+def test_a_preview_build_never_gets_the_live_database(clean_env):
+    live = "postgresql+psycopg://live:pw@live.example/db"
+    for name in ("HELMOS_DATABASE_URL", "DATABASE_URL", "DATABASE_URL_UNPOOLED", "POSTGRES_URL"):
+        clean_env.setenv(name, live)
+    clean_env.setenv("VERCEL", "1")
+    clean_env.setenv("VERCEL_ENV", "production")
+    assert Settings().database_url == live and not Settings().preview_without_database
+    for env in ("preview", "development"):
+        clean_env.setenv("VERCEL_ENV", env)
+        assert "live" not in Settings().database_url and Settings().preview_without_database
+    clean_env.setenv("VERCEL_ENV", "preview")
+    # A database made for previews is used, and only that one.
+    clean_env.setenv("HELMOS_PREVIEW_DATABASE_URL", "postgres://p:pw@preview.example/db")
+    assert Settings().database_url == "postgresql+psycopg://p:pw@preview.example/db"
+    clean_env.delenv("HELMOS_PREVIEW_DATABASE_URL")
+    # A custom environment such as staging is not the live site either.
+    clean_env.setenv("VERCEL_ENV", "production")
+    clean_env.setenv("VERCEL_TARGET_ENV", "staging")
+    assert Settings().preview_without_database
+
+
+BARE_PREVIEW = textwrap.dedent(
+    """
+    import runpy
+    from fastapi.testclient import TestClient
+
+    app = runpy.run_path("api/index.py")["app"]
+    from helmos import bootstrap
+
+    c = TestClient(app)
+    assert c.get("/api/health").status_code == 200
+    for method, path in (("GET", "/api/auth/providers"), ("POST", "/api/auth/demo"), ("GET", "/api/cron/agents")):
+        r = c.request(method, path)
+        assert r.status_code == 503 and r.json()["error"] == "preview", (path, r.text)
+    for step in (bootstrap.migrate, bootstrap.run):
+        try:
+            step()
+        except Exception as exc:
+            print(type(exc).__name__)
+        else:
+            raise SystemExit(f"{step.__name__} ran on a preview")
+    """
+)
+
+
+def test_a_preview_build_touches_no_database():
+    """The live site's variables, bootstrap and demo mode on, as a branch build gets them."""
+    with db.get_engine().connect() as conn:
+        before = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+        companies = conn.execute(text("SELECT count(*) FROM tenants")).scalar_one()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HELMOS_")} | {
+        "VERCEL": "1",
+        "VERCEL_ENV": "preview",
+        "DATABASE_URL_UNPOOLED": os.environ.get("HELMOS_TEST_DATABASE_URL", ""),
+        "HELMOS_ENV": "prod",
+        "HELMOS_AUTO_BOOTSTRAP": "true",
+        "HELMOS_DEMO_MODE": "true",
+        "PYTHONPATH": "",
+    }
+    out = subprocess.run(  # noqa: S603  (our own script)
+        [sys.executable, "-c", BARE_PREVIEW], cwd=REPO, env=env, capture_output=True, text=True, timeout=120
+    )
+    assert out.returncode == 0, out.stdout + out.stderr
+    with db.get_engine().connect() as conn:
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == before
+        assert conn.execute(text("SELECT count(*) FROM tenants")).scalar_one() == companies
 
 
 def test_public_url_cron_secret_and_role_name(clean_env):

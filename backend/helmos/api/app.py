@@ -44,7 +44,23 @@ def create_app() -> FastAPI:
         expose_headers=["Content-Disposition"],
     )
 
-    if s.auto_bootstrap:
+    if s.preview_without_database:
+
+        @app.middleware("http")
+        async def _bare_preview(request: Request, call_next):  # type: ignore[no-untyped-def]
+            # A branch build on Vercel. It must not reach the live database, so it answers nothing
+            # but the health check.
+            if request.url.path == "/api/health":
+                return await call_next(request)
+            return HelmosJSON(
+                {
+                    "error": "preview",
+                    "message": "this is a preview build without a database; open the live site instead",
+                },
+                status_code=503,
+            )
+
+    elif s.auto_bootstrap:
 
         @app.middleware("http")
         async def _bootstrap(request: Request, call_next):  # type: ignore[no-untyped-def]

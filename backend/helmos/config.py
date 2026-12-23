@@ -26,6 +26,10 @@ DATABASE_URL_FALLBACKS = (
     "DATABASE_URL",
     "POSTGRES_URL",
 )
+# The only database a Vercel preview may use. The platform's own variables are often shared by
+# every environment, so on a preview they point at the live database (see ``on_preview``).
+PREVIEW_DATABASE_URL = "HELMOS_PREVIEW_DATABASE_URL"
+NO_DATABASE_URL = "postgresql+psycopg://preview:none@127.0.0.1:1/no-database"
 ROLE_NAME = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 
 
@@ -37,6 +41,15 @@ def normalise_database_url(url: str) -> str:
         if url.startswith(prefix):
             return "postgresql+psycopg://" + url[len(prefix) :]
     return url
+
+
+def on_preview() -> bool:
+    """A Vercel deployment that is not the live site: one per branch, built from code nobody
+    has approved yet. Vercel sets VERCEL_ENV to ``production`` only for the live site."""
+    if not os.environ.get("VERCEL"):
+        return False
+    env = os.environ.get("VERCEL_TARGET_ENV") or os.environ.get("VERCEL_ENV") or "production"
+    return env != "production"
 
 
 class Settings(BaseSettings):
@@ -87,7 +100,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _platform_defaults(self) -> Settings:
-        if "database_url" not in self.model_fields_set:
+        if on_preview():
+            # Whatever the environment says, a preview never opens the live database: its own
+            # one when it has been given one, else an address that leads nowhere.
+            own = os.environ.get(PREVIEW_DATABASE_URL, "").strip()
+            self.database_url = own or NO_DATABASE_URL
+        elif "database_url" not in self.model_fields_set:
             for name in DATABASE_URL_FALLBACKS:
                 if os.environ.get(name):
                     self.database_url = os.environ[name]
@@ -105,6 +123,10 @@ class Settings(BaseSettings):
             if not (getattr(self, k) or "").strip():
                 setattr(self, k, None)
         return self
+
+    @property
+    def preview_without_database(self) -> bool:
+        return self.database_url == NO_DATABASE_URL
 
     @property
     def google_enabled(self) -> bool:

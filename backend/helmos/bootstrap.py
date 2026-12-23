@@ -38,7 +38,16 @@ def alembic_config(url: str | None = None) -> Config:
     return cfg
 
 
+def refuse_on_bare_preview() -> None:
+    if get_settings().preview_without_database:
+        raise RuntimeError(
+            "this is a preview build with no database of its own; it never touches the live one "
+            "(set HELMOS_PREVIEW_DATABASE_URL to give previews a database)"
+        )
+
+
 def migrate() -> None:
+    refuse_on_bare_preview()
     alembic_command.upgrade(alembic_config(), "head")
 
 
