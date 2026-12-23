@@ -112,10 +112,15 @@ chmod 644 /etc/cron.d/helmos
 
 echo "==> Waiting for the API"
 for _ in $(seq 1 90); do
-  if curl -fsS --max-time 3 http://127.0.0.1/api/health >/dev/null 2>&1; then
+  # Ask the API from inside its container: with a domain, Caddy redirects plain HTTP on the IP.
+  if "${COMPOSE[@]}" exec -T api python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)" >/dev/null 2>&1; then
     URL="$(grep '^HELMOS_PUBLIC_URL=' "$ENV_FILE" | cut -d= -f2-)"
     echo
-    echo "Helmos is up: $URL"
+    echo "Helmos is running. Its address: $URL"
+    if [ -n "$DOMAIN" ]; then
+      echo "HTTPS needs a DNS A record for $DOMAIN pointing at this server's IP, set where the domain's DNS is managed."
+      echo "Caddy gets the certificate on its own once that record resolves here."
+    fi
     echo "Update later with: sudo bash $REPO/deploy/lightsail/update.sh"
     exit 0
   fi
