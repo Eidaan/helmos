@@ -79,7 +79,7 @@ expect "no plain bank numbers are left" 0 "$(q "SELECT count(*) FROM suppliers W
 grep -q 'update.sh --auto' /etc/cron.d/helmos
 systemctl stop cron  # this script plays cron from here on
 helmos check
-fails bash "$D/setup.sh" --company erp.helmos.test; grep -q "never share a server" "$W/out"
+fails bash "$D/setup.sh" --company erp.helmos.internal; grep -q "never share a server" "$W/out"
 compose ps worker --format '{{.State}}' | grep -q running
 
 part "Send backups to a bucket"
@@ -195,8 +195,8 @@ compose down -v --remove-orphans >/dev/null 2>&1
 rm -rf "$D/.env" "$BACKUPS" "$STATE"
 fails bash "$D/setup.sh"; grep -q -- "--company" "$W/out"
 fails bash "$D/setup.sh" --company
-# Caddy signs names under .test itself, so HTTPS can be tried without a real domain.
-bash "$D/setup.sh" --company erp.helmos.test > "$W/company.log" 2>&1 || { tail -40 "$W/company.log"; broken "a company server did not start"; }
+# Caddy signs names under .internal itself, so HTTPS can be tried without a real domain.
+bash "$D/setup.sh" --company erp.helmos.internal > "$W/company.log" 2>&1 || { tail -40 "$W/company.log"; broken "a company server did not start"; }
 expect "no company, no demo" 0 "$(q 'SELECT count(*) FROM tenants')"
 compose exec -T api python - <<'PY'
 import urllib.error, urllib.request
@@ -208,7 +208,7 @@ except urllib.error.HTTPError as e:
 else:
     raise SystemExit("the demo is open on a company's server")
 PY
-curl -fsSk --resolve erp.helmos.test:443:127.0.0.1 -D "$W/headers" -o /dev/null https://erp.helmos.test/login
+curl -fsSk --resolve erp.helmos.internal:443:127.0.0.1 -D "$W/headers" -o /dev/null https://erp.helmos.internal/login
 grep -qi "strict-transport-security" "$W/headers"
 docker network connect helmos_default bucket
 for kv in ENDPOINT=http://bucket:9000 BUCKET=helmos-backups KEY_ID=backup-key SECRET=backup-secret-123; do set_env "HELMOS_BACKUP_S3_${kv%%=*}" "${kv#*=}"; done
