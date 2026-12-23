@@ -13,6 +13,7 @@ git config --global user.name test; git config --global user.email test@example.
 NEW="$(git -C "$SRC" rev-parse HEAD)"
 W="$(mktemp -d)"; ORIGIN="$W/helmos.git"; APP="$W/server"; D="$APP/deploy/lightsail"
 export HELMOS_GITHUB_REPO=test/helmos HELMOS_GITHUB_API=http://127.0.0.1:8099 HELMOS_MIN_FREE_MB=1000
+S3=quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z  # stands in for AWS S3, and checks signatures like it
 STARTED=$SECONDS; NOW=""
 
 part() { NOW="$*"; echo; echo "=== [$((SECONDS - STARTED))s] $*"; }
@@ -33,6 +34,7 @@ demo_login() { curl -fsS -X POST -H 'X-Helmos-Client: web' localhost/api/auth/de
 release() { git -C "$W/dev" add -A; git -C "$W/dev" commit -qm "$1"; git -C "$W/dev" push -q origin HEAD:main; git -C "$W/dev" rev-parse HEAD; }
 checks() { echo "$1" > "$W/conclusion"; }
 
+docker pull -q "$S3"
 git clone -q --bare "$SRC" "$ORIGIN"
 git -C "$ORIGIN" update-ref refs/heads/main "$(git -C "$SRC" rev-parse "$FIRST_RELEASE^{commit}")"
 git -C "$ORIGIN" symbolic-ref HEAD refs/heads/main
@@ -81,7 +83,7 @@ fails bash "$D/setup.sh" --company erp.helmos.test; grep -q "never share a serve
 compose ps worker --format '{{.State}}' | grep -q running
 
 part "Send backups to a bucket"
-docker run -d --name minio --network helmos_default -e MINIO_ROOT_USER=backup-key -e MINIO_ROOT_PASSWORD=backup-secret-123 minio/minio:latest server /data >/dev/null
+docker run -d --name minio --network helmos_default -e MINIO_ROOT_USER=backup-key -e MINIO_ROOT_PASSWORD=backup-secret-123 "$S3" server /data >/dev/null
 for _ in $(seq 30); do docker exec minio mc alias set me http://localhost:9000 backup-key backup-secret-123 >/dev/null 2>&1 && break; sleep 1; done
 docker exec minio mc mb me/helmos-backups >/dev/null
 set_env HELMOS_BACKUP_S3_ENDPOINT http://minio:9000

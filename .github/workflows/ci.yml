@@ -12,9 +12,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Three machines share the test files, so an answer comes in minutes. Together they run them all.
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -63,9 +68,12 @@ jobs:
       - name: Tests
         shell: bash
         run: |
-          python -m pytest -q -rs 2>&1 | tee tests.txt
+          files=($(ls -S tests/test_*.py)); mine=()
+          for i in "${!files[@]}"; do [ $((i % 3)) != ${{ matrix.part }} ] || mine+=("${files[$i]}"); done
+          python -m pytest -q -rs "${mine[@]}" 2>&1 | tee tests.txt
           if grep -qE '[0-9]+ skipped' tests.txt; then echo "::error::a test was skipped"; exit 1; fi
       - name: Agent eval gate (fails below 80% on any suite)
+        if: matrix.part == 0
         run: helmos eval --gate 0.8
 
   web:
