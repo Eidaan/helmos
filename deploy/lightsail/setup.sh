@@ -40,7 +40,9 @@ elif command -v dnf >/dev/null 2>&1; then
     curl -fsSL -o "$PLUGINS/docker-compose" "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-$ARCH"
     chmod +x "$PLUGINS/docker-compose"
   fi
-  if ! docker buildx version >/dev/null 2>&1; then
+  # Amazon Linux's docker package may bring an older buildx; Compose needs 0.17 or later.
+  BXV="$(docker buildx version 2>/dev/null | grep -oE 'v?[0-9]+\.[0-9]+\.[0-9]+' | head -1 | tr -d v || true)"
+  if [ -z "$BXV" ] || [ "$(printf '%s\n' 0.17.0 "$BXV" | sort -V | head -1)" != 0.17.0 ]; then
     # The latest release page redirects to .../releases/tag/vX.Y.Z; fall back to a known version.
     TAG="$(basename "$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/docker/buildx/releases/latest || true)")"
     case "$TAG" in v[0-9]*) ;; *) TAG=v0.19.3 ;; esac
@@ -52,6 +54,7 @@ else
   exit 1
 fi
 docker compose version
+docker buildx version
 
 echo "==> Adding 2 GB of swap for the web build"
 if ! swapon --show | grep -q .; then
