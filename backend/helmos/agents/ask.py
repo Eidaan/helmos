@@ -1,7 +1,8 @@
 """Ask: answers questions about sales and receivables from the books. Read-only.
 
 It picks one of a few well-defined queries, so every number it gives comes from the same
-code the reports use. It never proposes a change.
+code the reports use. It never proposes a change, and it answers only what the person asking
+may read on the reports themselves.
 """
 
 from __future__ import annotations
@@ -31,6 +32,16 @@ def _rs(v: Any) -> str:
     return f"{inr(round(float(v)))}"
 
 
+def _not_yours(what: str) -> Plan:
+    return Plan(
+        answer={
+            "text": f"Your role can't see {what}, so I can't answer that. Someone in accounts can.",
+            "intent": "not_allowed",
+        },
+        summary="not allowed",
+    )
+
+
 class Ask:
     name: ClassVar[str] = "ask"
     reads_untrusted: ClassVar[bool] = False
@@ -40,7 +51,11 @@ class Ask:
         q = (actx.trigger.text or "").lower()
         today = ctx.today
 
-        customers = Q.list_customers(ctx)
+        may = actx.asker.can
+
+        # Without that right a customer's name is not even looked up, so the answer never tells
+        # whether such a customer exists.
+        customers = Q.list_customers(ctx) if may("read:o2c.customers") else []
         named = None
         for c in customers:
             names = [c["name"].lower(), *(a.lower() for a in c.get("aliases") or [])]
@@ -59,6 +74,8 @@ class Ask:
             return Plan(answer={"text": text, "intent": "customer", "data": c}, summary="customer")
 
         if re.search(r"overdue|ageing|aging|receivable|outstanding|owe", q):
+            if not may("read:reports.ageing"):
+                return _not_yours("what customers owe")
             rep = Q.ageing(ctx)
             late = sum(rep["totals"][b] for b in rep["buckets"] if b != "current")
             top = Q.top_overdue(ctx, 3)
@@ -70,6 +87,8 @@ class Ask:
             )
 
         if re.search(r"sale|revenue|invoic|billing|collect", q):
+            if not may("read:reports.sales"):
+                return _not_yours("sales figures")
             back = 1 if "last month" in q else 0
             start, end = _month_range(today, back)
             s = Q.sales_summary(ctx, start, end)

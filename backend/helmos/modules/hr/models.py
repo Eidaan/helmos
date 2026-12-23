@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ...kernel.base import MONEY, Base, TenantMixin, created_at, uuid_pk
+from ...kernel.crypto import Sealed
 
 Z = Decimal("0")
 DAYS = Numeric(5, 1)
@@ -42,9 +43,9 @@ class Employee(TenantMixin, Base):
     exit_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
     state_code: Mapped[str] = mapped_column(String(2), nullable=False)
     gender: Mapped[str | None] = mapped_column(String(10))  # only used for professional tax slabs
-    pan: Mapped[str | None] = mapped_column(String(10))
-    uan: Mapped[str | None] = mapped_column(String(12))
-    esic_no: Mapped[str | None] = mapped_column(String(17))
+    pan: Mapped[str | None] = mapped_column(Sealed)
+    uan: Mapped[str | None] = mapped_column(Sealed)
+    esic_no: Mapped[str | None] = mapped_column(Sealed)
     pf_member: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     esi_member: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     status: Mapped[str] = mapped_column(String(10), nullable=False, default="active")

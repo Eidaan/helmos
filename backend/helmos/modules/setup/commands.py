@@ -18,9 +18,9 @@ from sqlalchemy import func, select
 
 from ...kernel import commands as K
 from ...kernel.commands import command
-from ...kernel.config import ApprovalRule, list_packs
+from ...kernel.config import ApprovalRule, deep_merge, effective_config, list_packs, loosened
 from ...kernel.context import Ctx
-from ...kernel.errors import InvalidInput, InvalidState, NotFound
+from ...kernel.errors import Forbidden, InvalidInput, InvalidState, NotFound
 from ...kernel.models import Tenant
 from ...kernel.settings import current_overrides, update_overrides, validated
 from ...kernel.text import count
@@ -32,6 +32,19 @@ from ..ledger.service import seed_accounts
 from ..mfg.service import seed_work_centres
 from ..o2c.models import Customer, Item
 from .describe import check_overrides
+
+
+def _loosens(ctx: Ctx, overrides: dict[str, Any], pack: str | None = None) -> bool:
+    """Whether these overrides would weaken a guard on payments or access. A company moving to
+    another pack (only possible before its first entry) is measured against that pack's own rules."""
+    mine = _tenant(ctx).pack
+    try:
+        after = effective_config(pack or mine, overrides)
+        before = ctx.config if pack in (None, mine) else effective_config(pack, {})
+    except ValidationError:
+        return False  # the command itself says what is wrong
+    return bool(loosened(before, after))
+
 
 # ------------------------------------------------------------------ setup.apply
 
@@ -62,7 +75,10 @@ def has_books(ctx: Ctx) -> bool:
     effect="destructive",  # replaces settings wholesale, so a person always signs it off, whatever the autonomy
     doc_type="company_settings",
     title=lambda ctx, i: f"Set up the company ({i.pack} pack, {len(i.overrides)} areas)",
-    rule_vars=lambda ctx, i: {"changes_pack": i.pack != _tenant(ctx).pack},
+    rule_vars=lambda ctx, i: {
+        "changes_pack": i.pack != _tenant(ctx).pack,
+        "loosens_protected": _loosens(ctx, deep_merge(current_overrides(ctx), i.overrides), i.pack),
+    },
 )
 def apply_setup(ctx: Ctx, inp: ApplySetup) -> dict[str, Any]:
     """Apply a setup plan: pick the industry pack and override its defaults. The pack can change only before
@@ -102,6 +118,31 @@ def apply_setup(ctx: Ctx, inp: ApplySetup) -> dict[str, Any]:
     }
 
 
+# ------------------------------------------------------------------ other settings
+
+
+class UpdateSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    patch: dict[str, Any] = Field(min_length=1)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+@command(
+    "setup.update_settings",
+    stage="commit",
+    doc_type="company_settings",
+    title=lambda ctx, i: f"Change settings: {', '.join(sorted(i.patch))}",
+    rule_vars=lambda ctx, i: {"loosens_protected": _loosens(ctx, deep_merge(current_overrides(ctx), i.patch))},
+)
+def update_settings(ctx: Ctx, inp: UpdateSettings) -> dict[str, Any]:
+    """Change company settings. The result is validated as a whole before it is saved."""
+    agents = inp.patch.get("agents")
+    if isinstance(agents, dict) and any("actions" in (v or {}) for v in agents.values() if isinstance(v, dict)):
+        raise Forbidden("change agent autonomy with the agents.set_autonomy command, which checks the promotion bar")
+    update_overrides(ctx, inp.patch, inp.reason)
+    return {"id": str(ctx.tenant_id), "status": "changed"}
+
+
 # ------------------------------------------------------------------ approval matrix
 
 
@@ -128,21 +169,38 @@ class SetApprovalRule(BaseModel):
         return self
 
 
+def _rules_after(ctx: Ctx, inp: SetApprovalRule) -> list[dict[str, Any]]:
+    """The approval matrix as it would be. The marks (protected, locked) come from the pack only."""
+    rules = [r.model_dump(mode="json", exclude={"protected", "locked"}) for r in ctx.config.approvals if not r.locked]
+    if inp.remove:
+        return [r for r in rules if r["id"] != inp.remove]
+    assert inp.rule is not None
+    new = inp.rule.model_dump()
+    return [new if r["id"] == new["id"] else r for r in rules] + (
+        [] if any(r["id"] == new["id"] for r in rules) else [new]
+    )
+
+
 @command(
     "setup.set_approval_rule",
     stage="commit",
+    rule_vars=lambda ctx, i: {
+        "loosens_protected": _loosens(ctx, {**current_overrides(ctx), "approvals": _rules_after(ctx, i)})
+    },
     doc_type="company_settings",
     title=lambda ctx, i: f"Remove approval rule {i.remove}" if i.remove else f"Set approval rule {i.rule.id}",
 )
 def set_approval_rule(ctx: Ctx, inp: SetApprovalRule) -> dict[str, Any]:
     """Add, change or remove one approval rule. A rule names a command (globs allowed), a condition over that
     command's input, and the roles that may approve it."""
-    rules = [r.model_dump(mode="json") for r in ctx.config.approvals]
+    now = {r.id: r for r in ctx.config.approvals}
+    rid = inp.remove or (inp.rule.id if inp.rule else "")
+    if rid in now and now[rid].locked:
+        raise InvalidState("this rule guards the other rules, so it can't be changed or removed")
     if inp.remove:
-        if not any(r["id"] == inp.remove for r in rules):
+        if inp.remove not in now:
             raise NotFound(f"no approval rule {inp.remove}")
-        rules = [r for r in rules if r["id"] != inp.remove]
-        rid, status = inp.remove, "removed"
+        status = "removed"
     else:
         assert inp.rule is not None
         new = inp.rule.model_dump()
@@ -155,13 +213,8 @@ def set_approval_rule(ctx: Ctx, inp: SetApprovalRule) -> dict[str, Any]:
         unknown = [r for r in new["require_roles"] if r not in ctx.config.roles]
         if unknown:
             raise InvalidInput(f"unknown role {', '.join(unknown)}")
-        found = False
-        for i, r in enumerate(rules):
-            if r["id"] == new["id"]:
-                rules[i], found = new, True
-        if not found:
-            rules.append(new)
-        rid, status = new["id"], "changed" if found else "added"
+        status = "changed" if rid in now else "added"
+    rules = _rules_after(ctx, inp)
     update_overrides(ctx, {"approvals": rules}, inp.reason)
     return {"id": rid, "status": status, "rules": len(rules)}
 
@@ -239,4 +292,4 @@ def set_custom_field(ctx: Ctx, inp: SetCustomField) -> dict[str, Any]:
     return {"id": inp.key, "status": "changed" if current else "added", "schema": schema}
 
 
-__all__ = ["apply_setup", "has_books", "set_approval_rule", "set_custom_field", "validated"]
+__all__ = ["apply_setup", "has_books", "set_approval_rule", "set_custom_field", "update_settings", "validated"]

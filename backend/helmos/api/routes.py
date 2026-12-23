@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Literal
@@ -19,7 +20,7 @@ from ..agents import Trigger, promotion, run_agent
 from ..agents import evals as ev
 from ..agents import trust as trust_mod
 from ..db import global_session
-from ..kernel import audit, commands, inbox
+from ..kernel import audit, commands, inbox, privacy
 from ..kernel.base import utcnow
 from ..kernel.config import LEVELS, list_packs
 from ..kernel.errors import Forbidden, InvalidInput, NotFound, Unauthorized
@@ -33,7 +34,6 @@ from ..kernel.models import (
     User,
 )
 from ..kernel.security import verify_password
-from ..kernel.settings import update_overrides
 from ..mcp import proposals as mcp_proposals
 from ..modules.conn import queries as CQ
 from ..modules.gl import asset_queries as AQ
@@ -204,30 +204,29 @@ def doc_journals(kind: FlowKind, doc_id: str, r: Req = Depends(current, scope="f
 
 
 # Pay data stays with people who hold read:pay.* permissions, wherever it would show up.
-PAY_COMMANDS = frozenset(
-    {
-        "hr.create_employee",
-        "hr.set_salary",
-        "hr.create_payroll_run",
-        "hr.submit_payroll_run",
-        "hr.pay_payroll_run",
-        "hr.cancel_payroll_run",
-        "hr.pay_statutory",
-        "hr.give_advance",
-        "hr.cancel_advance",
-        "hr.settle_full_final",
-        "hr.pay_full_final",
-    }
-)
-PRIVATE_AGENTS = frozenset({"payroll_prep"})
-
-
 def _sees_pay(r: Req) -> bool:
-    return r.ctx.actor.can("read:pay.salaries")
+    return privacy.sees_pay(r.ctx.actor)
 
 
-def _private_item(i: InboxItem) -> bool:
-    return i.command in PAY_COMMANDS or i.source in PRIVATE_AGENTS or i.doc_type == "payroll_run"
+def _agent_permissions(r: Req) -> Callable[[str], list[str]]:
+    agents = r.ctx.config.agents
+    return lambda name: list(agents[name].permissions) if name in agents else []
+
+
+def _sees_item(r: Req, i: InboxItem) -> bool:
+    return privacy.sees_item(r.ctx.actor, i, _agent_permissions(r))
+
+
+def _sees_agent(r: Req, name: str) -> bool:
+    return privacy.sees_agent(r.ctx.actor, name, _agent_permissions(r)(name))
+
+
+def _open_agent(r: Req, name: str) -> None:
+    """Refuse to show, or run and show, what an agent finds in an area this role can't read."""
+    if name in privacy.PRIVATE_AGENTS and not _sees_pay(r):
+        raise Forbidden("this agent works with pay data, which your role can't see")
+    if name in r.ctx.config.agents and not _sees_agent(r, name):
+        raise Forbidden("this agent works in an area your role can't see")
 
 
 def _doc_activity(r: Req, doc_id: str) -> list[dict[str, Any]]:
@@ -1105,29 +1104,39 @@ def today(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     """The home screen numbers: what needs a person, what's late, what the agents did."""
     s, ctx = r.ctx.session, r.ctx
     start = datetime.combine(ctx.today, time.min, tzinfo=utcnow().tzinfo)
-    open_items = s.execute(select(func.count()).select_from(InboxItem).where(InboxItem.status == "open")).scalar_one()
-    overdue = s.execute(
-        select(func.coalesce(func.sum(SalesInvoice.outstanding), 0), func.count()).where(
-            SalesInvoice.status.in_(("unpaid", "partly_paid")), SalesInvoice.due_date < ctx.today
+    open_items = sum(_sees_item(r, i) for i in s.execute(select(InboxItem).where(InboxItem.status == "open")).scalars())
+    can = r.ctx.actor.can
+    # Each figure needs the same right as the screen it comes from; without it, it is null.
+    overdue = orders_today = acts = month = top = None
+    if can("read:o2c.invoices"):
+        amount, n = s.execute(
+            select(func.coalesce(func.sum(SalesInvoice.outstanding), 0), func.count()).where(
+                SalesInvoice.status.in_(("unpaid", "partly_paid")), SalesInvoice.due_date < ctx.today
+            )
+        ).one()
+        overdue = {"amount": amount, "invoices": n}
+        top = Q.top_overdue(ctx, 5)
+    if can("read:o2c.sales_orders"):
+        n, value = s.execute(
+            select(func.count(), func.coalesce(func.sum(SalesOrder.grand_total), 0)).where(SalesOrder.date == ctx.today)
+        ).one()
+        orders_today = {"count": n, "value": value}
+    if can("read:reports.sales"):
+        month = Q.sales_summary(ctx, ctx.today.replace(day=1), ctx.today)
+    if can("read:agents.list"):
+        acts = dict(
+            s.execute(
+                select(AgentAction.decision, func.count()).where(AgentAction.at >= start).group_by(AgentAction.decision)
+            ).all()
         )
-    ).one()
-    orders_today = s.execute(
-        select(func.count(), func.coalesce(func.sum(SalesOrder.grand_total), 0)).where(SalesOrder.date == ctx.today)
-    ).one()
-    acts = dict(
-        s.execute(
-            select(AgentAction.decision, func.count()).where(AgentAction.at >= start).group_by(AgentAction.decision)
-        ).all()
-    )
-    month = Q.sales_summary(ctx, ctx.today.replace(day=1), ctx.today)
     return {
         "date": ctx.today,
         "inbox_open": open_items,
-        "overdue": {"amount": overdue[0], "invoices": overdue[1]},
-        "orders_today": {"count": orders_today[0], "value": orders_today[1]},
+        "overdue": overdue,
+        "orders_today": orders_today,
         "month": month,
         "agents_today": acts,
-        "top_overdue": Q.top_overdue(ctx, 5),
+        "top_overdue": top,
     }
 
 
@@ -1144,7 +1153,7 @@ def _item(i: InboxItem) -> dict[str, Any]:
         "title": i.title,
         "summary": i.summary,
         "command": i.command,
-        "payload": i.payload,
+        "payload": privacy.masked(i.command, i.payload),
         "evidence": i.evidence,
         "confidence": i.confidence,
         "autonomy": i.autonomy,
@@ -1182,13 +1191,15 @@ def list_inbox(
     limit: int = Query(100, ge=1, le=500),
     r: Req = Depends(current, scope="function"),
 ) -> list[dict[str, Any]]:
-    q = select(InboxItem).order_by(InboxItem.created_at.desc()).limit(limit)
+    q = select(InboxItem).order_by(InboxItem.created_at.desc())
     if status != "all":
         q = q.where(InboxItem.status == status)
-    out = []
-    pay = _sees_pay(r)
-    for i in r.ctx.session.execute(q).scalars():
-        if not pay and _private_item(i):
+    out: list[dict[str, Any]] = []
+    # What this role can't see is skipped, and doesn't use up the limit.
+    for i in r.ctx.session.execute(q.execution_options(yield_per=200)).scalars():
+        if len(out) >= limit:
+            break
+        if not _sees_item(r, i):
             continue
         d = _item(i) | {"can_decide": _can_decide(r, i)}
         if not mine or d["can_decide"]:
@@ -1201,8 +1212,8 @@ def get_inbox(item_id: str, r: Req = Depends(current, scope="function")) -> dict
     i = r.ctx.session.get(InboxItem, _uuid(item_id))
     if i is None:
         raise NotFound("inbox item not found")
-    if _private_item(i) and not _sees_pay(r):
-        raise Forbidden("this item holds pay data")
+    if not _sees_item(r, i):
+        raise Forbidden("this item is from an area your role can't see")
     d = _item(i) | {"can_decide": _can_decide(r, i)}
     if i.command:
         d["schema"] = commands.spec(i.command).input.model_json_schema()
@@ -1215,13 +1226,21 @@ class DecideIn(BaseModel):
     payload: dict[str, Any] | None = None
 
 
+def _decidable(r: Req, item_id: str) -> None:
+    i = r.ctx.session.get(InboxItem, _uuid(item_id))
+    if i is not None and not _sees_item(r, i):
+        raise Forbidden("this item is from an area your role can't see")
+
+
 @router.post("/inbox/{item_id}/approve", tags=["inbox"])
 def approve(item_id: str, body: DecideIn, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
+    _decidable(r, item_id)
     return inbox.approve(r.ctx, _uuid(item_id), note=body.note, edited_payload=body.payload)
 
 
 @router.post("/inbox/{item_id}/reject", tags=["inbox"])
 def reject(item_id: str, body: DecideIn, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
+    _decidable(r, item_id)
     return inbox.reject(r.ctx, _uuid(item_id), note=body.note)
 
 
@@ -1286,6 +1305,7 @@ def run(name: str, body: RunIn, r: Req = Depends(current, scope="function")) -> 
         r.require("read:agents.ask")
     else:
         r.require("agents.run")
+        _open_agent(r, name)
     res = run_agent(r.ctx, name, Trigger(body.type, text=body.text, sender=body.sender, subject=body.subject))
     return res.__dict__
 
@@ -1298,8 +1318,7 @@ def runs(
     q = select(AgentRun).order_by(AgentRun.started_at.desc()).limit(limit)
     if agent:
         q = q.where(AgentRun.agent == agent)
-    pay = _sees_pay(r)
-    return [_run(x) for x in r.ctx.session.execute(q).scalars() if pay or x.agent not in PRIVATE_AGENTS]
+    return [_run(x) for x in r.ctx.session.execute(q).scalars() if _sees_agent(r, x.agent)]
 
 
 def _run(x: AgentRun) -> dict[str, Any]:
@@ -1326,8 +1345,7 @@ def run_trace(run_id: str, r: Req = Depends(current, scope="function")) -> dict[
     x = r.ctx.session.get(AgentRun, _uuid(run_id))
     if x is None:
         raise NotFound("run not found")
-    if x.agent in PRIVATE_AGENTS and not _sees_pay(r):
-        raise Forbidden("this run holds pay data")
+    _open_agent(r, x.agent)
     steps = r.ctx.session.execute(select(AgentStep).where(AgentStep.run_id == x.id).order_by(AgentStep.seq)).scalars()
     acts = r.ctx.session.execute(
         select(AgentAction).where(AgentAction.run_id == x.id).order_by(AgentAction.at)
@@ -1338,7 +1356,7 @@ def run_trace(run_id: str, r: Req = Depends(current, scope="function")) -> dict[
         "actions": [
             {
                 "command": a.command,
-                "payload": a.payload,
+                "payload": privacy.masked(a.command, a.payload),
                 "decision": a.decision,
                 "autonomy": a.autonomy,
                 "confidence": a.confidence,
@@ -1368,6 +1386,7 @@ def shadow_run(name: str, body: ShadowIn, r: Req = Depends(current, scope="funct
     """Run an agent in shadow mode: it plans as usual and the answer says what governance would do (at the
     current autonomy, or at ``levels``), but nothing runs and nothing reaches the Inbox."""
     r.require("agents.run")
+    _open_agent(r, name)
     trig = Trigger(body.type, text=body.text, sender=body.sender, subject=body.subject)
     res = run_agent(r.ctx, name, trig, shadow=True, levels=dict(body.levels))
     return res.__dict__
@@ -1440,7 +1459,10 @@ def run_evals(r: Req = Depends(current, scope="function")) -> list[dict[str, Any
 
 
 def _event(e: AuditEvent, pay: bool = True) -> dict[str, Any]:
-    payload = e.payload if pay or e.command not in PAY_COMMANDS else {"withheld": "pay data"}
+    payload = e.payload if pay or e.command not in privacy.PAY_COMMANDS else {"withheld": "pay data"}
+    if isinstance(payload, dict) and "input" in payload:
+        # Entries written before numbers were masked in the log itself are masked here.
+        payload = payload | {"input": privacy.masked(e.command, payload["input"])}
     return {
         "seq": e.seq,
         "at": e.at,
@@ -1494,12 +1516,12 @@ class ConfigPatch(BaseModel):
 
 @router.patch("/config", tags=["settings"])
 def patch_config(body: ConfigPatch, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
+    """The new settings, or, when the change loosens a guard, the approval it now waits for."""
     r.require("kernel.update_settings")
-    if "agents" in body.patch and any(
-        "actions" in (v or {}) for v in body.patch["agents"].values() if isinstance(v, dict)
-    ):
-        raise Forbidden("change agent autonomy with the agents.set_autonomy command, which checks the promotion bar")
-    return update_overrides(r.ctx, body.patch, body.reason).model_dump(mode="json")
+    out = commands.execute(r.ctx, "setup.update_settings", body.model_dump())
+    if out.status != "done":
+        return out.to_dict()
+    return r.ctx.config.model_dump(mode="json")
 
 
 _ = timedelta  # reserved for date-range helpers
@@ -1519,6 +1541,7 @@ def trust(r: Req = Depends(current, scope="function")) -> dict[str, Any]:
 def trust_agent(name: str, r: Req = Depends(current, scope="function")) -> dict[str, Any]:
     """One agent's record, with its last 20 decisions and the evidence behind each."""
     r.require("read:agents.list")
+    _open_agent(r, name)
     return trust_mod.detail(r.ctx, name)
 
 

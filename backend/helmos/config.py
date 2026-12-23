@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     env: str = "dev"
     database_url: str = DEFAULT_DATABASE_URL
     secret_key: str = Field(default=DEFAULT_SECRET, min_length=32)
+    # Keys that encrypt bank details and personal numbers in the database, newest first, comma
+    # separated. Unset: a key derived from secret_key. See kernel/crypto.py.
+    data_key: str | None = None
     token_ttl_minutes: int = 60 * 12
     packs_dir: Path = REPO_ROOT / "packs"
     evals_dir: Path = REPO_ROOT / "evals"
@@ -123,6 +126,10 @@ class Settings(BaseSettings):
             if not (getattr(self, k) or "").strip():
                 setattr(self, k, None)
         return self
+
+    @property
+    def data_keys(self) -> list[str]:
+        return [k.strip() for k in (self.data_key or "").split(",") if k.strip()]
 
     @property
     def preview_without_database(self) -> bool:

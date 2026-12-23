@@ -51,6 +51,15 @@ def migrate() -> None:
     alembic_command.upgrade(alembic_config(), "head")
 
 
+def seal_numbers() -> int:
+    """Encrypt bank and personal numbers that are still plain, or sealed with an older key."""
+    from . import models_all  # noqa: F401  (every table)
+    from .kernel import reseal
+
+    with get_engine().connect() as conn:
+        return reseal.run(conn)
+
+
 def setup_app_role(conn: Connection, role: str) -> list[str]:
     """Create ``role`` (NOLOGIN NOBYPASSRLS) if missing, let the login role switch to it, and
     grant it plain data access to everything in ``public``. Returns what it changed.
@@ -192,6 +201,8 @@ def run() -> list[str]:
             if load_instance_secret(conn, s.db_app_role):
                 conn.commit()
                 did.append("token key loaded from the database")
+            if n := seal_numbers():
+                did.append(f"encrypted {n} bank and personal numbers")
             if s.demo_mode:
                 tid = seed_demo_if_missing(conn=conn)
                 did.append(f"seeded the demo company ({tid})" if tid else "demo company already there")

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar, Protocol
 
 from ..kernel.config import AgentConfig
-from ..kernel.context import Ctx
+from ..kernel.context import Actor, Ctx
 from .llm import LLMClient
 
 
@@ -65,6 +65,7 @@ class AgentCtx:
     masked_text: str
     llm: LLMClient | None
     run_id: str
+    asker: Actor  # who started the run; an answer may only hold what this person may read
 
     def setting(self, key: str, default: Any) -> Any:
         return self.config.settings.get(key, default)

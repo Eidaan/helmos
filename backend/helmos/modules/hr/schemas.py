@@ -5,9 +5,11 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from ...kernel.privacy import Secret
 
 EMP_CODE = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,19}$"
 PAN = r"^[A-Z]{5}[0-9]{4}[A-Z]$"
@@ -52,9 +54,9 @@ class CreateEmployee(_In):
     join_date: dt.date
     state_code: str | None = Field(default=None, pattern=STATE)
     gender: Literal["female", "male", "other"] | None = None
-    pan: str | None = Field(default=None, pattern=PAN)
-    uan: str | None = Field(default=None, pattern=r"^\d{12}$")
-    esic_no: str | None = Field(default=None, pattern=r"^\d{10,17}$")
+    pan: Annotated[str | None, Secret()] = Field(default=None, pattern=PAN)
+    uan: Annotated[str | None, Secret()] = Field(default=None, pattern=r"^\d{12}$")
+    esic_no: Annotated[str | None, Secret()] = Field(default=None, pattern=r"^\d{10,17}$")
     pf_member: bool = True
     esi_member: bool = True
     salary: SalaryIn | None = None
@@ -72,9 +74,9 @@ class UpdateEmployee(_EmpRef):
     manager_code: str | None = Field(default=None, pattern=EMP_CODE)
     state_code: str | None = Field(default=None, pattern=STATE)
     gender: Literal["female", "male", "other"] | None = None
-    pan: str | None = Field(default=None, pattern=PAN)
-    uan: str | None = Field(default=None, pattern=r"^\d{12}$")
-    esic_no: str | None = Field(default=None, pattern=r"^\d{10,17}$")
+    pan: Annotated[str | None, Secret()] = Field(default=None, pattern=PAN)
+    uan: Annotated[str | None, Secret()] = Field(default=None, pattern=r"^\d{12}$")
+    esic_no: Annotated[str | None, Secret()] = Field(default=None, pattern=r"^\d{10,17}$")
     pf_member: bool | None = None
     esi_member: bool | None = None
     notes: str | None = Field(default=None, max_length=1000)

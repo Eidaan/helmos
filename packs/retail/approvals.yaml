@@ -152,6 +152,7 @@ approvals:
     when: "true"
     require_roles: [finance_head]
     message: Changing where a supplier is paid needs a finance head, who checks it with the supplier on a known phone number.
+    protected: true
   - id: bill_match_exception
     command: p2p.submit_bill
     when: exceptions > 0
@@ -182,11 +183,13 @@ approvals:
     when: bank_changed_recently
     require_roles: [finance_head]
     message: The supplier's bank account changed recently; confirm with the supplier before paying.
+    protected: true
   - id: payment_run
     command: p2p.pay_bills
     when: amount > 100000 or bank_changed_recently
     require_roles: [finance_head]
     message: Payment runs above Rs 1,00,000, or to a supplier whose bank account changed recently, need a finance head.
+    protected: true
   - id: deposit_supplier_tds
     command: p2p.deposit_tds
     when: "true"
@@ -217,18 +220,41 @@ approvals:
     when: grants_admin
     require_roles: [finance_head]
     message: Making someone an admin needs a finance head's sign-off.
+    protected: true
   - id: access_new_admin
     command: access.add_member
     when: grants_admin
     require_roles: [finance_head]
     message: Adding an admin needs a finance head's sign-off.
+    protected: true
   - id: access_clash
     command: access.set_roles
     when: new_conflicts > 0
     require_roles: [finance_head]
     message: A role change that gives someone duties that clash needs a finance head.
+    protected: true
   - id: access_clash_new
     command: access.add_member
     when: new_conflicts > 0
     require_roles: [finance_head]
     message: Adding someone whose roles clash needs a finance head.
+    protected: true
+  # Loosening a protected rule needs a second person. These three can't be changed or removed.
+  - id: loosen_rule
+    command: setup.set_approval_rule
+    when: loosens_protected
+    require_roles: [finance_head]
+    locked: true
+    message: This loosens a rule that guards payments or access, so a finance head has to agree.
+  - id: loosen_by_setup
+    command: setup.apply
+    when: loosens_protected
+    require_roles: [finance_head]
+    locked: true
+    message: This setup loosens a rule that guards payments or access, so a finance head has to agree.
+  - id: loosen_by_settings
+    command: setup.update_settings
+    when: loosens_protected
+    require_roles: [finance_head]
+    locked: true
+    message: This setting loosens a rule that guards payments or access, so a finance head has to agree.

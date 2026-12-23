@@ -159,6 +159,7 @@ def n_plan(state: RunState) -> RunState:
         masked_text=state["masked"],
         llm=state.get("llm"),
         run_id=str(state["run"].id),
+        asker=ctx.actor,
     )
     with ctx.session.begin_nested() as sp:
         plan = AGENTS[state["agent"]].plan(actx)

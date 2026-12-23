@@ -15,7 +15,7 @@ from typing import Any, Literal, TypeVar, get_type_hints
 
 from pydantic import BaseModel, ValidationError
 
-from . import audit
+from . import audit, privacy
 from .base import utcnow
 from .context import Ctx
 from .errors import Forbidden, InvalidInput, UnknownCommand
@@ -198,7 +198,7 @@ def execute(
             title=title,
             summary=" ".join(u["message"] for u in unmet if u["message"]),
             command=name,
-            payload=audit.jsonable(inp.model_dump(mode="json")),
+            payload=privacy.sealed(name, audit.jsonable(inp.model_dump(mode="json"))),
             evidence={"rules": unmet, "on_behalf_of": on_behalf_of},
             amount=amount,
             required_roles=roles,
@@ -229,7 +229,7 @@ def execute(
             doc_type=s.doc_type,
             doc_id=str(doc_id) if doc_id is not None else None,
             payload={
-                "input": inp.model_dump(mode="json"),
+                "input": privacy.masked(name, inp.model_dump(mode="json")),
                 "result": {k: v for k, v in result.items() if k in AUDIT_RESULT_KEYS and isinstance(v, (str, int))},
                 "approvals": [a.to_dict() for a in approvals],
                 "run_id": run_id,

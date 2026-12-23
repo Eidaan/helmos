@@ -13,6 +13,7 @@ import subprocess
 import sys
 import textwrap
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -298,7 +299,8 @@ def test_neon_like_database_end_to_end():
             )
             for _ in range(2)
         ]
-        logs = [p.communicate(timeout=600) for p in both]
+        with ThreadPoolExecutor(2) as pool:  # read both at once, or a full pipe stops one of them
+            logs = list(pool.map(lambda p: p.communicate(timeout=600), both))
         assert all(p.returncode == 0 for p in both), logs
         said = " ".join(err.decode() for _, err in logs)
         assert said.count("seeded the demo company") == 1 and "demo company already there" in said

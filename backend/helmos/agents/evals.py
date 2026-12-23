@@ -285,6 +285,7 @@ def _judge_plan(
         masked_text=(trig.text or ""),
         llm=None,
         run_id="eval",
+        asker=ctx.actor,
     )
     plan = AGENTS[agent].plan(actx)
     if "setup" in exp:

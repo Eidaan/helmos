@@ -97,10 +97,12 @@ const PAGES: Entry[] = [
 
 const KIND_LABEL: Record<DocKind, string> = { quotes: "Quote", sales_orders: "Sales order", invoices: "Invoice", credit_notes: "Credit note" };
 
-let cache: Entry[] | null = null;
+/** Customers and documents, kept for one person in one company. Someone else signing in on the
+    same open page starts with nothing. */
+let cache: { owner: string; entries: Entry[] } | null = null;
 
-async function loadEntries(): Promise<Entry[]> {
-  if (cache) return cache;
+async function loadEntries(owner: string): Promise<Entry[]> {
+  if (cache?.owner === owner) return cache.entries;
   const out: Entry[] = [];
   const [customers, ...docs] = await Promise.allSettled([
     listCustomers(),
@@ -136,7 +138,7 @@ async function loadEntries(): Promise<Entry[]> {
       });
     }
   });
-  cache = out;
+  cache = { owner, entries: out };
   return out;
 }
 
@@ -152,7 +154,8 @@ type AskState = { status: "idle" } | { status: "loading"; q: string } | { status
 
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
-  const { can } = useSession();
+  const { can, me, userKey } = useSession();
+  const owner = `${me.company.id}:${userKey}`;
   const pages = useMemo(() => PAGES.filter((p) => !p.anyOf || p.anyOf.some((x) => can(x))), [can]);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -169,10 +172,11 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     setAskState({ status: "idle" });
     window.setTimeout(() => input.current?.focus(), 10);
     setLoading(true);
-    loadEntries()
+    setEntries([]);
+    loadEntries(owner)
       .then(setEntries)
       .finally(() => setLoading(false));
-  }, [open]);
+  }, [open, owner]);
 
   const results = useMemo<Entry[]>(() => {
     const q = query.trim().toLowerCase();

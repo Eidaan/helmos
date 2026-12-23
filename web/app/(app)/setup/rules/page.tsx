@@ -167,12 +167,18 @@ function RuleRow({
         <td className="max-w-[320px] align-top text-fg-muted">{rule.message || "—"}</td>
         {canEdit ? (
           <td className="num align-top whitespace-nowrap">
-            <Button size="sm" variant="ghost" onClick={onEdit} aria-label={`Edit ${rule.id}`}>
-              <Pencil className="size-3.5" />
-            </Button>
-            <Button size="sm" variant="ghost" onClick={onRemove} aria-label={`Remove ${rule.id}`} disabled={removing}>
-              <Trash2 className="size-3.5" />
-            </Button>
+            {rule.locked ? (
+              <span className="text-[12px] text-fg-subtle">Always on</span>
+            ) : (
+              <>
+                <Button size="sm" variant="ghost" onClick={onEdit} aria-label={`Edit ${rule.id}`}>
+                  <Pencil className="size-3.5" />
+                </Button>
+                <Button size="sm" variant="ghost" onClick={onRemove} aria-label={`Remove ${rule.id}`} disabled={removing}>
+                  <Trash2 className="size-3.5" />
+                </Button>
+              </>
+            )}
           </td>
         ) : null}
       </tr>
@@ -180,7 +186,7 @@ function RuleRow({
         <tr>
           <td colSpan={6} className="bg-bg-subtle">
             <div className="flex flex-wrap items-end gap-2 py-1">
-              <span className="w-full text-[13px]">Remove {rule.id}? Commands it covers will no longer wait for this approval.</span>
+              <span className="w-full text-[13px]">Remove {rule.id}? Commands it covers will no longer wait for this approval.{rule.protected ? " It guards payments or access, so a finance head has to agree first." : ""}</span>
               <label className="block min-w-[240px] flex-1">
                 <span className="mb-1 block text-[12px] text-fg-subtle">Reason (goes in the audit trail)</span>
                 <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} autoFocus />

@@ -98,11 +98,12 @@ export interface TopOverdue {
 export interface Today {
   date: ISODate;
   inbox_open: number;
-  overdue: { amount: Money; invoices: number };
-  orders_today: { count: number; value: Money };
-  month: MonthSummary;
-  agents_today: Record<string, number>;
-  top_overdue: TopOverdue[];
+  /** Null where the role can't see the screen the figure comes from. */
+  overdue: { amount: Money; invoices: number } | null;
+  orders_today: { count: number; value: Money } | null;
+  month: MonthSummary | null;
+  agents_today: Record<string, number> | null;
+  top_overdue: TopOverdue[] | null;
 }
 
 export type SalesReport = MonthSummary;
@@ -784,6 +785,10 @@ export interface ApprovalRule {
   require_roles: string[];
   count: number;
   message: string;
+  /** Guards payments or access: loosening it waits for a finance head. */
+  protected?: boolean;
+  /** Guards the other rules, so nobody can change or remove it. */
+  locked?: boolean;
 }
 
 export interface RoleConfig {

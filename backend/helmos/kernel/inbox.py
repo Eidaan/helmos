@@ -18,7 +18,7 @@ from typing import Any
 
 from sqlalchemy import select, update
 
-from . import audit, commands, identity
+from . import audit, commands, identity, privacy
 from .base import utcnow
 from .context import Ctx
 from .errors import Forbidden, InvalidInput, InvalidState, NotFound
@@ -95,12 +95,13 @@ def approve(
             "required": item.required_count,
         }
 
-    payload = item.payload
+    payload = privacy.opened(item.command, item.payload)
     outcome_label = "approved"
     if edited_payload is not None:
+        edited_payload = privacy.with_originals(item.command, edited_payload, item.payload)
         commands.parse(item.command, edited_payload)  # validate before recording the correction
         for hook in CORRECTION_HOOKS:
-            hook(ctx, item, item.payload, edited_payload)
+            hook(ctx, item, privacy.masked(item.command, item.payload), privacy.masked(item.command, edited_payload))
         payload = edited_payload
         outcome_label = "edited"
 

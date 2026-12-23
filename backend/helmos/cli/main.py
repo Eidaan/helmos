@@ -41,7 +41,14 @@ def _main(verbose: bool = typer.Option(False, "--verbose", "-v")) -> None:
 @app.command()
 def migrate() -> None:
     """Apply database migrations."""
+    from .. import bootstrap
+
     alembic_command.upgrade(_alembic(), "head")
+    s = get_settings()
+    if s.secret_is_default and s.auto_bootstrap:
+        return  # the key lives in the database and is loaded at the first start, which also encrypts
+    if n := bootstrap.seal_numbers():
+        typer.echo(f"encrypted {n} bank and personal numbers")
     typer.echo("database is up to date")
 
 

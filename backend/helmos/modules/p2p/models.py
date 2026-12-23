@@ -24,6 +24,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ...kernel.base import MONEY, QTY, RATE, Base, TenantMixin, created_at, uuid_pk
+from ...kernel.crypto import Sealed
 from ..inv.models import COST
 
 Z = Decimal("0")
@@ -48,7 +49,7 @@ class Supplier(TenantMixin, Base):
     aliases: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     # Where payments go. Changed only through its own approved command, never by an edit.
     bank_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
-    bank_account: Mapped[str | None] = mapped_column(String(34))
+    bank_account: Mapped[str | None] = mapped_column(Sealed)
     bank_ifsc: Mapped[str | None] = mapped_column(String(11))
     bank_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     bank_changed_by: Mapped[str | None] = mapped_column(String(80))

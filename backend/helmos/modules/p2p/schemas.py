@@ -6,10 +6,11 @@ import datetime as dt
 import re
 import uuid
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from ...kernel.privacy import Secret
 from ..o2c.gst import STATE_CODES, valid_gstin
 
 PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
@@ -108,7 +109,7 @@ class SetSupplierBank(_In):
 
     supplier_id: uuid.UUID
     bank_name: str = Field(min_length=2, max_length=120)
-    account_number: str = Field(pattern=r"^[0-9]{9,18}$")
+    account_number: Annotated[str, Secret()] = Field(pattern=r"^[0-9]{9,18}$")
     ifsc: str = Field(max_length=11)
     reason: str = Field(min_length=5, max_length=500)
     confirmed_how: str = Field(

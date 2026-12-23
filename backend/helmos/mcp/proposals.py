@@ -13,13 +13,13 @@ from typing import Any
 
 from sqlalchemy import func, select
 
-from ..kernel import audit, commands
+from ..kernel import audit, commands, privacy
 from ..kernel.context import Ctx
 from ..kernel.errors import Forbidden, InvalidInput, InvalidState
 from ..kernel.models import InboxItem
 
 # Commands an assistant may never propose: they change who can do what, or how agents act.
-BLOCKED_PREFIXES = ("agents.", "setup.", "kernel.")
+BLOCKED_PREFIXES = ("access.", "agents.", "jobs.", "setup.", "kernel.")
 MAX_OPEN = 50
 
 
@@ -72,7 +72,7 @@ def propose(
         title=(title or command)[:300],
         summary=f"Proposed by {ctx.actor.label}'s assistant ({client[:80]}): {reason.strip()[:1000]}",
         command=command,
-        payload=clean,
+        payload=privacy.sealed(command, clean),
         evidence={"client": client[:80], "reason": reason.strip()[:1000]},
         amount=amount,
         doc_type=spec.doc_type,

@@ -116,6 +116,8 @@ class ApprovalRule(_Strict):
     require_roles: list[str]
     count: int = Field(default=1, ge=1, le=5)
     message: str = ""
+    protected: bool = False  # guards money or access: loosening it needs a second person
+    locked: bool = False  # part of that guard itself: no company can change or remove it
 
     @field_validator("when")
     @classmethod
@@ -556,4 +558,33 @@ def list_packs(root: Path | None = None) -> list[PackInfo]:
 
 
 def effective_config(pack: str, overrides: dict[str, Any] | None = None) -> CompanyConfig:
-    return CompanyConfig.model_validate(deep_merge(load_pack_raw(pack), overrides or {}))
+    raw = load_pack_raw(pack)
+    merged = deep_merge(raw, overrides or {})
+    # A company's own approval matrix replaces the pack's as a whole. The locked rules stay, also
+    # for a matrix saved before they existed, and the pack alone says which rules are protected.
+    base = {r["id"]: r for r in raw.get("approvals", [])}
+    own = [r for r in merged.get("approvals", []) if not (base.get(r.get("id")) or {}).get("locked")]
+    merged["approvals"] = [
+        {**r, "protected": bool((base.get(r.get("id")) or {}).get("protected")), "locked": False} for r in own
+    ] + [r for r in base.values() if r.get("locked")]
+    return CompanyConfig.model_validate(merged)
+
+
+def loosened(before: CompanyConfig, after: CompanyConfig) -> list[str]:
+    """What a settings change would weaken among the guards on payments and access: a protected
+    rule removed or changed (asking for more approvals is fine), the hold after a supplier's bank
+    change shortened, or the roles themselves rewritten."""
+    now = {r.id: r for r in after.approvals}
+    out = []
+    for r in before.approvals:
+        if not r.protected:
+            continue
+        n = now.get(r.id)
+        same = n is not None and (n.command, n.when, set(n.require_roles)) == (r.command, r.when, set(r.require_roles))
+        if not same or (n is not None and n.count < r.count):
+            out.append(r.id)
+    if after.purchasing.bank_cooling_days < before.purchasing.bank_cooling_days:
+        out.append("bank_cooling_days")
+    if after.roles != before.roles:
+        out.append("roles")
+    return out
