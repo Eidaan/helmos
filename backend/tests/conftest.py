@@ -60,6 +60,27 @@ class Company:
         return out.result
 
 
+def clear_limits() -> None:
+    """Forget sign-in attempts, so one test's do not count against the next."""
+    from sqlalchemy import text
+
+    from helmos.db import global_session
+
+    with global_session() as s:
+        s.execute(text("DELETE FROM rate_limits"))
+
+
+def signed_in(c: Company, who: str) -> dict[str, str]:
+    """Headers for ``who``, through a session of their own."""
+    from helmos.db import global_session
+    from helmos.kernel import sessions
+
+    c.session.commit()
+    with global_session() as s:
+        token = sessions.start(s, c.users[who], c.tenant_id, device="tests")
+    return {"Authorization": f"Bearer {token}"}
+
+
 @pytest.fixture
 def make_company() -> Iterator[Callable[..., Company]]:
     sessions: list[Session] = []

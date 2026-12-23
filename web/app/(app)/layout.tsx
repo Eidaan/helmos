@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { LogoMark } from "@/components/logo";
 import { Shell } from "@/components/shell";
 import { Button, ErrorState } from "@/components/ui";
-import { setToken } from "@/lib/api";
+import { forgetSession } from "@/lib/api";
 import { SessionProvider } from "@/lib/session";
 
 function Splash() {
@@ -26,7 +26,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             variant="ghost"
             size="sm"
             onClick={() => {
-              setToken(null);
+              forgetSession();
               window.location.href = "/login";
             }}
           >

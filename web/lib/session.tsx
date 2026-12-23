@@ -2,11 +2,9 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ApiError, getMe, getToken, setToken, UNAUTHORIZED_EVENT } from "./api";
+import { ApiError, forgetSession, getMe, isSignedIn, logout, UNAUTHORIZED_EVENT } from "./api";
 import { setPeopleNames } from "./people";
 import type { AuthMe, CompanyRef } from "./types";
-
-const COMPANIES_KEY = "helmos.companies";
 
 interface SessionCtx {
   me: AuthMe;
@@ -32,40 +30,27 @@ export function permits(permissions: string[], wanted: string): boolean {
   return permissions.some((p) => p === "*" || globToRegex(p).test(wanted));
 }
 
-export function saveCompanies(companies: CompanyRef[]): void {
-  localStorage.setItem(COMPANIES_KEY, JSON.stringify(companies));
-}
-
-function loadCompanies(): CompanyRef[] {
-  try {
-    return JSON.parse(localStorage.getItem(COMPANIES_KEY) || "[]") as CompanyRef[];
-  } catch {
-    return [];
-  }
-}
-
 export function SessionProvider({ children, fallback, failed }: { children: ReactNode; fallback: ReactNode; failed: (e: ApiError, retry: () => void) => ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [me, setMe] = useState<AuthMe | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
-  const [companies, setCompanies] = useState<CompanyRef[]>([]);
   const [attempt, setAttempt] = useState(0);
 
-  /** Back to sign-in, returning here afterwards. The home page has nothing to return to. */
+  /** Back to sign-in, returning here afterwards. The home page has nothing to return to. A full page
+      load, so nothing the last person saw stays in memory for the next one. */
   const toLogin = useCallback(() => {
     const here = pathname ? `${pathname}${window.location.search}` : "/";
-    router.replace(here === "/" ? "/login" : `/login?next=${encodeURIComponent(here)}`);
-  }, [pathname, router]);
+    window.location.replace(here === "/" ? "/login" : `/login?next=${encodeURIComponent(here)}`);
+  }, [pathname]);
 
   useEffect(() => {
-    if (!getToken()) {
+    if (!isSignedIn()) {
       // Nobody signed in: the home page shows what Helmos is, any other page asks to sign in.
       if (pathname === "/") router.replace("/welcome");
       else toLogin();
       return;
     }
-    setCompanies(loadCompanies());
     let alive = true;
     setError(null);
     getMe()
@@ -95,24 +80,26 @@ export function SessionProvider({ children, fallback, failed }: { children: Reac
   }, [toLogin]);
 
   const signOut = useCallback(() => {
-    setToken(null);
-    localStorage.removeItem(COMPANIES_KEY);
-    setMe(null);
-    router.replace("/login");
-  }, [router]);
+    void logout()
+      .catch(() => undefined) // already ended, or no connection: this browser forgets it either way
+      .finally(() => {
+        forgetSession();
+        window.location.replace("/login");
+      });
+  }, []);
 
   const value = useMemo<SessionCtx | null>(
     () =>
       me
         ? {
             me,
-            companies,
+            companies: me.companies,
             can: (p: string) => permits(me.permissions, p),
             userKey: `user:${me.user.id}`,
             signOut,
           }
         : null,
-    [me, companies, signOut],
+    [me, signOut],
   );
 
   if (error) return <>{failed(error, () => setAttempt((a) => a + 1))}</>;

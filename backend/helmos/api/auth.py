@@ -1,6 +1,5 @@
 """Public sign-in options beyond email and password: the demo, sign-up, password reset by
-email, and Google. Each returns the same body as ``POST /auth/login`` (or redirects with its
-token), so the web app has one post-login path."""
+email, and Google, and the sessions they open. Each answers as ``POST /auth/login`` does."""
 
 from __future__ import annotations
 
@@ -17,19 +16,20 @@ from urllib.parse import urlencode
 
 import httpx
 import jwt
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .. import mailer, provisioning
+from .. import mailer, provisioning, tasks
 from ..config import get_settings
 from ..db import global_session
+from ..kernel import audit, jobs, sessions
 from ..kernel.config import list_packs
 from ..kernel.errors import Forbidden, HelmosError, InvalidInput, InvalidState, NotFound, Unauthorized
-from ..kernel.models import Membership, Tenant, User
+from ..kernel.models import Membership, SignIn, Tenant, User
 from ..kernel.security import (
     check_password_strength,
     hash_password,
@@ -40,7 +40,8 @@ from ..kernel.security import (
 )
 from ..modules.o2c.gst import STATE_CODES
 from ..seed import DEMO_DOMAIN, DEMO_SLUG
-from .deps import RateLimiter, client_ip, login_response
+from .deps import Req, clear_session_cookies, companies_of, current, set_session_cookies, sign_in
+from .limits import RateLimiter, client_ip
 
 log = logging.getLogger("helmos.auth")
 router = APIRouter(tags=["auth"])
@@ -48,7 +49,6 @@ router = APIRouter(tags=["auth"])
 # Who "Try the demo" signs in as: the finance head sees every area and approves most of the
 # inbox, but is not the administrator who manages users and settings.
 DEMO_USER = f"vikram@{DEMO_DOMAIN}"
-RESET_MINUTES = 30
 TICKET_MINUTES = 15
 OAUTH_MINUTES = 10
 OAUTH_COOKIE = "helmos_google"
@@ -58,12 +58,12 @@ GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"  # noqa: S105  (a URL)
 GOOGLE_CERTS = "https://www.googleapis.com/oauth2/v3/certs"
 GOOGLE_ISSUERS = ("accounts.google.com", "https://accounts.google.com")
 
-_demo_limit = RateLimiter(limit=30, window_s=60)
-_signup_limit = RateLimiter(limit=5, window_s=3600)
-_forgot_limit = RateLimiter(limit=5, window_s=900)
-_forgot_email_limit = RateLimiter(limit=3, window_s=900)
-_reset_limit = RateLimiter(limit=10, window_s=900)
-_google_limit = RateLimiter(limit=30, window_s=60)
+_demo_limit = RateLimiter("demo", limit=30, window_s=60)
+_signup_limit = RateLimiter("signup", limit=5, window_s=3600)
+_forgot_limit = RateLimiter("forgot", limit=5, window_s=900)
+_forgot_email_limit = RateLimiter("forgot_email", limit=3, window_s=900)
+_reset_limit = RateLimiter("reset", limit=10, window_s=900)
+_google_limit = RateLimiter("google", limit=30, window_s=60)
 
 
 def _email(v: str) -> str:
@@ -97,7 +97,7 @@ def providers() -> dict[str, bool]:
     return {
         "password": True,
         "google": s.google_enabled,
-        "signup": s.allow_signup,
+        "signup": s.signup_open,
         "demo": s.demo_mode,
         "password_reset_email": mailer.configured(),
     }
@@ -107,7 +107,7 @@ def providers() -> dict[str, bool]:
 
 
 @router.post("/auth/demo")
-def demo(request: Request) -> dict[str, Any]:
+def demo(request: Request, response: Response) -> dict[str, Any]:
     if not get_settings().demo_mode:
         raise NotFound("not found")
     _demo_limit.check(client_ip(request))
@@ -115,7 +115,7 @@ def demo(request: Request) -> dict[str, Any]:
         user = _user_by_email(s, DEMO_USER)
         if user is None or not user.is_active:
             raise NotFound("the demo company is not set up yet")
-        return login_response(s, user, DEMO_SLUG)
+        return sign_in(request, response, s, user, DEMO_SLUG)
 
 
 # ------------------------------------------------------------------ sign-up
@@ -156,8 +156,8 @@ class SignupIn(BaseModel):
 
 
 @router.post("/auth/signup")
-def signup(body: SignupIn, request: Request) -> dict[str, Any]:
-    if not get_settings().allow_signup:
+def signup(body: SignupIn, request: Request, response: Response) -> dict[str, Any]:
+    if not get_settings().signup_open:
         raise NotFound("not found")
     _signup_limit.check(client_ip(request))
     email = _email(str(body.email))
@@ -191,7 +191,7 @@ def signup(body: SignupIn, request: Request) -> dict[str, Any]:
             if body.google_ticket is not None:
                 user.password_hash = unusable_password()
             slug = s.execute(select(Tenant.slug).where(Tenant.id == made.tenant_id)).scalar_one()
-            out = login_response(s, user, slug)
+            out = sign_in(request, response, s, user, slug)
     except IntegrityError as exc:  # two sign-ups with one email at the same moment
         raise InvalidState("an account with this email already exists; sign in instead") from exc
     log.info("signup: new company %s", slug)
@@ -218,17 +218,10 @@ def forgot_password(body: ForgotIn, request: Request) -> dict[str, bool]:
         user = _user_by_email(s, email)
         if user is None or not user.is_active or is_demo_user(s, user):
             return {"ok": True}
-        token = issue_purpose_token(
-            "reset", {"sub": str(user.id), "fp": password_fingerprint(user.password_hash)}, RESET_MINUTES
-        )
-        to, name = user.email, user.full_name
-    link = f"{get_settings().public_url}/reset-password?{urlencode({'token': token})}"
-    mailer.send(
-        to,
-        "Reset your Helmos password",
-        f"Hello {name},\n\nTo choose a new Helmos password, open this link within {RESET_MINUTES} minutes:\n\n"
-        f"{link}\n\nThe link works once. If you did not ask for this, ignore this email; your password stays as it is.\n",
-    )
+        uid = user.id
+    # Queued, so the answer takes as long whether or not the account exists, and a hiccup at the
+    # email service is tried again.
+    jobs.soon(tasks.queue_reset_email(uid))
     return {"ok": True}
 
 
@@ -258,7 +251,72 @@ def reset_password(body: ResetIn, request: Request) -> dict[str, bool]:
         if is_demo_user(s, user):
             raise Forbidden("demo accounts keep their sign-in details")
         user.password_hash = hash_password(body.password)
+        sessions.end(s, "password_changed", SignIn.user_id == user.id)  # whoever had the old one is out
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ sessions
+
+
+@router.post("/auth/logout")
+def logout(response: Response, r: Req = Depends(current, scope="function")) -> dict[str, bool]:
+    """End this session on the server and drop its cookies."""
+    sessions.end(r.ctx.session, "signed_out", SignIn.id == r.session_id)
+    clear_session_cookies(response)
+    return {"ok": True}
+
+
+def _me(r: Req) -> User:
+    u = r.ctx.session.get(User, uuid.UUID(r.ctx.actor.id))
+    assert u is not None
+    return u
+
+
+@router.get("/auth/sessions")
+def my_sessions(r: Req = Depends(current, scope="function")) -> list[dict[str, Any]]:
+    """Where this person is signed in. A demo account is shared, so it shows only this visit."""
+    user = _me(r)
+    rows = sessions.open_for(r.ctx.session, user.id)
+    if is_demo_user(r.ctx.session, user):
+        rows = [x for x in rows if x.id == r.session_id]
+    q = select(Tenant.id, Tenant.name).where(Tenant.id.in_({x.tenant_id for x in rows}))
+    names = {t.id: t.name for t in r.ctx.session.execute(q).all()}
+    return [
+        {
+            "id": str(x.id),
+            "current": x.id == r.session_id,
+            "kind": x.kind,
+            "device": x.device,
+            "company": names.get(x.tenant_id, ""),
+            "signed_in_at": x.created_at,
+            "last_seen_at": x.last_seen_at,
+            "expires_at": x.expires_at,
+        }
+        for x in rows
+    ]
+
+
+@router.post("/auth/sessions/end-others")
+def end_other_sessions(r: Req = Depends(current, scope="function")) -> dict[str, int]:
+    """Sign out everywhere but here."""
+    user = _me(r)
+    if is_demo_user(r.ctx.session, user):
+        raise Forbidden("the demo account is shared, so it can't sign others out")
+    n = sessions.end(r.ctx.session, "ended_by_owner", SignIn.user_id == user.id, SignIn.id != r.session_id)
+    audit.record(r.ctx, "auth.sessions_ended", doc_type="user", doc_id=str(user.id), payload={"count": n})
+    return {"ended": n}
+
+
+@router.post("/auth/sessions/{session_id}/end")
+def end_session(session_id: uuid.UUID, r: Req = Depends(current, scope="function")) -> dict[str, int]:
+    user = _me(r)
+    if is_demo_user(r.ctx.session, user) and session_id != r.session_id:
+        raise Forbidden("the demo account is shared, so it can't sign others out")
+    n = sessions.end(r.ctx.session, "ended_by_owner", SignIn.user_id == user.id, SignIn.id == session_id)
+    if not n:
+        raise NotFound("that session has already ended")
+    audit.record(r.ctx, "auth.sessions_ended", doc_type="user", doc_id=str(user.id), payload={"count": n})
+    return {"ended": n}
 
 
 # ------------------------------------------------------------------ Google
@@ -399,12 +457,15 @@ def google_callback(
         with global_session() as db:
             user = _user_by_email(db, email)
             if user is not None and user.is_active:
-                try:
-                    body = login_response(db, user)
-                except Forbidden:
+                rows = companies_of(db, user.id)
+                if not rows:
                     return _go(f"{s.public_url}/login?error=no_account")
-                return _go(f"{s.public_url}/auth/callback#{urlencode({'token': body['token'], 'next': nxt})}")
-        if user is None and s.allow_signup:
+                device = sessions.device_label(request.headers.get("user-agent"))
+                token = sessions.start(db, user.id, rows[0]["id"], kind="browser", device=device)
+                resp = _go(f"{s.public_url}{nxt}")
+                set_session_cookies(resp, token)
+                return resp
+        if user is None and s.signup_open:
             ticket = issue_purpose_token("google_signup", {"email": email, "name": name}, TICKET_MINUTES)
             return _go(f"{s.public_url}/signup#{urlencode({'google': ticket, 'email': email, 'name': name})}")
         return _go(f"{s.public_url}/login?error=no_account")

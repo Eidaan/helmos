@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import secrets
 import uuid
 from datetime import timedelta
@@ -47,12 +48,14 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
-def issue_token(user_id: uuid.UUID, tenant_id: uuid.UUID) -> str:
+def issue_token(user_id: uuid.UUID, tenant_id: uuid.UUID, session_id: uuid.UUID) -> str:
+    """Only :mod:`helmos.kernel.sessions` calls this: a token without a live session opens nothing."""
     s = get_settings()
     now = utcnow()
     claims = {
         "sub": str(user_id),
         "tid": str(tenant_id),
+        "sid": str(session_id),
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=s.token_ttl_minutes)).timestamp()),
         "iss": "helmos",
@@ -60,13 +63,20 @@ def issue_token(user_id: uuid.UUID, tenant_id: uuid.UUID) -> str:
     return jwt.encode(claims, s.secret_key, algorithm=ALGO)
 
 
-def read_token(token: str) -> tuple[uuid.UUID, uuid.UUID]:
+def read_token(token: str) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
+    """The person, the company and the session."""
     # Access tokens carry no audience, so a purpose token (which does) is refused here.
     try:
         claims = jwt.decode(token, get_settings().secret_key, algorithms=[ALGO], issuer="helmos")
-        return uuid.UUID(claims["sub"]), uuid.UUID(claims["tid"])
+        return uuid.UUID(claims["sub"]), uuid.UUID(claims["tid"]), uuid.UUID(claims["sid"])
     except (jwt.PyJWTError, KeyError, ValueError) as exc:
         raise Unauthorized("invalid or expired token") from exc
+
+
+def csrf_token(session_id: uuid.UUID) -> str:
+    """What the web app must send back in a header with every change. It is tied to the session, and
+    another site can neither read it nor add the header."""
+    return hmac.new(get_settings().secret_key.encode(), f"csrf:{session_id}".encode(), hashlib.sha256).hexdigest()
 
 
 def issue_purpose_token(purpose: str, claims: dict[str, Any], minutes: int) -> str:

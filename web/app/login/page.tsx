@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { AuthCard, AuthFoot, AuthFrame, Divider, GoogleButton } from "@/components/auth-frame";
 import { Button, Field, InlineError } from "@/components/ui";
-import { ApiError, getToken, login } from "@/lib/api";
-import { finishLogin, goToGoogle, nextFromLocation, signInToDemo, useProviders } from "@/lib/auth";
+import { ApiError, isSignedIn, login } from "@/lib/api";
+import { goToGoogle, nextFromLocation, signInToDemo, useProviders } from "@/lib/auth";
 import type { CompanyRef, LoginResponse } from "@/lib/types";
 
 const QUERY_ERRORS: Record<string, string> = {
@@ -25,7 +25,7 @@ export default function LoginPage() {
   const [pending, setPending] = useState<LoginResponse | null>(null);
 
   useEffect(() => {
-    if (getToken()) {
+    if (isSignedIn()) {
       router.replace(nextFromLocation());
       return;
     }
@@ -33,8 +33,7 @@ export default function LoginPage() {
     if (code) setError(QUERY_ERRORS[code] ?? "Sign-in didn't finish, try again");
   }, [router]);
 
-  function finish(res: LoginResponse) {
-    finishLogin(res);
+  function finish() {
     router.replace(nextFromLocation());
   }
 
@@ -45,7 +44,7 @@ export default function LoginPage() {
     try {
       const res = await login(email.trim(), password);
       if (res.companies.length > 1) setPending(res);
-      else finish(res);
+      else finish();
     } catch (err) {
       setError(err instanceof ApiError ? (err.status === 401 ? "Wrong email or password" : err.friendly) : String(err));
     } finally {
@@ -55,11 +54,12 @@ export default function LoginPage() {
 
   async function pick(c: CompanyRef) {
     if (!pending) return;
-    if (c.slug === pending.company.slug) return finish(pending);
+    if (c.slug === pending.company.slug) return finish();
     setBusy("password");
     setError(null);
     try {
-      finish(await login(email.trim(), password, c.slug));
+      await login(email.trim(), password, c.slug);
+      finish();
     } catch (err) {
       setError(err instanceof ApiError ? err.friendly : String(err));
     } finally {

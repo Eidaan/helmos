@@ -24,7 +24,7 @@ from helmos.config import get_settings
 from helmos.kernel.models import AgentRun, User
 from helmos.kernel.security import issue_purpose_token, password_fingerprint
 
-from .conftest import PASSWORD
+from .conftest import PASSWORD, clear_limits
 
 ALL_FLAGS = (
     "HELMOS_DEMO_MODE",
@@ -45,15 +45,7 @@ def env(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., None]]:
     """Set sign-in settings for one test; everything goes back afterwards."""
     for k in ALL_FLAGS:
         monkeypatch.delenv(k, raising=False)
-    for lim in (
-        auth._demo_limit,
-        auth._signup_limit,
-        auth._forgot_limit,
-        auth._forgot_email_limit,
-        auth._reset_limit,
-        auth._google_limit,
-    ):
-        lim.hits.clear()
+    clear_limits()
     get_settings.cache_clear()
 
     def _set(**values: str) -> None:
@@ -176,7 +168,7 @@ def test_signup_checks_its_input_and_is_rate_limited(env, client):
     assert _signup(client, pack="nope").status_code == 422
     assert _signup(client, state_code="99").status_code == 422
     assert _signup(client, google_ticket="x" * 20).status_code == 422  # both ways in at once
-    auth._signup_limit.hits.clear()
+    clear_limits()
     codes = [_signup(client, password="short").status_code for _ in range(6)]
     assert codes[:5] == [422] * 5 and codes[5] == 429
 
@@ -324,9 +316,9 @@ def test_google_signs_in_an_existing_user(google, client, company):
     google.claims = {"email": _email(company, "sales_exec").upper()}
     q = _start(client, google, next="/inbox")
     loc = _callback(client, code="auth-code", state=q["state"])
-    assert loc.startswith(PUBLIC + "/auth/callback#")
-    frag = {k: v[0] for k, v in parse_qs(urlparse(loc).fragment).items()}
-    assert frag["next"] == "/inbox" and _me(client, frag["token"])["roles"] == ["sales_exec"]
+    # Straight to the page, with the session in a cookie and no token in the address.
+    assert loc == PUBLIC + "/inbox"
+    assert client.get("/api/auth/me").json()["roles"] == ["sales_exec"]
     posted = google.posted[-1]
     assert posted["url"] == auth.GOOGLE_TOKEN and posted["data"]["code"] == "auth-code"
     assert posted["data"]["code_verifier"] and posted["data"]["redirect_uri"] == PUBLIC + "/api/auth/google/callback"
@@ -353,7 +345,8 @@ def test_google_new_user_goes_to_signup_with_a_ticket(google, client, env):
     assert other.status_code == 422
     # Next time Google signs them straight in.
     q = _start(client, google)
-    assert _callback(client, code="c", state=q["state"]).startswith(PUBLIC + "/auth/callback#token=")
+    assert _callback(client, code="c", state=q["state"]) == PUBLIC + "/"
+    assert client.get("/api/auth/me").json()["user"]["name"] == "Eidaan"
 
 
 @pytest.mark.parametrize(
@@ -389,22 +382,28 @@ def test_google_endpoints_hide_when_not_configured(env, client):
 
 
 def test_cron_runs_the_scheduled_agents(env, client, company, monkeypatch):
-    from helmos.agents import scheduled
-    from helmos.api import cron
+    from helmos import tasks
 
     assert client.get("/api/cron/agents").status_code == 404  # no secret set
     env(CRON_SECRET="cron-secret-for-tests")
     assert client.get("/api/cron/agents").status_code == 401
     assert client.get("/api/cron/agents", headers={"Authorization": "Bearer wrong"}).status_code == 401
     # Only this test's company, not every company the test database has collected.
-    monkeypatch.setattr(cron, "run_all", lambda: scheduled.run_all([company.tenant_id]))
+    queue = tasks.queue_daily
+    monkeypatch.setattr(tasks, "queue_daily", lambda: queue(tenant_ids=[company.tenant_id]))
     before = company.session.scalar(select(func.count()).select_from(AgentRun))
-    r = client.get("/api/cron/agents", headers={"Authorization": "Bearer cron-secret-for-tests"})
+    h = {"Authorization": "Bearer cron-secret-for-tests"}
+    r = client.get("/api/cron/agents", headers=h)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["companies"] == 1 and body["runs"] >= 5 and body["failed"] == 0
-    ran = {x["agent"] for x in body["by_company"][0]["runs"]}
+    assert body["queued"] >= 5 and body["done"] >= body["queued"] and body["failed"] == 0 and body["waiting"] == 0
+    company.session.rollback()
+    ran = set(company.session.scalars(select(AgentRun.agent)))
     assert {"collections", "books_watch", "payables_watch"} <= ran
     assert not ran & {"order_intake", "bill_intake", "ask", "setup"}
+    after = company.session.scalar(select(func.count()).select_from(AgentRun))
+    assert after == before + body["queued"]
+    # Called again the same day, for example after a time-out: nothing runs twice.
+    assert client.get("/api/cron/agents", headers=h).json()["queued"] == 0
     company.session.rollback()
-    assert company.session.scalar(select(func.count()).select_from(AgentRun)) >= before + body["runs"]
+    assert company.session.scalar(select(func.count()).select_from(AgentRun)) == after

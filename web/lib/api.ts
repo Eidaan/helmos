@@ -139,6 +139,9 @@ import type {
   JournalSummary,
   Level,
   LoginResponse,
+  SignInSession,
+  JobList,
+  JobStatus,
   SignupIn,
   OutboxMessage,
   Payment,
@@ -227,23 +230,53 @@ export const API_URL = (
   process.env.NEXT_PUBLIC_API_URL || (process.env.NODE_ENV === "production" ? "" : "http://localhost:8000")
 ).replace(/\/+$/, "");
 
-const TOKEN_KEY = "helmos.token";
 export const UNAUTHORIZED_EVENT = "helmos:unauthorized";
 /** Fired when an item was added to the Inbox or decided, so the count in the menu is read again. */
 export const INBOX_CHANGED = "helmos:inbox-changed";
 /** Fired after anything is saved, so views that follow an order can look again. */
 export const SAVED_EVENT = "helmos:saved";
 
-export function getToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(TOKEN_KEY);
+/**
+ * The session itself is in a cookie no script can read. Next to it the server sets this readable
+ * one, which goes back in a header with every change: another site can't do that, so it can't act
+ * as the person. Its presence also says whether somebody is signed in.
+ */
+const CSRF_COOKIE = "helmos_csrf";
+
+function csrfToken(): string | null {
+  if (typeof document === "undefined") return null;
+  const m = new RegExp(`(?:^|; )${CSRF_COOKIE}=([^;]*)`).exec(document.cookie);
+  return m?.[1] ? decodeURIComponent(m[1]) : null;
 }
 
-export function setToken(token: string | null): void {
-  if (typeof window === "undefined") return;
-  if (token) window.localStorage.setItem(TOKEN_KEY, token);
-  else window.localStorage.removeItem(TOKEN_KEY);
+export const isSignedIn = (): boolean => !!csrfToken();
+
+/** Forget the session in this browser when the server says it has ended. */
+export function forgetSession(): void {
+  if (typeof document === "undefined") return;
+  document.cookie = `${CSRF_COOKIE}=; Max-Age=0; path=/`;
 }
+
+// Older versions kept the sign-in token here, where any script on the page could read it.
+if (typeof window !== "undefined") {
+  try {
+    window.localStorage.removeItem("helmos.token");
+    window.localStorage.removeItem("helmos.companies");
+  } catch {
+    /* storage is off */
+  }
+}
+
+function newKey(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16)); // randomUUID needs HTTPS, this does not
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Keys of changes whose answer never arrived. Sending the very same change again reuses the key,
+ * so if the first one did go through, the server answers with its result instead of doing it twice.
+ */
+const unanswered = new Map<string, string>();
 
 export class ApiError extends Error {
   readonly status: number;
@@ -305,22 +338,41 @@ function qs(query?: Query): string {
 async function request<T>(method: string, path: string, opts: { body?: unknown; query?: Query; auth?: boolean } = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
-  const token = opts.auth === false ? null : getToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
+  headers["X-Helmos-Client"] = "web";
+  const body = opts.body !== undefined ? JSON.stringify(opts.body) : undefined;
+  let change: string | null = null;
+  if (method !== "GET") {
+    const csrf = opts.auth === false ? null : csrfToken();
+    if (csrf) headers["X-CSRF-Token"] = csrf;
+    if (opts.auth !== false) {
+      change = `${method} ${path} ${body ?? ""}`;
+      const key = unanswered.get(change) ?? newKey();
+      unanswered.set(change, key);
+      headers["Idempotency-Key"] = key;
+    }
+  }
 
   let res: Response;
   try {
     res = await fetch(`${API_URL}/api${path}${qs(opts.query)}`, {
       method,
       headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      body,
       cache: "no-store",
+      credentials: API_URL ? "include" : "same-origin",
     });
   } catch {
     throw new ApiError(0, { error: "network", message: "Can't reach the Helmos server." });
   }
 
-  const text = await res.text();
+  let text: string;
+  try {
+    text = await res.text();
+  } catch {
+    throw new ApiError(0, { error: "network", message: "The connection dropped before the answer arrived. Try again; it won't be saved twice." });
+  }
+  // A real answer, good or bad: the next change is a new one. After a server error it may not be.
+  if (change && res.status < 500) unanswered.delete(change);
   let data: unknown = null;
   if (text) {
     try {
@@ -338,7 +390,7 @@ async function request<T>(method: string, path: string, opts: { body?: unknown; 
       details: body.details,
     });
     if (res.status === 401 && opts.auth !== false && typeof window !== "undefined") {
-      setToken(null);
+      forgetSession();
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     }
     throw err;
@@ -355,12 +407,9 @@ const get = <T,>(path: string, query?: Query) => request<T>("GET", path, { query
  * that does not expose the header).
  */
 async function download(path: string): Promise<{ blob: Blob; filename: string | null }> {
-  const headers: Record<string, string> = {};
-  const token = getToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
   let res: Response;
   try {
-    res = await fetch(`${API_URL}/api${path}`, { headers, cache: "no-store" });
+    res = await fetch(`${API_URL}/api${path}`, { cache: "no-store", credentials: API_URL ? "include" : "same-origin" });
   } catch {
     throw new ApiError(0, { error: "network", message: "Can't reach the Helmos server." });
   }
@@ -372,7 +421,7 @@ async function download(path: string): Promise<{ blob: Blob; filename: string | 
       /* not JSON */
     }
     if (res.status === 401 && typeof window !== "undefined") {
-      setToken(null);
+      forgetSession();
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     }
     throw new ApiError(res.status, { error: body.error ?? `http_${res.status}`, message: body.message ?? res.statusText, details: body.details });
@@ -388,7 +437,12 @@ const post = <T,>(path: string, body?: unknown) => request<T>("POST", path, { bo
 
 export const login = (email: string, password: string, company?: string) =>
   request<LoginResponse>("POST", "/auth/login", { body: { email, password, company: company || null }, auth: false });
+export const logout = () => post<{ ok: boolean }>("/auth/logout");
 export const getMe = () => get<AuthMe>("/auth/me");
+/** Where this person is signed in. */
+export const getSessions = () => get<SignInSession[]>("/auth/sessions");
+export const endSession = (id: string) => post<{ ended: number }>(`/auth/sessions/${id}/end`);
+export const endOtherSessions = () => post<{ ended: number }>("/auth/sessions/end-others");
 /** Which ways in this server offers. Public. */
 export const getAuthProviders = () => request<AuthProviders>("GET", "/auth/providers", { auth: false });
 /** Signs in to the demo company. Same response as login. */
@@ -482,6 +536,11 @@ export const getKeyControls = () => get<KeyControls>("/org/controls");
 export const addMember = (payload: { email: string; roles: string[]; reason: string }) => runCommand<{ id: string; name: string; roles: string[] }>("access.add_member", payload);
 export const setRoles = (payload: { user_id: string; roles: string[]; reason: string }) =>
   runCommand<{ id: string; name: string; roles: string[]; new_conflicts: string[] }>("access.set_roles", payload);
+export const signOutMember = (payload: { user_id: string; reason: string }) => runCommand<{ name: string; ended: number }>("access.sign_out_member", payload);
+/** This company's background jobs, newest first. */
+export const getJobs = (status?: JobStatus) => get<JobList>("/jobs", { status });
+export const retryJob = (job_id: string) => runCommand<{ status: string }>("jobs.retry", { job_id });
+export const cancelJob = (job_id: string) => runCommand<{ status: string }>("jobs.cancel", { job_id });
 export const removeMember = (payload: { user_id: string; reason: string }) => runCommand<{ id: string; name: string }>("access.remove_member", payload);
 export const acceptRisk = (payload: { subject: string; rule_id: string; mitigation: string; review_by: string }) =>
   runCommand<{ id: string; name: string; rule: string; review_by: string }>("access.accept_risk", payload);

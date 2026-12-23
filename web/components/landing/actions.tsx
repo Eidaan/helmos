@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useTheme, type ThemePref } from "@/components/theme";
 import { useToast } from "@/components/toast";
-import { ApiError, getToken } from "@/lib/api";
+import { ApiError, isSignedIn } from "@/lib/api";
 import { signInToDemo, useProviders } from "@/lib/auth";
 
 const primary =
@@ -23,7 +23,7 @@ function useEntry() {
   const [signedIn, setSignedIn] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => setSignedIn(!!getToken()), []);
+  useEffect(() => setSignedIn(isSignedIn()), []);
 
   async function demo() {
     setBusy(true);

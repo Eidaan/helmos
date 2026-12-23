@@ -16,15 +16,16 @@ def configured() -> bool:
     return bool(get_settings().resend_api_key)
 
 
-def send(to: str, subject: str, text: str) -> bool:
-    """Send a short plain-text email. Returns whether Resend accepted it; never raises."""
+def send(to: str, subject: str, text: str, *, key: str | None = None) -> bool:
+    """Send a short plain-text email. Returns whether Resend accepted it; never raises. With ``key``
+    Resend sends the message once, however often it is asked within a day."""
     s = get_settings()
     if not s.resend_api_key:
         return False
     try:
         r = httpx.post(
             RESEND_URL,
-            headers={"Authorization": f"Bearer {s.resend_api_key}"},
+            headers={"Authorization": f"Bearer {s.resend_api_key}"} | ({"Idempotency-Key": key} if key else {}),
             json={"from": s.mail_from, "to": [to], "subject": subject, "text": text},
             timeout=10.0,
         )

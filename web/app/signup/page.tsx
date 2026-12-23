@@ -7,8 +7,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { AuthCard, AuthFoot, AuthFrame, Divider, GoogleButton, Notice } from "@/components/auth-frame";
 import { Button, Field, InlineError } from "@/components/ui";
-import { ApiError, getToken, signup } from "@/lib/api";
-import { finishLogin, goToGoogle, useProviders } from "@/lib/auth";
+import { ApiError, isSignedIn, signup } from "@/lib/api";
+import { goToGoogle, useProviders } from "@/lib/auth";
 import { GST_STATES } from "@/lib/format";
 import type { CompanyPack, SignupIn } from "@/lib/types";
 
@@ -54,7 +54,7 @@ export default function SignupPage() {
   const [closed, setClosed] = useState(false);
 
   useEffect(() => {
-    if (getToken()) {
+    if (isSignedIn()) {
       router.replace("/");
       return;
     }
@@ -96,7 +96,7 @@ export default function SignupPage() {
       ...(google ? { google_ticket: google.ticket } : { password }),
     };
     try {
-      finishLogin(await signup(body));
+      await signup(body);
       router.replace("/");
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) setTaken(true);

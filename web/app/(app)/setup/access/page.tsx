@@ -2,7 +2,7 @@
 
 import { Bot, ChevronDown, ChevronRight, ShieldAlert, ShieldCheck, UserPlus } from "lucide-react";
 import { Fragment, useState } from "react";
-import { AcceptRiskSheet, AddMemberSheet, RemoveMemberSheet, RevokeAcceptanceSheet, RolesSheet } from "@/components/access-actions";
+import { AcceptRiskSheet, AddMemberSheet, RemoveMemberSheet, RevokeAcceptanceSheet, RolesSheet, SignOutMemberSheet } from "@/components/access-actions";
 import { actorName } from "@/components/books";
 import { SetupTabs } from "@/components/config";
 import { Badge, Button, Card, EmptyState, ErrorState, LoadingRows, PageHeader, Skeleton, Stat } from "@/components/ui";
@@ -19,7 +19,7 @@ export default function AccessPage() {
   const allowed = can("read:settings.access");
   const review = useApi(allowed ? getAccessReview : null, [allowed]);
   const d = review.data;
-  const [sheet, setSheet] = useState<"add" | "roles" | "remove" | "accept" | "revoke" | null>(null);
+  const [sheet, setSheet] = useState<"add" | "roles" | "remove" | "signout" | "accept" | "revoke" | null>(null);
   const [who, setWho] = useState<Subject | null>(null);
   const [clash, setClash] = useState<SodClash | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -126,6 +126,9 @@ export default function AccessPage() {
                               <Button size="sm" variant="ghost" onClick={() => act("roles", p)}>
                                 Roles
                               </Button>
+                              <Button size="sm" variant="ghost" onClick={() => act("signout", p)}>
+                                Sign out
+                              </Button>
                               <Button size="sm" variant="ghost" onClick={() => act("remove", p)}>
                                 Remove
                               </Button>
@@ -183,6 +186,7 @@ export default function AccessPage() {
           <AddMemberSheet open={sheet === "add"} onClose={() => setSheet(null)} review={d} onDone={review.reload} />
           <RolesSheet open={sheet === "roles"} onClose={() => setSheet(null)} review={d} person={who && "id" in who ? who : null} onDone={review.reload} />
           <RemoveMemberSheet open={sheet === "remove"} onClose={() => setSheet(null)} person={who && "id" in who ? who : null} onDone={review.reload} />
+          <SignOutMemberSheet open={sheet === "signout"} onClose={() => setSheet(null)} person={who && "id" in who ? who : null} onDone={review.reload} />
           <AcceptRiskSheet open={sheet === "accept"} onClose={() => setSheet(null)} subject={who} clash={clash} reviewDays={d.summary.review_every_days} onDone={review.reload} />
           <RevokeAcceptanceSheet open={sheet === "revoke"} onClose={() => setSheet(null)} clash={clash} name={who?.name ?? ""} onDone={review.reload} />
         </>

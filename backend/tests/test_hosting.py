@@ -146,9 +146,13 @@ def test_production_needs_a_real_secret(clean_env):
     clean_env.setenv("VERCEL", "1")  # a Vercel deployment counts, whatever HELMOS_ENV says
     with pytest.raises(RuntimeError):
         Settings(env="dev", secret_key=DEFAULT_SECRET).assert_safe_for_production()
-    Settings(env="prod", secret_key="a-real-secret-0123456789abcdef-0123456789").assert_safe_for_production()
+    Settings(
+        env="prod", secret_key="a-real-secret-0123456789abcdef-0123456789", public_url="https://erp.example"
+    ).assert_safe_for_production()
     # With auto-bootstrap the key comes from the database before any request is served.
-    Settings(env="prod", secret_key=DEFAULT_SECRET, auto_bootstrap=True).assert_safe_for_production()
+    Settings(
+        env="prod", secret_key=DEFAULT_SECRET, auto_bootstrap=True, public_url="https://erp.example"
+    ).assert_safe_for_production()
 
 
 def test_unset_secret_is_made_once_and_kept_in_the_database(clean_env):

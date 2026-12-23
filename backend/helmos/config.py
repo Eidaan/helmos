@@ -30,6 +30,7 @@ DATABASE_URL_FALLBACKS = (
 # every environment, so on a preview they point at the live database (see ``on_preview``).
 PREVIEW_DATABASE_URL = "HELMOS_PREVIEW_DATABASE_URL"
 NO_DATABASE_URL = "postgresql+psycopg://preview:none@127.0.0.1:1/no-database"
+PLACEHOLDER_WORDS = ("change-me", "changeme", "dev-only", "your-secret", "example", "placeholder")
 ROLE_NAME = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 
 
@@ -78,6 +79,11 @@ class Settings(BaseSettings):
     # the demo company once. Safe under concurrent cold starts (Postgres advisory lock).
     auto_bootstrap: bool = False
 
+    # Proxies whose X-Forwarded-For header is believed, comma separated: addresses, networks or host
+    # names (the Lightsail setup names its Caddy container). Never "*": anyone could then pretend to
+    # be any address, which defeats the limits on sign-in attempts.
+    trusted_proxies: str = ""
+
     # Public sign-in options.
     demo_mode: bool = False  # "Try the demo" signs straight in as a demo user
     allow_signup: bool = False  # anyone may create a company
@@ -87,6 +93,13 @@ class Settings(BaseSettings):
     resend_api_key: str | None = None  # password reset emails go through Resend when set
     mail_from: str = "Helmos <onboarding@resend.dev>"
     cron_secret: str | None = Field(default=None, validation_alias=AliasChoices("HELMOS_CRON_SECRET", "CRON_SECRET"))
+
+    # Who hears about errors, failed jobs and failed backups: an email address (needs Resend) and/or
+    # a webhook that takes {"text": ...}, such as Slack's.
+    alert_email: str | None = None
+    alert_webhook_url: str | None = None
+    # The version of the code that is running, set by the Lightsail update script.
+    commit: str = Field(default="", validation_alias=AliasChoices("HELMOS_COMMIT", "VERCEL_GIT_COMMIT_SHA"))
 
     # LLM gateway. Any OpenAI-compatible endpoint works (LiteLLM, Ollama, vLLM, hosted APIs).
     # With no base URL set, agents use the built-in deterministic planner, so the app,
@@ -122,10 +135,27 @@ class Settings(BaseSettings):
             self.db_app_role = self.db_app_role.strip() or None
         if self.db_app_role is not None and not ROLE_NAME.match(self.db_app_role):
             raise ValueError("HELMOS_DB_APP_ROLE must be a lowercase Postgres name (letters, digits, underscore)")
-        for k in ("google_client_id", "google_client_secret", "resend_api_key", "cron_secret"):
+        if any(p == "*" or p.endswith("/0") for p in self.trusted_proxy_list):
+            raise ValueError("HELMOS_TRUSTED_PROXIES must name the proxy; trusting every address is not allowed")
+        for k in (
+            "google_client_id",
+            "google_client_secret",
+            "resend_api_key",
+            "cron_secret",
+            "alert_email",
+            "alert_webhook_url",
+        ):
             if not (getattr(self, k) or "").strip():
                 setattr(self, k, None)
         return self
+
+    @property
+    def trusted_proxy_list(self) -> list[str]:
+        return [p.strip() for p in self.trusted_proxies.split(",") if p.strip()]
+
+    @property
+    def https(self) -> bool:
+        return (self.public_url or "").startswith("https://")
 
     @property
     def data_keys(self) -> list[str]:
@@ -148,11 +178,32 @@ class Settings(BaseSettings):
     def secret_is_default(self) -> bool:
         return self.secret_key == DEFAULT_SECRET or self.secret_key.startswith("dev-only")
 
+    @property
+    def secret_is_placeholder(self) -> bool:
+        """The value from ``.env.example``, or another that anyone could guess."""
+        k = self.secret_key.lower().replace("_", "-")
+        return any(w in k for w in PLACEHOLDER_WORDS) or len(set(k)) < 10
+
+    @property
+    def signup_open(self) -> bool:
+        """Sign-up creates a company, so on a deployed server it also needs HTTPS."""
+        return self.allow_signup and (self.https or not self.deployed)
+
     def assert_safe_for_production(self) -> None:
         # With auto-bootstrap on, an unset key is generated once and kept in the database
         # (bootstrap.load_instance_secret), before any request is served.
         if self.deployed and self.secret_is_default and not self.auto_bootstrap:
             raise RuntimeError("HELMOS_SECRET_KEY must be set to a long random value in production")
+        if self.deployed and not self.secret_is_default and self.secret_is_placeholder:
+            raise RuntimeError(
+                "HELMOS_SECRET_KEY is still the example value, so anyone could sign in as anyone. "
+                "Set a random one, for example the output of: openssl rand -hex 32"
+            )
+        if self.deployed and not self.https and not self.demo_mode:
+            raise RuntimeError(
+                "a real company needs HTTPS: set HELMOS_PUBLIC_URL to the https:// address people open "
+                "(only the demo, with made-up data, may run without it)"
+            )
 
 
 @lru_cache

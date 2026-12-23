@@ -15,9 +15,8 @@ from helmos.api.app import create_app
 from helmos.kernel import crypto, privacy, reseal
 from helmos.kernel.errors import Forbidden, InvalidState
 from helmos.kernel.models import AuditEvent, InboxItem
-from helmos.kernel.security import issue_token
 
-from .conftest import gstin
+from .conftest import gstin, signed_in
 
 ACCOUNT = "50100234567891"
 
@@ -25,10 +24,6 @@ ACCOUNT = "50100234567891"
 @pytest.fixture
 def client() -> TestClient:
     return TestClient(create_app(), raise_server_exceptions=False)
-
-
-def signed_in(c, who: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {issue_token(c.users[who], c.tenant_id)}"}
 
 
 def join(c, name: str, roles: list[str]) -> None:

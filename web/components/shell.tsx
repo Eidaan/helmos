@@ -16,6 +16,7 @@ import {
   LogOut,
   Menu,
   Monitor,
+  MonitorSmartphone,
   Moon,
   ReceiptIndianRupee,
   Route,
@@ -175,6 +176,11 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={{ openPalette }}>
       <TourProvider>
+        {me.practice && !me.demo ? (
+          <div role="note" className="border-b border-line bg-warn-soft px-4 py-2 text-center text-[13px] text-warn print:hidden">
+            This is a practice server. Try anything you like, but don&apos;t enter real business data here.
+          </div>
+        ) : null}
         <div className="flex min-h-dvh">
           {/* Sidebar */}
           <aside
@@ -336,6 +342,9 @@ function UserMenu() {
               ))}
             </div>
           </div>
+          <Link role="menuitem" href="/account" onClick={() => setOpen(false)} className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-[13px] hover:bg-bg-hover">
+            <MonitorSmartphone className="size-3.5 text-fg-subtle" /> Where you&apos;re signed in
+          </Link>
           <button role="menuitem" onClick={signOut} className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-[13px] hover:bg-bg-hover">
             <LogOut className="size-3.5 text-fg-subtle" /> Sign out
           </button>

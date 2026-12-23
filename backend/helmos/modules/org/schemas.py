@@ -36,6 +36,11 @@ class RemoveMember(_In):
     reason: str = Field(min_length=3, max_length=500)
 
 
+class SignOutMember(_In):
+    user_id: uuid.UUID
+    reason: str = Field(min_length=3, max_length=500)
+
+
 class AcceptRisk(_In):
     """Accept one duty clash for one person (``user:<id>``) or agent (``agent:<name>``): name the
     control that covers it and when it is to be looked at again."""

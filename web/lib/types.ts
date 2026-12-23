@@ -34,10 +34,42 @@ export interface CompanyRef {
   roles?: string[];
 }
 
+/** The session itself is in a cookie, so nothing here opens anything. */
 export interface LoginResponse {
-  token: string;
   company: CompanyRef;
   companies: CompanyRef[];
+}
+
+export interface SignInSession {
+  id: UUID;
+  current: boolean;
+  kind: "browser" | "token";
+  device: string;
+  company: string;
+  signed_in_at: ISODateTime;
+  last_seen_at: ISODateTime;
+  expires_at: ISODateTime;
+}
+
+export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
+
+export interface BackgroundJob {
+  id: UUID;
+  kind: string;
+  label: string;
+  agent: string | null;
+  status: JobStatus;
+  attempts: number;
+  max_attempts: number;
+  created_at: ISODateTime;
+  run_at: ISODateTime;
+  finished_at: ISODateTime | null;
+  last_error: string | null;
+}
+
+export interface JobList {
+  counts: Partial<Record<JobStatus, number>>;
+  jobs: BackgroundJob[];
 }
 
 /** GET /api/auth/providers: the ways in this server offers. */
@@ -67,6 +99,10 @@ export interface AuthMe {
   company: { id: UUID; slug: string; name: string; pack: string };
   /** The made-up company, where the guided tour can place a practice order. */
   demo?: boolean;
+  /** This server also runs the public demo, so nothing real belongs on it. */
+  practice?: boolean;
+  /** The companies this person can sign in to. */
+  companies: CompanyRef[];
   roles: string[];
   permissions: string[];
   /** user:<id> -> full name of each colleague in this company. */

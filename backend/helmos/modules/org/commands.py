@@ -4,6 +4,7 @@
 * ``access.set_roles``: change someone's roles. A change that creates a duty clash, or grants
   admin, waits for a finance head.
 * ``access.remove_member``: take someone's access away (their history stays in the audit trail).
+* ``access.sign_out_member``: end someone's sessions, for a lost phone.
 * ``access.accept_risk`` / ``access.revoke_acceptance``: a finance head accepts a duty clash with
   the control that covers it, until a review date, or withdraws that acceptance.
 """
@@ -15,11 +16,12 @@ from typing import Any
 
 from sqlalchemy import select
 
+from ...kernel import sessions
 from ...kernel.base import utcnow
 from ...kernel.commands import command
 from ...kernel.context import Ctx
 from ...kernel.errors import InvalidInput, InvalidState, NotFound
-from ...kernel.models import Membership, User
+from ...kernel.models import Membership, SignIn, User
 from . import schemas as S
 from . import service as svc
 from .models import SodAcceptance
@@ -147,6 +149,7 @@ def remove_member(ctx: Ctx, inp: S.RemoveMember) -> dict[str, Any]:
         raise InvalidState(f"{user.full_name} is the only admin; make someone else admin first")
     roles = list(m.roles)
     ctx.session.delete(m)
+    sessions.end(ctx.session, "access_removed", SignIn.user_id == user.id, SignIn.tenant_id == ctx.tenant_id)
     subject = f"user:{user.id}"
     for a in ctx.session.execute(
         select(SodAcceptance).where(SodAcceptance.subject == subject, SodAcceptance.revoked_at.is_(None))
@@ -155,6 +158,21 @@ def remove_member(ctx: Ctx, inp: S.RemoveMember) -> dict[str, Any]:
         a.revoked_by = ctx.actor.key
     ctx.session.flush()
     return {"id": str(user.id), "name": user.full_name, "roles": roles, "removed": True}
+
+
+@command(
+    "access.sign_out_member",
+    stage="commit",
+    effect="destructive",
+    doc_type="membership",
+    title=lambda ctx, inp: f"Sign {_membership(ctx, inp.user_id)[0].full_name} out everywhere",
+)
+def sign_out_member(ctx: Ctx, inp: S.SignOutMember) -> dict[str, Any]:
+    """End every session someone has in this company, for a lost phone or a shared password. They can
+    sign in again; to stop that, remove their access."""
+    user, _ = _membership(ctx, inp.user_id)
+    n = sessions.end(ctx.session, "ended_by_admin", SignIn.user_id == user.id, SignIn.tenant_id == ctx.tenant_id)
+    return {"id": str(user.id), "name": user.full_name, "ended": n}
 
 
 # ------------------------------------------------------------------ accepted risks

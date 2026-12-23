@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { acceptRisk, addMember, removeMember, revokeAcceptance, setRoles } from "@/lib/api";
+import { acceptRisk, addMember, removeMember, revokeAcceptance, setRoles, signOutMember } from "@/lib/api";
 import { addDays, date, isoDay } from "@/lib/format";
 import type { AccessAgent, AccessPerson, AccessReview, SodClash } from "@/lib/types";
 import { reportOutcome } from "./books";
@@ -140,6 +140,42 @@ export function RemoveMemberSheet({ open, onClose, person, onDone }: { open: boo
         <p className="text-[13px] text-fg-muted">They can no longer sign in to this company. What they did stays in the audit trail, and any risks accepted for them lapse.</p>
         <Field label="Why" required error={s.errors.reason}>
           <input className="input" maxLength={500} placeholder="Left the company" value={reason} onChange={(e) => setReason(e.target.value)} />
+        </Field>
+        <InlineError>{s.formError}</InlineError>
+      </div>
+    </Sheet>
+  );
+}
+
+export function SignOutMemberSheet({ open, onClose, person, onDone }: { open: boolean; onClose: () => void; person: AccessPerson | null; onDone?: () => void }) {
+  const toast = useToast();
+  const s = useSubmit();
+  const [reason, setReason] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    setReason("");
+    s.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  if (!person) return null;
+  const submit = () =>
+    s.run(async () => {
+      const out = await signOutMember({ user_id: person.id, reason: reason.trim() });
+      onDone?.();
+      reportOutcome(toast, out, { title: `${person.name} is signed out on every device`, body: "They can sign in again with their password." });
+      onClose();
+    });
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={`Sign out ${person.name}`}
+      footer={<Footer why={reason.trim().length < 3 ? "Say why" : null} onClose={onClose} busy={s.busy} onSubmit={submit} label="Sign out everywhere" />}
+    >
+      <div className="space-y-4">
+        <p className="text-[13px] text-fg-muted">For a lost phone or laptop. It signs them out on every device now and doesn&apos;t change what they may do.</p>
+        <Field label="Why" required error={s.errors.reason}>
+          <input className="input" maxLength={500} placeholder="Lost a phone" value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
         <InlineError>{s.formError}</InlineError>
       </div>
