@@ -1,0 +1,79 @@
+# Helmos on one server (for example AWS Lightsail): Postgres, the API, the web app and Caddy,
+# which serves both on one address and gets an HTTPS certificate when HELMOS_SITE is a domain.
+# setup.sh writes the .env next to this file; run from the repository root:
+#   docker compose -f deploy/lightsail/compose.yml --env-file deploy/lightsail/.env up -d --build
+name: helmos
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run setup.sh to make deploy/lightsail/.env}
+      POSTGRES_DB: helmos
+      HELMOS_DB_PASSWORD: ${HELMOS_DB_PASSWORD:?run setup.sh to make deploy/lightsail/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d helmos"]
+      interval: 5s
+      retries: 30
+
+  api:
+    build:
+      context: ../..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    environment:
+      HELMOS_DATABASE_URL: postgresql+psycopg://helmos:${HELMOS_DB_PASSWORD}@db:5432/helmos
+      HELMOS_SECRET_KEY: ${HELMOS_SECRET_KEY:?run setup.sh to make deploy/lightsail/.env}
+      HELMOS_ENV: prod
+      HELMOS_AUTO_BOOTSTRAP: "true"
+      HELMOS_DEMO_MODE: ${HELMOS_DEMO_MODE:-true}
+      HELMOS_ALLOW_SIGNUP: ${HELMOS_ALLOW_SIGNUP:-false}
+      HELMOS_PUBLIC_URL: ${HELMOS_PUBLIC_URL:?run setup.sh to make deploy/lightsail/.env}
+      HELMOS_CORS_ORIGINS: '["${HELMOS_PUBLIC_URL}"]'
+      # More connections than on Vercel: one long-running server serves every request.
+      HELMOS_DB_POOL_SIZE: "5"
+      HELMOS_LLM_BASE_URL: ${HELMOS_LLM_BASE_URL:-}
+      HELMOS_LLM_API_KEY: ${HELMOS_LLM_API_KEY:-}
+      HELMOS_LLM_MODEL: ${HELMOS_LLM_MODEL:-gpt-4o-mini}
+      HELMOS_AGENTS_KILL_SWITCH: ${HELMOS_AGENTS_KILL_SWITCH:-false}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ../../web
+      args:
+        # Empty: the browser calls /api on the same address, and Caddy sends it to the API.
+        NEXT_PUBLIC_API_URL: ""
+    restart: unless-stopped
+    depends_on:
+      - api
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      # A domain (helmos.example.com) gets HTTPS on its own; ":80" serves plain HTTP on the IP.
+      HELMOS_SITE: ${HELMOS_SITE:-:80}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+      - web
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

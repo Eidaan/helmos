@@ -124,3 +124,29 @@ agents only propose work to the Inbox, and never move money.
 - **Google says the redirect URI doesn't match**: the redirect URI in Google must be
   exactly the web address plus `/api/auth/google/callback`, and `HELMOS_PUBLIC_URL` must be
   that same web address.
+
+## On one server instead (AWS Lightsail or any Ubuntu 24.04 machine)
+
+`deploy/lightsail/` runs the whole app on one machine: Postgres, the API, the web app and
+Caddy, which serves both on one address. A 4 GB instance is enough.
+
+1. Create the instance (Ubuntu 24.04), attach a static IP, and in **Networking** keep port 80
+   open and add 443.
+2. Open the browser SSH window and run:
+
+   ```
+   git clone https://github.com/Eidaan/helmos.git
+   sudo bash helmos/deploy/lightsail/setup.sh
+   ```
+
+   It installs Docker, makes the database passwords and the token key on the server (in
+   `deploy/lightsail/.env`, which never leaves it), builds and starts everything, and prints
+   the address, `http://<static IP>`.
+3. For HTTPS, point a DNS `A` record for a name such as `helmos.example.com` at the static IP,
+   then run `sudo bash helmos/deploy/lightsail/setup.sh helmos.example.com`. Caddy gets the
+   certificate itself.
+
+Two cron jobs come with it: `helmos daily` at 08:00 IST (refreshes the demo company and runs
+the scheduled agents, so no `CRON_SECRET` is needed) and a database backup at 02:30 IST into
+`/var/backups/helmos`, kept for 14 days. Update with
+`sudo bash helmos/deploy/lightsail/update.sh`.

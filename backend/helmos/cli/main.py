@@ -177,6 +177,19 @@ def run_agent_cli(
     typer.echo(json.dumps(res.__dict__, indent=2, default=str))
 
 
+@app.command("daily")
+def daily() -> None:
+    """The once-a-day job for a self-hosted server's cron: refresh the demo company when it is
+    older than today, then run every company's scheduled agents. It does what the Vercel cron
+    endpoint does, without needing a CRON_SECRET."""
+    from .. import bootstrap
+    from ..agents.scheduled import run_all
+
+    did = bootstrap.run()
+    res = run_all()
+    typer.echo(json.dumps({"bootstrap": did, "agents": res}, indent=2, default=str))
+
+
 if __name__ == "__main__":
     app()
 
