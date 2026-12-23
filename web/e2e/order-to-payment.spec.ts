@@ -121,6 +121,10 @@ test("an order works without the tour, from a pasted email to a payment typed in
   await page.goto("/sales");
   await picture(page, "orders");
   await fits(page);
+  // What each order waits for and what it is worth are on the screen, not off its edge.
+  const row = page.getByRole("row").filter({ hasText: "SO/" }).first();
+  await expect(row.getByText(/^₹/).filter({ visible: true }).first()).toBeInViewport({ ratio: 1 });
+  await expect(row.getByText(/Done|Your approval|to be sent|to be made|to come/).filter({ visible: true }).first()).toBeInViewport({ ratio: 1 });
   await page.getByRole("button", { name: "From an email" }).click();
   await page.getByRole("button", { name: "Fill in a sample email" }).click();
   await picture(page, "email-sheet");

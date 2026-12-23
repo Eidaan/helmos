@@ -212,16 +212,16 @@ function DocsList({ kind }: { kind: DocKind }) {
           <thead>
             <tr>
               <th className="pl-5 md:pl-8">Number</th>
-              <th>Date</th>
-              <th>Customer</th>
-              {kind === "quotes" ? <th>Valid until</th> : null}
-              {kind === "sales_orders" ? <th>Their ref</th> : null}
-              {kind === "sales_orders" ? <th>Deliver by</th> : null}
-              {kind === "invoices" ? <th>Due</th> : null}
-              {kind === "credit_notes" ? <th>Reason</th> : null}
-              <th>{kind === "sales_orders" ? "Waiting for" : "Status"}</th>
-              {kind === "invoices" ? <th className="num">Outstanding</th> : null}
-              {kind === "credit_notes" ? <th className="num">Not applied</th> : null}
+              <th className="max-md:hidden">Date</th>
+              <th className="max-md:hidden">Customer</th>
+              {kind === "quotes" ? <th className="max-md:hidden">Valid until</th> : null}
+              {kind === "sales_orders" ? <th className="max-md:hidden">Their ref</th> : null}
+              {kind === "sales_orders" ? <th className="max-md:hidden">Deliver by</th> : null}
+              {kind === "invoices" ? <th className="max-md:hidden">Due</th> : null}
+              {kind === "credit_notes" ? <th className="max-md:hidden">Reason</th> : null}
+              <th className="max-md:hidden">{kind === "sales_orders" ? "Waiting for" : "Status"}</th>
+              {kind === "invoices" ? <th className="num max-md:hidden">Outstanding</th> : null}
+              {kind === "credit_notes" ? <th className="num max-md:hidden">Not applied</th> : null}
               <th className="num pr-5 md:pr-8">Total</th>
             </tr>
           </thead>
@@ -241,25 +241,32 @@ function DocsList({ kind }: { kind: DocKind }) {
                         </span>
                       ) : null}
                     </span>
+                    {/* A phone has room for two columns, so the rest goes under them. */}
+                    <span className="mt-0.5 block max-w-[52vw] truncate font-normal text-fg-muted md:hidden">{d.customer_name}</span>
                   </td>
-                  <td className="whitespace-nowrap text-fg-muted">{date(d.date)}</td>
-                  <td className="max-w-[260px] truncate">{d.customer_name}</td>
-                  {kind === "quotes" ? <td className="whitespace-nowrap text-fg-muted">{date((d as Quote).valid_until)}</td> : null}
-                  {kind === "sales_orders" ? <td className="text-fg-muted">{(d as SalesOrder).customer_ref || "—"}</td> : null}
-                  {kind === "sales_orders" ? <td className="whitespace-nowrap text-fg-muted">{date((d as SalesOrder).delivery_date)}</td> : null}
+                  <td className="whitespace-nowrap text-fg-muted max-md:hidden">{date(d.date)}</td>
+                  <td className="max-w-[260px] truncate max-md:hidden">{d.customer_name}</td>
+                  {kind === "quotes" ? <td className="whitespace-nowrap text-fg-muted max-md:hidden">{date((d as Quote).valid_until)}</td> : null}
+                  {kind === "sales_orders" ? <td className="text-fg-muted max-md:hidden">{(d as SalesOrder).customer_ref || "—"}</td> : null}
+                  {kind === "sales_orders" ? <td className="whitespace-nowrap text-fg-muted max-md:hidden">{date((d as SalesOrder).delivery_date)}</td> : null}
                   {kind === "invoices" ? (
-                    <td className={clsx("whitespace-nowrap", overdue ? "text-danger" : "text-fg-muted")}>
+                    <td className={clsx("whitespace-nowrap max-md:hidden", overdue ? "text-danger" : "text-fg-muted")}>
                       {date(inv.due_date)}
                       {overdue ? <span className="ml-1 text-[12px]">· {inv.overdue_days}d late</span> : null}
                     </td>
                   ) : null}
-                  {kind === "credit_notes" ? <td className="text-fg-muted">{(d as CreditNote).reason.replace(/_/g, " ")}</td> : null}
-                  <td>
+                  {kind === "credit_notes" ? <td className="text-fg-muted max-md:hidden">{(d as CreditNote).reason.replace(/_/g, " ")}</td> : null}
+                  <td className="max-md:hidden">
                     <StatusBadge status={d.status} overdue={overdue} />
                   </td>
-                  {kind === "invoices" ? <td className="num">{toNumber(inv.outstanding) > 0 ? money(inv.outstanding) : "—"}</td> : null}
-                  {kind === "credit_notes" ? <td className="num">{toNumber((d as CreditNote).unapplied) > 0 ? <span className="text-warn">{money((d as CreditNote).unapplied)}</span> : "—"}</td> : null}
-                  <td className="num pr-5 md:pr-8">{money(d.grand_total)}</td>
+                  {kind === "invoices" ? <td className="num max-md:hidden">{toNumber(inv.outstanding) > 0 ? money(inv.outstanding) : "—"}</td> : null}
+                  {kind === "credit_notes" ? <td className="num max-md:hidden">{toNumber((d as CreditNote).unapplied) > 0 ? <span className="text-warn">{money((d as CreditNote).unapplied)}</span> : "—"}</td> : null}
+                  <td className="num pr-5 md:pr-8">
+                    {money(d.grand_total)}
+                    <span className="mt-0.5 flex justify-end md:hidden">
+                      <StatusBadge status={d.status} overdue={overdue} />
+                    </span>
+                  </td>
                 </tr>
               );
             })}
