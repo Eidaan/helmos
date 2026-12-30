@@ -1950,6 +1950,8 @@ def seed_demo(s: Session, *, today: date | None = None, seed: int = 7, password:
 
     # Let the agents do a morning's work so the inbox has something real in it.
     ops = _ctx(s, p.tenant_id, uid["neha"])
+    if today != ops.today:  # a demo of another day: the agents must see that day too, not the real one
+        ops = _at(ops, today)
     soon = f"{today + timedelta(days=5):%d %b}"
     for e in EMAILS:
         run_agent(
