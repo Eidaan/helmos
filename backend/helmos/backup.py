@@ -18,6 +18,7 @@ import hmac
 import json
 import os
 import struct
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -39,6 +40,24 @@ PG_DUMP_MAGIC = b"PGDMP"
 
 class BackupError(RuntimeError):
     pass
+
+
+class BucketBusy(BackupError):
+    """The bucket could not answer just now (5xx, or no connection). S3 asks callers to try again."""
+
+
+TRIES = 5
+_pause = time.sleep
+
+
+def _again[T](call: Callable[[], T]) -> T:
+    """Do it up to ``TRIES`` times, with longer pauses, while the bucket is busy."""
+    for n in range(1, TRIES):
+        try:
+            return call()
+        except (BucketBusy, httpx.TransportError):
+            _pause(2**n)
+    return call()
 
 
 def _cipher(key: str, salt: bytes) -> AESGCM:
@@ -204,10 +223,12 @@ class Bucket:
         code = ""
         with contextlib.suppress(ElementTree.ParseError):
             code = ElementTree.fromstring(r.text).findtext("Code") or ""  # noqa: S314  (the bucket's own answer)
-        raise BackupError(f"the backup bucket answered {r.status_code} {code}".strip())
+        kind = BucketBusy if r.status_code >= 500 or r.status_code == 429 else BackupError
+        raise kind(f"the backup bucket answered {r.status_code} {code}".strip())
 
     def put(self, name: str, src: BinaryIO, size: int, sha256: str) -> None:
-        """Send a file of ``size`` bytes. The bucket refuses it when its content doesn't match ``sha256``."""
+        """Send a file of ``size`` bytes. The bucket refuses it when its content doesn't match ``sha256``.
+        Not tried again here, since ``src`` has been read by then: backup.sh does that."""
         url = self._url(self.prefix + name)
         left = size
 
@@ -223,11 +244,27 @@ class Bucket:
 
     def get(self, name: str, dst: BinaryIO) -> None:
         url = self._url(self.prefix + name)
-        h = self.headers("GET", url, hashlib.sha256(b"").hexdigest())
-        with httpx.stream("GET", url, headers=h, timeout=300) as r:
-            for part in self._ok(r).iter_bytes(CHUNK):
-                dst.write(part)
+        started = False
+
+        def fetch() -> None:
+            nonlocal started
+            h = self.headers("GET", url, hashlib.sha256(b"").hexdigest())
+            with httpx.stream("GET", url, headers=h, timeout=300) as r:
+                try:
+                    for part in self._ok(r).iter_bytes(CHUNK):
+                        started = True
+                        dst.write(part)
+                except httpx.TransportError as exc:
+                    if started:  # half of it is written, so starting over would spoil the file
+                        raise BackupError("the connection to the backup bucket broke off") from exc
+                    raise
+
+        _again(fetch)
         dst.flush()
+
+    def _page(self, url: str) -> str:
+        empty = hashlib.sha256(b"").hexdigest()
+        return _again(lambda: self._ok(httpx.get(url, headers=self.headers("GET", url, empty), timeout=60)).text)
 
     def names(self) -> list[str]:
         """The backups in the bucket, oldest first (their names start with the time)."""
@@ -237,8 +274,7 @@ class Bucket:
             q = {"list-type": "2", "prefix": self.prefix} | ({"start-after": after} if after else {})
             query = "&".join(f"{k}={quote(v, safe='-_.~')}" for k, v in sorted(q.items()))
             url = f"{self._url('')}?{query}"
-            r = self._ok(httpx.get(url, headers=self.headers("GET", url, hashlib.sha256(b"").hexdigest()), timeout=60))
-            root = ElementTree.fromstring(r.text)  # noqa: S314  (the bucket's own answer)
+            root = ElementTree.fromstring(self._page(url))  # noqa: S314  (the bucket's own answer)
             keys = [e.text or "" for e in root.iter() if e.tag.endswith("}Key") or e.tag == "Key"]
             out += [k.removeprefix(self.prefix) for k in keys]
             more = next((e.text for e in root.iter() if e.tag.endswith("IsTruncated")), "false") == "true"

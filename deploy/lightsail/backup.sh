@@ -21,7 +21,13 @@ failed() {
 
 upload() {
   STEP="sending it to the bucket"
-  helmos backup upload "$(basename "$1")" --size "$(stat -c %s "$1")" --sha256 "$(sha256sum "$1" | cut -d' ' -f1)" < "$1"
+  local size sum try
+  size="$(stat -c %s "$1")"; sum="$(sha256sum "$1" | cut -d' ' -f1)"
+  for try in 1 2 3; do  # a bucket is busy now and then; one bad moment is no reason for an alert
+    [ "$try" = 1 ] || sleep "${HELMOS_UPLOAD_PAUSE_S:-30}"
+    helmos backup upload "$(basename "$1")" --size "$size" --sha256 "$sum" < "$1" && return 0
+  done
+  return 1
 }
 
 make() {

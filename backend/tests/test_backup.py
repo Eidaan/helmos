@@ -10,6 +10,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
@@ -18,6 +19,7 @@ from helmos import backup, bootstrap, ops
 from helmos.config import get_settings
 from helmos.db import get_engine, global_session
 
+HttpxClient = httpx.Client
 KEY = "a-backup-key-for-tests-only-0123456789"
 DUMP = b"PGDMP" + os.urandom(backup.CHUNK * 2 + 77)
 
@@ -81,6 +83,47 @@ def test_the_bucket_signature_matches_the_example_amazon_publishes():
         now=datetime(2013, 5, 24, tzinfo=UTC),
     )
     assert h["authorization"].endswith("34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7")
+
+
+def _bucket_that_answers(monkeypatch, answers: list[httpx.Response | Exception]) -> list[str]:
+    asked: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        asked.append(request.method)
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+    monkeypatch.setattr(httpx, "Client", lambda **kw: HttpxClient(transport=httpx.MockTransport(handle)))
+    monkeypatch.setattr(httpx, "get", lambda url, headers, timeout: httpx.Client().get(url, headers=headers))
+    monkeypatch.setattr(
+        httpx, "stream", lambda method, url, headers, timeout: httpx.Client().stream(method, url, headers=headers)
+    )
+    monkeypatch.setattr(backup, "_pause", lambda s: None)
+    return asked
+
+
+def test_a_busy_bucket_is_asked_again_and_a_no_is_not(monkeypatch):
+    b = backup.Bucket("b", "ap-south-1", "key", "secret")
+    page = "<ListBucketResult><Contents><Key>helmos/20261230T0-daily.hbk</Key></Contents></ListBucketResult>"
+    busy = [httpx.Response(500), httpx.ConnectError("no answer"), httpx.Response(503)]
+    assert len(_bucket_that_answers(monkeypatch, [*busy, httpx.Response(200, text=page)])) == 0
+    assert b.names() == ["20261230T0-daily.hbk"]
+
+    out = io.BytesIO()
+    _bucket_that_answers(monkeypatch, [httpx.Response(503), httpx.Response(200, content=b"abc")])
+    b.get("x.hbk", out)
+    assert out.getvalue() == b"abc"
+
+    asked = _bucket_that_answers(monkeypatch, [httpx.Response(403, text="<Error><Code>AccessDenied</Code></Error>")])
+    with pytest.raises(backup.BackupError, match="403 AccessDenied"):
+        b.names()
+    assert len(asked) == 1
+    asked = _bucket_that_answers(monkeypatch, [httpx.Response(500)] * backup.TRIES)
+    with pytest.raises(backup.BackupError, match="500"):
+        b.names()
+    assert len(asked) == backup.TRIES
 
 
 def _psql_url(url: str) -> str:

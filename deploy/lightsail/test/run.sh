@@ -12,7 +12,7 @@ git config --global --add safe.directory '*'
 git config --global user.name test; git config --global user.email test@example.invalid
 NEW="$(git -C "$SRC" rev-parse HEAD)"
 W="$(mktemp -d)"; ORIGIN="$W/helmos.git"; APP="$W/server"; D="$APP/deploy/lightsail"
-export HELMOS_GITHUB_REPO=test/helmos HELMOS_GITHUB_API=http://127.0.0.1:8099 HELMOS_MIN_FREE_MB=1000
+export HELMOS_GITHUB_REPO=test/helmos HELMOS_GITHUB_API=http://127.0.0.1:8099 HELMOS_MIN_FREE_MB=1000 HELMOS_UPLOAD_PAUSE_S=2
 S3=chrislusf/seaweedfs:3.97  # stands in for AWS S3, and checks signatures as it does
 STARTED=$SECONDS; NOW=""
 
