@@ -59,6 +59,9 @@ python3 "$W/github.py" "$W/conclusion" & GITHUB_PID=$!
 trap 'kill $GITHUB_PID 2>/dev/null || true' EXIT
 
 part "Set up the first release, as the first server was"
+# A CI machine now and then still holds one of these ports. Wait for it, and say who has it if it stays.
+for _ in $(seq 60); do [ -z "$(ss -Hltn '( sport = :80 or sport = :443 )')" ] && break; sleep 1; done
+[ -z "$(ss -Hltn '( sport = :80 or sport = :443 )')" ] || broken "a port is taken: $(ss -Hltnp '( sport = :80 or sport = :443 )')"
 bash "$D/setup.sh" > "$W/first.log" 2>&1 || { tail -40 "$W/first.log"; broken "the first release did not start"; }
 curl -fsS -X POST localhost/api/auth/demo -o /dev/null
 OLD_ROWS="$(q 'SELECT count(*) FROM tenants')"
